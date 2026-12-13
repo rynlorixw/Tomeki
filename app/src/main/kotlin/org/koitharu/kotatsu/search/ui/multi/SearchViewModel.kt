@@ -8,6 +8,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -175,10 +176,14 @@ class SearchViewModel @Inject constructor(
 		val prevJob = searchJob
 		searchJob = launchLoadingJob(Dispatchers.Default) {
 			prevJob?.cancelAndJoin()
-			appendResult(searchHistory())
-			appendResult(searchFavorites())
-			appendResult(searchLocal())
-			searchBatch(getPresetSourcesOrDefault().rankedForSweep(batch = 0))
+			// Start the source sweep without waiting for a scan of local downloads.
+			// Keep the loading indicator active until all four searches finish.
+			coroutineScope {
+				launch { appendResult(searchHistory()) }
+				launch { appendResult(searchFavorites()) }
+				launch(Dispatchers.IO) { appendResult(searchLocal()) }
+				searchBatch(getPresetSourcesOrDefault().rankedForSweep(batch = 0))
+			}
 		}
 	}
 
@@ -375,7 +380,14 @@ class SearchViewModel @Inject constructor(
 	 * The sort is stable, so anything without a rank (the ranker was unavailable) keeps arrival order.
 	 */
 	private fun List<SearchResultsListModel>.sortedForDisplay(): List<SearchResultsListModel> = sortedWith(
-		compareBy<SearchResultsListModel> { displayRanks[it.source.name]?.batch ?: -1 }
+		compareBy<SearchResultsListModel> {
+			when {
+				it.titleResId == R.string.history -> -4
+				it.titleResId == R.string.favourites -> -3
+				it.source == LocalMangaSource -> -2
+				else -> displayRanks[it.source.name]?.batch ?: -1
+			}
+		}
 			.thenByDescending { displayRanks[it.source.name]?.isHot == true }
 			.thenByDescending { displayRanks[it.source.name]?.composite ?: 0.0 },
 	)

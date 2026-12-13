@@ -17,8 +17,6 @@ import androidx.core.text.bold
 import androidx.core.text.buildSpannedString
 import com.hannesdorfmann.adapterdelegates4.dsl.adapterDelegateViewBinding
 import org.koitharu.kotatsu.R
-import org.koitharu.kotatsu.core.model.getSummary
-import org.koitharu.kotatsu.core.model.getTitle
 import org.koitharu.kotatsu.core.ui.BaseListAdapter
 import org.koitharu.kotatsu.core.ui.list.AdapterDelegateClickListenerAdapter
 import org.koitharu.kotatsu.core.ui.list.OnListItemClickListener
@@ -93,7 +91,7 @@ fun recommendationMangaItemAD(
 	bind {
 		binding.textViewTitle.text = item.manga.title
 		binding.textViewSubtitle.textAndVisible = item.subtitle
-		binding.imageViewCover.setImageAsync(item.manga.coverUrl, item.manga.source)
+		binding.imageViewCover.setImageAsync(item.manga.coverUrl, item.manga)
 	}
 }
 
@@ -116,9 +114,9 @@ fun exploreSourceListItemAD(
 	val hotMarker = HotSourceMarker(context)
 
 	bind {
-		binding.textViewTitle.text = hotMarker.decorate(item.source.getTitle(context), item.isTrending, atStart = true)
+		binding.textViewTitle.text = hotMarker.decorate(item.title, item.isTrending, atStart = true)
 		binding.textViewTitle.drawableStart = if (item.source.isPinned) iconPinned else null
-		binding.textViewSubtitle.text = item.source.getSummary(context)
+		binding.textViewSubtitle.text = item.summary
 		binding.imageViewIcon.setImageAsync(item.source)
 	}
 }
@@ -141,14 +139,14 @@ fun exploreSourceGridItemAD(
 	val hotMarker = HotSourceMarker(context)
 
 	bind {
-		val title = item.source.getTitle(context)
+		val title = item.title
 		itemView.setTooltipCompat(
 			buildSpannedString {
 				bold {
 					append(title)
 				}
 				appendLine()
-				append(item.source.getSummary(context))
+				append(item.summary)
 			},
 		)
 		binding.textViewTitle.text = hotMarker.decorate(title, item.isTrending, atStart = true)

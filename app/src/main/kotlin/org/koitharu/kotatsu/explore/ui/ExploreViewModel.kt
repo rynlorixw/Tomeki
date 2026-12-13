@@ -4,6 +4,11 @@ import androidx.collection.LongSet
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import org.koitharu.kotatsu.core.model.getSummary
+import org.koitharu.kotatsu.core.model.getTitle
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -48,6 +53,7 @@ import javax.inject.Inject
 
 @HiltViewModel
 class ExploreViewModel @Inject constructor(
+	@ApplicationContext private val appContext: Context,
 	private val settings: AppSettings,
 	private val suggestionRepository: SuggestionRepository,
 	private val exploreRepository: ExploreRepository,
@@ -228,7 +234,13 @@ class ExploreViewModel @Inject constructor(
 			val trending = runCatchingCancellable {
 				sourceRanker.trendingSources(sources.map { it.mangaSource })
 			}.getOrDefault(emptySet())
-			sources.mapTo(result) { MangaSourceItem(it, isGrid, it.name in trending) }
+			// Extension summaries can query PackageManager. Resolve once per list, never on bind.
+			withContext(Dispatchers.IO) {
+				sources.mapTo(result) { source ->
+					MangaSourceItem(source, isGrid, source.name in trending,
+						source.getTitle(appContext), source.getSummary(appContext))
+				}
+			}
 		} else {
 			result += EmptyHint(
 				icon = R.drawable.ic_empty_common,

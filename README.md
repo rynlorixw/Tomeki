@@ -14,6 +14,9 @@ Tomeki is a personal manga reader for Android. Organize manga, manhwa, manhua, a
 
 ## What’s new
 
+- Browse opens directly to the filters and feed. The sources catalog remains in Settings.
+- Library and Browse use lighter cover animations. Search checks online sources alongside your library and downloads.
+
 - The Tomeki **T** now appears across themed icons and startup animations.
 - Settings, backup prompts, and error messages use the Tomeki name.
 - Background checks send fewer repeated CAPTCHA alerts. You can still complete verification in the app.
@@ -25,7 +28,7 @@ Tomeki V2.3.0 was vibe-coded using the [Kuroha codebase](https://github.com/xrni
 
 ## Android source
 
-This branch contains the Kotlin and Jetpack Compose app, the Rust source engine, and the tests for Tomeki V2.3.0. Use the branch for development. The original release tag predates the source upload.
+This branch contains the Kotlin and Jetpack Compose app, the Rust source engine, and the tests for Tomeki V2.3.0. Download **Source code (zip)** from the release to get the Android project.
 ## Build
 
 Install a full JDK 21, Android SDK Platform 37.0, Android Build Tools 36.0.0, and an Android NDK. Set `JAVA_HOME`, `ANDROID_HOME`, and `ANDROID_NDK_HOME`, or set the SDK path with `sdk.dir` in `local.properties`. The app supports Android 8.0 and later.

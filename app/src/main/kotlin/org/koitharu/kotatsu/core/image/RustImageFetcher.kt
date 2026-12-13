@@ -44,10 +44,16 @@ class RustImageFetcher(
 ) : Fetcher {
 
 	override suspend fun fetch(): FetchResult? {
-		val diskCacheKey = diskCacheKeyLazy.value
-		withContext(Dispatchers.IO) { readFromDiskCache(diskCacheKey) }?.let { snapshot ->
+		val diskCacheKey = options.diskCacheKey ?: diskCacheKeyLazy.value
+		withContext(Dispatchers.IO) {
+			// Keep pre-upgrade URL entries usable until the next explicit cover refresh.
+			readFromDiskCache(diskCacheKey)?.let { it to diskCacheKey } ?: if (options.diskCacheKey?.startsWith("cover:") == true) {
+				val oldKey = diskCacheKeyLazy.value
+				readFromDiskCache(oldKey)?.let { it to oldKey }
+			} else null
+		}?.let { (snapshot, cachedKey) ->
 			return SourceFetchResult(
-				source = snapshot.toImageSource(diskCacheKey!!),
+				source = snapshot.toImageSource(checkNotNull(cachedKey)),
 				mimeType = null,
 				dataSource = DataSource.DISK,
 			)

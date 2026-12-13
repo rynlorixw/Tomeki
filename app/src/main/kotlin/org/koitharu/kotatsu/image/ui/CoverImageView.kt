@@ -33,6 +33,7 @@ import org.koitharu.kotatsu.core.ui.image.AnimatedPlaceholderDrawable
 import org.koitharu.kotatsu.core.ui.image.TextDrawable
 import org.koitharu.kotatsu.core.ui.image.TrimTransformation
 import org.koitharu.kotatsu.core.util.ext.galleryCoverData
+import org.koitharu.kotatsu.core.util.ext.stableMangaCoverKey
 import org.koitharu.kotatsu.core.util.ext.bookmarkExtra
 import org.koitharu.kotatsu.core.util.ext.decodeRegion
 import org.koitharu.kotatsu.core.util.ext.isAnimatedImage
@@ -154,6 +155,7 @@ class CoverImageView @JvmOverloads constructor(
 			newRequestBuilder(applyTrim = !isAnimatedUrl(coverUrl))
 				.data(data)
 				.mangaExtra(manga)
+				.stableMangaCoverKey(manga, coverUrl)
 				.build(),
 		)
 	}
@@ -189,7 +191,7 @@ class CoverImageView @JvmOverloads constructor(
 		if (trimImage && applyTrim) {
 			transformations(TRIM_TRANSFORMATIONS)
 		}
-		if (hasAspectRatio) {
+		if (hasAspectRatio && exactImageSize == null) {
 			size(coverSizeResolver)
 		}
 	}

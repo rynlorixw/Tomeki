@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -61,13 +60,9 @@ import com.google.android.material.slider.Slider
 import com.google.android.material.slider.TickVisibilityMode
 import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.model.titleResId
 import org.koitharu.kotatsu.core.nav.router
-import org.koitharu.kotatsu.core.parser.bundle.ActiveParsers
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.prefs.observeAsFlow
 import org.koitharu.kotatsu.core.ui.BaseFragment
@@ -126,8 +121,6 @@ class DiscoverFragment :
 	lateinit var settings: AppSettings
 
 	private val viewModel by viewModels<DiscoverViewModel>()
-	private val sourceCount = ActiveParsers.observe().map { ActiveParsers.sources.size }
-		.flowOn(Dispatchers.Default)
 	private var pages: List<RecyclerView> = emptyList()
 	private val columnResolvers = ArrayList<SpanSizeResolver>(DiscoverTab.entries.size)
 
@@ -165,14 +158,9 @@ class DiscoverFragment :
 							genres = emptyList(),
 						),
 					)
-					val sources by sourceCount.collectAsState(initial = null)
 					Column {
-						Column(
-							modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
-							verticalArrangement = Arrangement.spacedBy(8.dp),
-						) {
+						Column(Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) {
 							DashboardHeading(R.string.tomeki_browse)
-							BrowseCatalogCard(sources, onOpen = { router.openSourcesCatalog() })
 						}
 						DiscoverFilterBar(
 							state = state,
@@ -360,31 +348,6 @@ class DiscoverFragment :
 			}
 
 			else -> false
-		}
-	}
-}
-
-@Composable
-private fun BrowseCatalogCard(sources: Int?, onOpen: () -> Unit) {
-	Surface(
-		color = MaterialTheme.colorScheme.inverseSurface,
-		contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-		shape = MaterialTheme.shapes.medium,
-	) {
-		Row(
-			modifier = Modifier.fillMaxWidth().padding(12.dp),
-			verticalAlignment = Alignment.CenterVertically,
-			horizontalArrangement = Arrangement.spacedBy(8.dp),
-		) {
-			Column(Modifier.weight(1f)) {
-				Text(stringResource(R.string.sources_catalog), style = MaterialTheme.typography.titleMedium)
-				if (sources != null && sources > 0) {
-					Text(stringResource(R.string.tomeki_available_sources, sources), style = MaterialTheme.typography.bodySmall)
-				}
-			}
-			Button(onClick = onOpen) {
-				Text(stringResource(R.string.tomeki_open_catalog))
-			}
 		}
 	}
 }

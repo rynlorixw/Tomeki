@@ -20,6 +20,7 @@
 		android:paddingVertical="12dp">
 
 		<org.koitharu.kotatsu.core.ui.image.FaviconView
+			app:crossfadeEnabled="false"
 			android:id="@+id/imageView_icon"
 			android:layout_width="48dp"
 			android:layout_height="48dp"

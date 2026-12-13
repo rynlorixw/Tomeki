@@ -42,17 +42,19 @@ class FaviconView @JvmOverloads constructor(
 	}
 
 	fun setImageAsync(mangaSource: MangaSource): Disposable {
+		val uri = mangaSource.faviconUri()
+		reuseCurrentRequestIfSame(uri)?.let { return it }
 		val fallbackFactory: (ImageRequest) -> Image? = {
 			FaviconDrawable(context, iconStyle, mangaSource.name).asImage()
 		}
-		val placeholderFactory: (ImageRequest) -> Image? = if (context.isAnimationsEnabled) {
+		val placeholderFactory: (ImageRequest) -> Image? = if (crossfadeDurationFactor > 0f && context.isAnimationsEnabled) {
 			{ AnimatedFaviconDrawable(context, iconStyle, mangaSource.name).asImage() }
 		} else {
 			fallbackFactory
 		}
 		return enqueueRequest(
 			newRequestBuilder()
-				.data(mangaSource.faviconUri())
+				.data(uri)
 				.error(fallbackFactory)
 				.fallback(fallbackFactory)
 				.placeholder(placeholderFactory)

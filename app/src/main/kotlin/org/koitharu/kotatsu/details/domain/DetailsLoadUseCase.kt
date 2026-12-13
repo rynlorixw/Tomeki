@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.selects.select
 import org.koitharu.kotatsu.core.model.isLocal
 import org.koitharu.kotatsu.core.nav.MangaIntent
 import org.koitharu.kotatsu.core.os.NetworkState
@@ -125,30 +126,53 @@ class DetailsLoadUseCase @Inject constructor(
         val remoteDeferred = async {
             getDetails(manga, force)
         }
-        val localManga = localMangaRepository.findSavedManga(manga, withDetails = true)
-        if (localManga != null) {
+        val localDeferred = async(Dispatchers.IO) {
+            localMangaRepository.findSavedManga(manga, withDetails = true)
+        }
+        // A full download-directory scan can outlast a cached or fast source response.
+        // Show the chapters as soon as possible, but still merge local copies before saving.
+        val earlyRemote = select<Manga?> {
+            localDeferred.onAwait { null }
+            remoteDeferred.onAwait { it.getOrNull() }
+        }
+        if (earlyRemote != null) {
+            emit(MangaDetails(
+                manga = earlyRemote,
+                localManga = null,
+                override = override,
+                description = earlyRemote.description?.parseAsHtml(withImages = false),
+                isLoaded = false,
+            ))
+        }
+        val localManga = localDeferred.await()
+        if (localManga != null && earlyRemote == null) {
             emit(
                 MangaDetails(
                     manga = manga,
                     localManga = localManga,
                     override = override,
-                    description = localManga.manga.description?.parseAsHtml(withImages = true),
+                    description = localManga.manga.description?.parseAsHtml(withImages = false),
                     isLoaded = false,
                 ),
             )
         }
         val remoteDetails = remoteDeferred.await().getOrThrow()
+        val html = remoteDetails.description ?: localManga?.manga?.description
+        val hasImages = html?.contains("<img", ignoreCase = true) == true
         val mangaDetails = MangaDetails(
             manga = remoteDetails,
             localManga = localManga,
             override = override,
-            description = (remoteDetails.description
-                ?: localManga?.manga?.description)?.parseAsHtml(withImages = true),
+            description = html?.parseAsHtml(withImages = !hasImages),
             isLoaded = true,
         )
         emit(mangaDetails)
         mangaDataRepository.updateChapters(mangaDetails.toManga())
         mangaDataRepository.updateCover(remoteDetails)
+        // The HTML image getter does blocking network reads. Never hold chapters behind it.
+        if (hasImages) {
+            emit(mangaDetails.copy(description = html?.parseAsHtml(withImages = true)))
+        }
     }
 
     private suspend fun getDetails(seed: Manga, force: Boolean) = runCatchingCancellable {

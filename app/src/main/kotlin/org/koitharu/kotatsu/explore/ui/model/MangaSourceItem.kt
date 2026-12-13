@@ -8,7 +8,9 @@ data class MangaSourceItem(
 	val source: MangaSourceInfo,
 	val isGrid: Boolean,
 	/** Among the most-used sources for this user's language - see SourceRanker.trendingSources. */
-	val isTrending: Boolean = false,
+	val isTrending: Boolean,
+	val title: String,
+	val summary: String?,
 ) : ListModel {
 
 	val id: Long = source.name.longHashCode()
