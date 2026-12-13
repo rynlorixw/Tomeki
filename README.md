@@ -1,6 +1,31 @@
-# Tomeki
+# Tomeki V2.3.0
 
-This project was built with [Lovable](https://lovable.dev).
+[![Download APK](https://img.shields.io/badge/Download-APK-2ECC71?style=for-the-badge&logo=android&logoColor=white&labelColor=555555)](https://github.com/rynlorixweb/tomeki/releases/download/v2.3.0/Tomeki-V2.3.0.apk)
+
+**Android 8.0+** · 72.7 MB · Debug build · [Release notes](https://github.com/rynlorixweb/tomeki/releases/tag/v2.3.0)
+
+Tomeki is a personal manga reader for Android. Organize manga, manhwa, manhua, and doujinshi in your library, track reading progress, and pick up where you left off.
+
+## Install on Android
+
+1. Sign in to GitHub with an account that has access to this private repository.
+2. Tap **Download APK** above and open `Tomeki-V2.3.0.apk` on your phone.
+3. Choose **Install** or **Update**. If you use the older preview app, keep it installed until you’ve backed up your library. V2.3.0 uses a separate package, `com.tomeki.reader.debug`, and won’t automatically transfer your data.
+
+## What’s new
+
+- The Tomeki **T** now appears across themed icons and startup animations.
+- Settings, backup prompts, and error messages use the Tomeki name.
+- Background checks send fewer repeated CAPTCHA alerts. You can still complete verification in the app.
+
+## Credits and source code
+
+Tomeki V2.3.0 was vibe-coded using the [Kuroha codebase](https://github.com/xrnix/Kuroha). Thanks to the Kuroha contributors for the original reader.
+
+This repository contains the earlier web and Capacitor project built with [Lovable](https://lovable.dev). GitHub’s automatic source archives contain that project. For the Android reader, use the **Download APK** button above.
+
+<details>
+<summary><strong>Earlier web and Capacitor app · Usage and development</strong></summary>
 
 ## Personal library
 
@@ -132,14 +157,16 @@ npm run android:sync
 cd android
 ./gradlew :app:assembleRelease :app:testDebugUnitTest :app:lintRelease
 apksigner sign --ks "$TOMEKI_KEYSTORE" --ks-key-alias "$TOMEKI_KEY_ALIAS" \
-  --out 'Tomeki V10.12.3.apk' app/build/outputs/apk/release/app-release-unsigned.apk
-apksigner verify --verbose 'Tomeki V10.12.3.apk'
+  --out 'Tomeki-Capacitor.apk' app/build/outputs/apk/release/app-release-unsigned.apk
+apksigner verify --verbose 'Tomeki-Capacitor.apk'
 ```
 
-Tomeki V10.12 uses package `com.rynlorixweb.tomeki.preview` to upgrade the recent Android builds in place and keep their library. To migrate from the older `com.rynlorixweb.tomeki` package, export its library and import the backup into V10.12.
+The earlier Android preview uses `com.rynlorixweb.tomeki.preview`. Its library is separate from the V2.3.0 Android app.
 
 ### Finding and saving titles
 
 On **Sources**, choose **Search sources** on the web or **Browse Kotatsu** on Android. Each result has an **Add to library** action. MangaDex and Kotatsu fetch chapters before saving. MyAnimeList supplies title metadata and a chapter count when available. Open a result to inspect its details or read its first available chapter.
 
 On Android, the built-in browser’s menu also has **Add to library**. It opens an editable form with the current page title and URL. On the web, external sites control their own search pages. Use the share target, optional userscript, or manual form for those sites.
+
+</details>
