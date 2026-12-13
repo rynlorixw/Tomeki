@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tomeki_browse">Browse</string>
+    <string name="tomeki_add_to_library">Add to library</string>
+    <string name="tomeki_series_link">Series or chapter links</string>
+    <string name="tomeki_review_link">Review links</string>
+    <string name="tomeki_saved_page">Page %1$d</string>
+    <string name="tomeki_empty_library">Your library is empty</string>
+    <string name="tomeki_chapters_per_week">Chapters per week</string>
+    <string name="tomeki_chapter_total">%1$d chapters read</string>
+    <string name="tomeki_weekly_goal">Weekly goal</string>
+    <string name="tomeki_edit_goal">Edit goal</string>
+    <string name="tomeki_goal_off">Turn off goal</string>
+    <string name="tomeki_goal_progress">%1$d of %2$d chapters</string>
+    <string name="tomeki_goal_target">Chapters per week (1–999)</string>
+    <string name="tomeki_current_streak">Current streak</string>
+    <string name="tomeki_best_streak">Best streak</string>
+    <string name="tomeki_recently_finished">Recently finished</string>
+    <plurals name="tomeki_streak_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <string name="tomeki_plan_to_read">Plan to read</string>
+    <string name="tomeki_recovery_snapshots">Recovery snapshots</string>
+    <string name="tomeki_no_recovery_snapshots">No recovery snapshots yet</string>
+    <string name="tomeki_import_backup">Review Mihon backup</string>
+    <string name="tomeki_mihon_import_review">%1$d new titles · %2$d already saved · %3$d missing sources. Tomeki saves a recovery snapshot before importing.</string>
+    <string name="tomeki_available_sources">%1$d installed parsers</string>
+    <string name="tomeki_open_catalog">Open catalog</string>
+    <string name="tomeki_my_library">My library</string>
+    <string name="tomeki_types">Types</string>
+    <string name="tomeki_library_types">Library types</string>
+    <string name="tomeki_type_manga">Manga</string>
+    <string name="tomeki_type_manhwa">Manhwa</string>
+    <string name="tomeki_type_manhua">Manhua</string>
+    <string name="tomeki_type_other">Other comics</string>
+    <string name="tomeki_type_adult_manhwa">Adult manhwa</string>
+    <string name="tomeki_search_more_sources">Search more sources</string>
+    <string name="tomeki_hide_from_library">Hide from Library</string>
+    <string name="tomeki_hidden_titles">Hidden titles</string>
+    <string name="tomeki_no_hidden_titles">No hidden titles</string>
+    <string name="tomeki_hidden_by_type">Hidden by Library type</string>
+    <string name="tomeki_show_in_library">Show in Library</string>
+    <string name="tomeki_show_more">Show more</string>
+    <string name="tomeki_link_input_hint">Paste up to %1$d web links, one per line.</string>
+    <string name="tomeki_link_review_failed">Could not review these links.</string>
+    <string name="tomeki_open_existing">Open existing title</string>
+    <string name="tomeki_unresolved_links">Links that could not be opened (%1$d)</string>
+    <string name="tomeki_edit_links">Edit links</string>
+    <string name="tomeki_reading_status">Reading status</string>
+</resources>

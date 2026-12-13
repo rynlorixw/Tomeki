@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout
+	xmlns:android="http://schemas.android.com/apk/res/android"
+	xmlns:tools="http://schemas.android.com/tools"
+	android:layout_width="match_parent"
+	android:layout_height="wrap_content"
+	android:background="?selectableItemBackground"
+	android:clipToPadding="false"
+	android:gravity="center_vertical"
+	android:minHeight="68dp"
+	android:orientation="vertical"
+	android:paddingHorizontal="24dp"
+	android:paddingVertical="12dp">
+
+	<TextView
+		android:id="@+id/textView_title"
+		android:layout_width="wrap_content"
+		android:layout_height="wrap_content"
+		android:fontFamily="@font/google_sans_medium"
+		android:textAppearance="?attr/textAppearanceBodyLarge"
+		android:textColor="?attr/colorOnSurface"
+		tools:text="Default mode" />
+
+	<TextView
+		android:id="@+id/textView_summary"
+		android:layout_width="wrap_content"
+		android:layout_height="wrap_content"
+		android:layout_marginTop="4dp"
+		android:fontFamily="@font/google_sans_family"
+		android:textAppearance="?attr/textAppearanceBodySmall"
+		android:textColor="?attr/colorOnSurfaceVariant"
+		tools:text="Reader settings" />
+
+</LinearLayout>

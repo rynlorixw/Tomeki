@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="tomeki_icon_background">#F5F1EA</color>
+    <style name="Theme.Tomeki.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/kuroha_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/tomeki_splash</item>
+        <item name="postSplashScreenTheme">@style/Theme.Kotatsu</item>
+    </style>
+</resources>

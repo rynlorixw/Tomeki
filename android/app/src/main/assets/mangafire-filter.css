@@ -1,3 +1,0 @@
-section.home-announce[aria-label="Announcement"]:has(.home-announce__dismiss) {
-    display: none !important;
-}

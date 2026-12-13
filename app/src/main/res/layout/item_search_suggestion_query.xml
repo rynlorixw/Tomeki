@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout
+	xmlns:android="http://schemas.android.com/apk/res/android"
+	xmlns:app="http://schemas.android.com/apk/res-auto"
+	xmlns:tools="http://schemas.android.com/tools"
+	android:layout_width="match_parent"
+	android:layout_height="wrap_content"
+	android:background="?selectableItemBackground"
+	android:gravity="center_vertical"
+	android:minHeight="?listPreferredItemHeightSmall"
+	android:orientation="horizontal"
+	android:paddingStart="?listPreferredItemPaddingStart"
+	android:paddingEnd="8dp">
+
+	<TextView
+		android:id="@+id/textView_title"
+		android:layout_width="0dp"
+		android:layout_height="match_parent"
+		android:layout_weight="1"
+		android:drawablePadding="16dp"
+		android:ellipsize="end"
+		android:gravity="center_vertical"
+		android:singleLine="true"
+		android:fontFamily="@font/google_sans_family"
+		android:textAppearance="?attr/textAppearanceBodyLarge"
+		android:textColor="?attr/colorOnSurface"
+		app:drawableStartCompat="@drawable/ic_history"
+		app:drawableTint="?attr/colorOnSurfaceVariant"
+		tools:text="@tools:sample/lorem[6]" />
+
+	<ImageButton
+		android:id="@+id/button_complete"
+		android:layout_width="48dp"
+		android:layout_height="48dp"
+		android:background="?selectableItemBackgroundBorderless"
+		android:contentDescription="@null"
+		android:padding="12dp"
+		android:src="@drawable/ic_north_west"
+		app:tint="?attr/colorOnSurfaceVariant" />
+
+</LinearLayout>

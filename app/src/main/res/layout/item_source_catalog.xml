@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.card.MaterialCardView
+	xmlns:android="http://schemas.android.com/apk/res/android"
+	xmlns:app="http://schemas.android.com/apk/res-auto"
+	xmlns:tools="http://schemas.android.com/tools"
+	style="?attr/materialCardViewFilledStyle"
+	android:layout_width="match_parent"
+	android:layout_height="wrap_content"
+	android:layout_marginHorizontal="12dp"
+	android:layout_marginVertical="0dp"
+	app:cardBackgroundColor="?attr/colorSurfaceContainer"
+	app:cardCornerRadius="16dp"
+	app:strokeWidth="0dp">
+
+	<LinearLayout
+		android:layout_width="match_parent"
+		android:layout_height="wrap_content"
+		android:gravity="center_vertical"
+		android:orientation="horizontal"
+		android:paddingHorizontal="14dp"
+		android:paddingVertical="10dp">
+
+		<org.koitharu.kotatsu.core.ui.image.FaviconView
+			android:id="@+id/imageView_icon"
+			android:layout_width="40dp"
+			android:layout_height="40dp"
+			android:background="?colorSurfaceContainerHigh"
+			android:labelFor="@id/textView_title"
+			android:scaleType="fitCenter"
+			app:iconStyle="@style/FaviconDrawable.Small"
+			app:shapeAppearance="?shapeAppearanceCornerMedium"
+			tools:src="@tools:sample/avatars" />
+
+		<LinearLayout
+			android:layout_width="0dp"
+			android:layout_height="wrap_content"
+			android:layout_marginStart="14dp"
+			android:layout_marginEnd="10dp"
+			android:layout_weight="1"
+			android:orientation="vertical">
+
+			<TextView
+				android:id="@+id/textView_title"
+				android:layout_width="match_parent"
+				android:layout_height="wrap_content"
+				android:ellipsize="end"
+				android:includeFontPadding="false"
+				android:singleLine="true"
+				android:textAppearance="?attr/textAppearanceTitleSmall"
+				tools:text="@tools:sample/lorem[15]" />
+
+			<TextView
+				android:id="@+id/textView_description"
+				android:layout_width="match_parent"
+				android:layout_height="wrap_content"
+				android:layout_marginTop="3dp"
+				android:drawablePadding="4dp"
+				android:ellipsize="end"
+				android:gravity="center_vertical"
+				android:includeFontPadding="false"
+				android:singleLine="true"
+				android:textAppearance="?attr/textAppearanceBodySmall"
+				android:textColor="?colorOnSurfaceVariant"
+				tools:drawableStart="@drawable/ic_off_small"
+				tools:text="English" />
+
+		</LinearLayout>
+
+		<ImageButton
+			android:id="@+id/imageView_add"
+			android:layout_width="40dp"
+			android:layout_height="40dp"
+			android:background="?selectableItemBackgroundBorderless"
+			android:contentDescription="@string/add"
+			android:scaleType="center"
+			android:src="@drawable/ic_add"
+			android:tooltipText="@string/add"
+			app:tint="?colorPrimary" />
+
+	</LinearLayout>
+
+</com.google.android.material.card.MaterialCardView>

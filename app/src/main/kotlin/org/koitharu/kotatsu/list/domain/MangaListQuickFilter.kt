@@ -1,0 +1,84 @@
+package org.koitharu.kotatsu.list.domain
+
+import androidx.collection.ArraySet
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.koitharu.kotatsu.core.model.toChipModel
+import org.koitharu.kotatsu.core.prefs.AppSettings
+import org.koitharu.kotatsu.list.ui.model.QuickFilter
+import org.koitharu.kotatsu.parsers.util.suspendlazy.getOrNull
+import org.koitharu.kotatsu.parsers.util.suspendlazy.suspendLazy
+
+abstract class MangaListQuickFilter(
+	private val settings: AppSettings,
+) : QuickFilterListener {
+
+	private val appliedFilter = MutableStateFlow<Set<ListFilterOption>>(emptySet())
+	private val availableFilterOptions = suspendLazy {
+		getAvailableFilterOptions()
+	}
+
+	val appliedOptions
+		get() = appliedFilter.asStateFlow()
+
+	suspend fun availableOptions(): List<ListFilterOption> = availableFilterOptions.getOrNull().orEmpty()
+
+	override fun setFilterOption(option: ListFilterOption, isApplied: Boolean) {
+		appliedFilter.value = ArraySet(appliedFilter.value).also {
+			if (isApplied) {
+				it.addNoConflicts(option)
+			} else {
+				it.remove(option)
+			}
+		}
+	}
+
+	override fun toggleFilterOption(option: ListFilterOption) {
+		appliedFilter.value = ArraySet(appliedFilter.value).also {
+			if (option in it) {
+				it.remove(option)
+			} else {
+				it.addNoConflicts(option)
+			}
+		}
+	}
+
+	override fun clearFilter() {
+		appliedFilter.value = emptySet()
+	}
+
+	protected open val isAlwaysShown: Boolean
+		get() = false
+
+	protected open fun isOptionChecked(
+		option: ListFilterOption,
+		selectedOptions: Set<ListFilterOption>,
+	): Boolean = option in selectedOptions
+
+	suspend fun filterItem(
+		selectedOptions: Set<ListFilterOption>,
+	): QuickFilter? {
+		if (!isAlwaysShown && !settings.isQuickFilterEnabled) {
+			return null
+		}
+		val availableOptions = availableFilterOptions.getOrNull()?.map { option ->
+			option.toChipModel(isChecked = isOptionChecked(option, selectedOptions))
+		}.orEmpty()
+		return if (availableOptions.isNotEmpty()) {
+			QuickFilter(availableOptions)
+		} else {
+			null
+		}
+	}
+
+	protected abstract suspend fun getAvailableFilterOptions(): List<ListFilterOption>
+
+	private fun ArraySet<ListFilterOption>.addNoConflicts(option: ListFilterOption) {
+		add(option)
+		if (option is ListFilterOption.Inverted) {
+			remove(option.option)
+		} else {
+			removeIf { it is ListFilterOption.Inverted && it.option == option }
+		}
+	}
+}

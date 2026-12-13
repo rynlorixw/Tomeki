@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu
+	xmlns:android="http://schemas.android.com/apk/res/android">
+
+	<item
+		android:id="@+id/action_presets"
+		android:icon="@drawable/ic_list_group"
+		android:title="@string/source_presets" />
+
+	<item
+		android:id="@+id/action_manage"
+		android:icon="@drawable/ic_settings"
+		android:title="@string/manage_sources"
+		android:titleCondensed="@string/manage" />
+
+</menu>

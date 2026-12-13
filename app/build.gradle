@@ -1,0 +1,329 @@
+import java.time.LocalDateTime
+
+plugins {
+	id 'com.android.application'
+	id 'kotlin-android'
+	id 'com.google.devtools.ksp'
+	id 'kotlin-parcelize'
+	id 'dagger.hilt.android.plugin'
+	id 'androidx.room'
+	id 'org.jetbrains.kotlin.plugin.serialization'
+	id 'org.jetbrains.kotlin.plugin.compose'
+	// enable if needed
+	// id 'dev.reformator.stacktracedecoroutinator'
+}
+
+// Reads a credential from local.properties, falling back to an environment variable for CI.
+//
+// Properties.load only splits on the first '=', so a base64 token's '=' padding survives untouched
+// and needs no quoting. Quotes would in fact become part of the value, so they are stripped here -
+// along with stray whitespace - to make that paste mistake harmless instead of silently wrong.
+def readSecret = { String fileKey, String envKey ->
+	def props = new Properties()
+	def file = rootProject.file('local.properties')
+	if (file.exists()) {
+		file.withInputStream { props.load(it) }
+	}
+	def value = (props.getProperty(fileKey) ?: System.getenv(envKey) ?: '').trim()
+	while (value.length() > 1 && (value.startsWith("'") || value.startsWith('"'))
+		&& value.charAt(0) == value.charAt(value.length() - 1)) {
+		value = value.substring(1, value.length() - 1).trim()
+	}
+	return value
+}
+
+
+android {
+	compileSdkVersion 'android-37.0'
+	buildToolsVersion = '36.0.0'
+	namespace = 'org.koitharu.kotatsu'
+
+    dependenciesInfo {
+        // Disables dependency metadata when building APKs.
+        includeInApk = false
+        // Disables dependency metadata when building Android App Bundles.
+        includeInBundle = false
+    }
+
+    defaultConfig {
+		applicationId 'com.tomeki.reader'
+		minSdk = 26
+		targetSdk = 37
+		versionCode = 2300
+		versionName = '2.3.0'
+		generatedDensities = []
+		ndk {
+			abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64'
+		}
+		testInstrumentationRunner 'org.koitharu.kotatsu.HiltTestRunner'
+		ksp {
+			arg('room.generateKotlin', 'true')
+		}
+		androidResources {
+			// https://issuetracker.google.com/issues/408030127
+			generateLocaleConfig false
+			// Keep only locales translated in this app so library locales don't bloat resources.arsc
+			localeFilters += [
+				'en', 'en-rGB', 'ab', 'ar', 'arq', 'arz', 'as', 'bci', 'be', 'bn', 'b+yue+Hant',
+				'ca', 'ckb', 'cs', 'de', 'el', 'enm', 'es', 'et', 'eu', 'fa', 'fi', 'fil', 'fr',
+				'frp', 'got', 'gu', 'hi', 'hr', 'hu', 'in', 'it', 'iw', 'ja', 'jv', 'kk', 'km',
+				'ko', 'lt', 'lv', 'lzh', 'ml', 'ms', 'my', 'nb-rNO', 'ne', 'nl', 'nn', 'or', 'pa',
+				'pa-rPK', 'pl', 'pt', 'pt-rBR', 'ro', 'ru', 'si', 'sr', 'sv', 'ta', 'te', 'th',
+				'tr', 'uk', 'vi', 'zh-rCN', 'zh-rTW'
+			]
+		}
+		def localProperties = new Properties()
+		def localPropertiesFile = rootProject.file('local.properties')
+		if (localPropertiesFile.exists()) {
+			localProperties.load(new FileInputStream(localPropertiesFile))
+		}
+		def updateRepo = readSecret('tomeki_updates_repo', 'TOMEKI_UPDATES_REPO')
+		if ((updateRepo && !(updateRepo ==~ /[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+/)) ||
+			updateRepo.equalsIgnoreCase('xrnix/Kuroha')) {
+			throw new GradleException('Configure a separate Tomeki GitHub releases repository')
+		}
+		resValue 'string', 'github_updates_repo', updateRepo
+		resValue 'string', 'tg_backup_bot_token', localProperties.getProperty('tg_backup_bot_token', '')
+
+		// Host that serves the shareable https manga links and the assetlinks.json that lets Android
+		// verify them. Must match the deployed worker's hostname in web/wrangler.toml exactly, or the
+		// links stop opening the app directly. Used by the manifest and by Manga.appUrl.
+		def appLinkHost = 'kotatsuredo.app'
+		manifestPlaceholders = [appLinkHost: appLinkHost]
+		buildConfigField 'String', 'APP_LINK_HOST', "\"${appLinkHost}\""
+	}
+	signingConfigs {
+		release {
+			def keystorePath = readSecret('tomeki_keystore_path', 'TOMEKI_KEYSTORE_PATH')
+			if (keystorePath) {
+				storeFile rootProject.file(keystorePath)
+				storePassword readSecret('tomeki_keystore_password', 'TOMEKI_KEYSTORE_PASSWORD')
+				keyAlias readSecret('tomeki_key_alias', 'TOMEKI_KEY_ALIAS')
+				keyPassword readSecret('tomeki_key_password', 'TOMEKI_KEY_PASSWORD')
+			}
+		}
+	}
+	buildTypes {
+		debug {
+			applicationIdSuffix = '.debug'
+		}
+		release {
+			if (signingConfigs.release.storeFile != null) {
+				signingConfig signingConfigs.release
+			}
+			minifyEnabled true
+			shrinkResources true
+			proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+		}
+		nightly {
+			initWith release
+			applicationIdSuffix = '.nightly'
+		}
+	}
+	buildFeatures {
+		viewBinding true
+		buildConfig true
+		compose true
+		aidl true
+	}
+	packaging {
+		jniLibs {
+			useLegacyPackaging = true
+			pickFirsts += ['**/libc++_shared.so']
+		}
+		resources {
+			excludes += [
+				'META-INF/README.md',
+				'META-INF/NOTICE.md',
+				'META-INF/NOTICE*',
+				'META-INF/LICENSE*',
+				'META-INF/INDEX.LIST',
+				'META-INF/DEPENDENCIES',
+				'META-INF/CHANGES',
+				'META-INF/*.version',
+				'META-INF/com.android.*',
+				'META-INF/androidx.*',
+				'DebugProbesKt.bin',
+				'kotlin-tooling-metadata.json',
+				'**/*.proto',
+				'play-services-*.properties',
+				'firebase-*.properties'
+			]
+		}
+	}
+	sourceSets {
+		androidTest.assets.srcDirs += files("$projectDir/schemas".toString())
+		main.java.srcDirs += 'src/main/kotlin/'
+	}
+	compileOptions {
+		coreLibraryDesugaringEnabled true
+		sourceCompatibility JavaVersion.VERSION_17
+		targetCompatibility JavaVersion.VERSION_17
+	}
+	kotlinOptions {
+		jvmTarget = JavaVersion.VERSION_17.toString()
+		freeCompilerArgs += [
+			'-opt-in=kotlin.ExperimentalStdlibApi',
+			'-opt-in=kotlinx.coroutines.ExperimentalCoroutinesApi',
+			'-opt-in=kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi',
+			'-opt-in=kotlinx.coroutines.InternalForInheritanceCoroutinesApi',
+			'-opt-in=kotlinx.coroutines.FlowPreview',
+			'-opt-in=androidx.compose.material3.ExperimentalMaterial3ExpressiveApi',
+			'-opt-in=androidx.compose.foundation.ExperimentalFoundationApi',
+			'-opt-in=kotlin.contracts.ExperimentalContracts',
+			'-opt-in=coil3.annotation.ExperimentalCoilApi',
+			'-opt-in=coil3.annotation.InternalCoilApi',
+			'-opt-in=kotlinx.serialization.ExperimentalSerializationApi',
+			'-Xjspecify-annotations=strict',
+			'-Xannotation-default-target=first-only',
+			'-Xtype-enhancement-improvements-strict-mode',
+			'-Xskip-metadata-version-check',
+			'-Xcontext-parameters'
+		]
+	}
+	room {
+        schemaDirectory "$projectDir/schemas"
+	}
+	lint {
+		abortOnError true
+		disable 'MissingTranslation', 'PrivateResource', 'SetJavaScriptEnabled', 'SimpleDateFormat'
+	}
+	testOptions {
+		unitTests.includeAndroidResources true
+		unitTests.returnDefaultValues false
+		kotlinOptions {
+			freeCompilerArgs += ['-opt-in=org.koitharu.kotatsu.parsers.InternalParsersApi']
+		}
+	}
+	applicationVariants.configureEach { variant ->
+		if (variant.name == 'nightly') {
+			variant.outputs.each { output ->
+				def now = LocalDateTime.now()
+				output.versionCodeOverride = now.format("yyMMdd").toInteger()
+				output.versionNameOverride = 'N' + now.format("yyyyMMdd")
+			}
+		} else if (variant.buildType.name == 'release') {
+			variant.outputs.each { output ->
+				output.outputFileName = "tomeki-v${variant.versionName}.apk"
+			}
+		}
+	}
+}
+
+tasks.matching { it.name.contains("AarMetadata") }.configureEach {
+	enabled = false
+}
+
+composeCompiler {
+	stabilityConfigurationFiles.add(layout.projectDirectory.file("compose_stability.conf"))
+}
+
+dependencies {
+	coreLibraryDesugaring libs.desugar.jdk.libs
+	implementation libs.kotlin.stdlib
+	implementation libs.kotlinx.coroutines.android
+	implementation libs.kotlinx.coroutines.guava
+
+	implementation platform(libs.androidx.compose.bom)
+	implementation libs.androidx.compose.runtime
+	implementation libs.androidx.compose.ui
+	implementation libs.androidx.compose.foundation
+	implementation libs.androidx.compose.material3
+	implementation libs.androidx.compose.activity
+	implementation libs.androidx.graphics.shapes
+	implementation libs.coil.compose
+	implementation libs.play.services.auth
+
+	implementation libs.androidx.appcompat
+	implementation libs.androidx.core
+	implementation libs.androidx.core.splashscreen
+	implementation libs.androidx.activity
+	implementation libs.androidx.fragment
+	implementation libs.androidx.transition
+	implementation libs.androidx.collection
+	implementation libs.lifecycle.viewmodel
+	implementation libs.lifecycle.service
+	implementation libs.lifecycle.process
+	implementation libs.androidx.constraintlayout
+	implementation libs.androidx.documentfile
+	implementation libs.androidx.swiperefreshlayout
+	implementation libs.androidx.recyclerview
+	implementation libs.androidx.viewpager2
+	implementation libs.androidx.preference
+	implementation libs.androidx.biometric
+	implementation libs.material
+	implementation libs.androidx.lifecycle.common.java8
+	implementation libs.androidx.webkit
+
+	implementation libs.androidx.work.runtime
+
+    // Foldable/Window layout
+    implementation libs.androidx.window
+
+	implementation libs.androidx.room.runtime
+	implementation libs.androidx.room.ktx
+	ksp libs.androidx.room.compiler
+
+	implementation libs.okhttp
+	implementation libs.okhttp.brotli
+	implementation libs.okhttp.zstd
+	implementation libs.okhttp.tls
+	implementation libs.okhttp.dnsoverhttps
+	implementation libs.okio
+	implementation libs.kotlinx.serialization.json
+	implementation libs.kotlinx.serialization.json.okio
+	implementation libs.kotlinx.serialization.protobuf
+	implementation libs.rxjava
+	implementation libs.quickJs
+	implementation libs.injekt.core
+	implementation libs.shizuku.api
+	implementation libs.shizuku.provider
+	implementation libs.unifile
+	implementation libs.xmlutil.core
+	implementation libs.xmlutil.serialization
+	implementation libs.jsoup
+
+	implementation libs.adapterdelegates
+	implementation libs.adapterdelegates.viewbinding
+
+	implementation libs.hilt.android
+	ksp libs.hilt.compiler
+	implementation libs.androidx.hilt.work
+	ksp libs.androidx.hilt.compiler
+
+	implementation libs.coil.core
+	implementation libs.coil.network
+	implementation libs.coil.gif
+	implementation libs.coil.svg
+	implementation libs.avif.decoder
+	implementation libs.jxl.coder
+	implementation libs.ssiv
+	implementation libs.disk.lru.cache
+	implementation libs.markwon
+	implementation libs.kizzyrpc
+
+	implementation libs.acra.dialog
+
+	implementation libs.conscrypt.android
+
+	debugImplementation libs.leakcanary.android
+	nightlyImplementation libs.leakcanary.android
+	debugImplementation libs.workinspector
+
+	testImplementation libs.junit
+	testImplementation libs.json
+	testImplementation libs.kotlinx.coroutines.test
+
+	androidTestImplementation libs.androidx.runner
+	androidTestImplementation libs.androidx.rules
+	androidTestImplementation libs.androidx.test.core
+	androidTestImplementation libs.androidx.junit
+
+	androidTestImplementation libs.kotlinx.coroutines.test
+
+	androidTestImplementation libs.androidx.room.testing
+	androidTestImplementation libs.moshi.kotlin
+
+	androidTestImplementation libs.hilt.android.testing
+	kspAndroidTest libs.hilt.android.compiler
+}

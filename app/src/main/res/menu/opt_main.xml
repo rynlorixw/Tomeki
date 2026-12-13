@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu
+	xmlns:android="http://schemas.android.com/apk/res/android"
+	xmlns:app="http://schemas.android.com/apk/res-auto">
+
+	<item
+		android:id="@+id/action_app_update"
+		android:icon="@drawable/ic_app_update"
+		android:orderInCategory="1"
+		android:title="@string/app_update_available"
+		android:titleCondensed="@string/update"
+		android:visible="false"
+		app:showAsAction="ifRoom" />
+
+	<item
+		android:id="@+id/action_incognito"
+		android:checkable="true"
+		android:icon="@drawable/ic_incognito"
+		android:orderInCategory="90"
+		android:title="@string/incognito_mode"
+		app:showAsAction="never" />
+
+	<item
+		android:id="@+id/action_settings"
+		android:icon="@drawable/ic_settings"
+		android:orderInCategory="90"
+		android:title="@string/settings"
+		app:showAsAction="never" />
+
+	<item
+		android:id="@+id/action_tomeki_history"
+		android:icon="@drawable/ic_history"
+		android:title="@string/history"
+		app:showAsAction="never" />
+
+	<item
+		android:id="@+id/action_tomeki_downloads"
+		android:icon="@drawable/ic_download"
+		android:title="@string/downloads"
+		app:showAsAction="never" />
+
+	<item
+		android:id="@+id/action_tomeki_bookmarks"
+		android:icon="@drawable/ic_bookmark"
+		android:title="@string/bookmarks"
+		app:showAsAction="never" />
+
+	<item
+		android:id="@+id/action_tomeki_updates"
+		android:icon="@drawable/ic_updated"
+		android:title="@string/updated"
+		app:showAsAction="never" />
+
+</menu>

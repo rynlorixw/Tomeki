@@ -1,0 +1,228 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+	<style name="Theme.Kotatsu.Splash" parent="Theme.SplashScreen">
+		<item name="windowSplashScreenBackground">@android:color/system_neutral1_10</item>
+		<item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash</item>
+		<item name="windowSplashScreenAnimationDuration">@integer/splash_screen_duration</item>
+		<item name="android:windowSplashScreenBackground">@android:color/system_neutral1_10</item>
+		<item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash</item>
+		<item name="android:windowSplashScreenAnimationDuration">@integer/splash_screen_duration</item>
+		<item name="splashShapeColor">@android:color/system_accent1_600</item>
+		<item name="splashLogoColor">@android:color/system_neutral1_10</item>
+		<item name="postSplashScreenTheme">@style/Theme.Kotatsu</item>
+	</style>
+
+	<style name="Theme.Kotatsu.Splash.Expressive" />
+	<style name="Theme.Kotatsu.Splash.Kuroha">
+		<item name="windowSplashScreenBackground">@color/kuroha_surfaceContainer</item>
+		<item name="android:windowSplashScreenBackground">@color/kuroha_surfaceContainer</item>
+		<item name="splashShapeColor">@color/kuroha_primary</item>
+		<item name="splashLogoColor">@color/kuroha_onPrimary</item>
+	</style>
+	<style name="Theme.Kotatsu.Splash.Kanade">
+		<item name="windowSplashScreenBackground">@color/kanade_surfaceContainer</item>
+		<item name="android:windowSplashScreenBackground">@color/kanade_surfaceContainer</item>
+		<item name="splashShapeColor">@color/kanade_primary</item>
+		<item name="splashLogoColor">@color/kanade_onPrimary</item>
+	</style>
+	<style name="Theme.Kotatsu.Splash.Totoro">
+		<item name="windowSplashScreenBackground">@color/totoro_surfaceContainer</item>
+		<item name="android:windowSplashScreenBackground">@color/totoro_surfaceContainer</item>
+		<item name="splashShapeColor">@color/totoro_primary</item>
+		<item name="splashLogoColor">@color/totoro_onPrimary</item>
+	</style>
+	<style name="Theme.Kotatsu.Splash.Sky">
+		<item name="windowSplashScreenBackground">@color/sky_surfaceContainer</item>
+		<item name="android:windowSplashScreenBackground">@color/sky_surfaceContainer</item>
+		<item name="splashShapeColor">@color/sky_primary</item>
+		<item name="splashLogoColor">@color/sky_onPrimary</item>
+	</style>
+	<style name="Theme.Kotatsu.Splash.Miku">
+		<item name="windowSplashScreenBackground">@color/miku_surfaceContainer</item>
+		<item name="android:windowSplashScreenBackground">@color/miku_surfaceContainer</item>
+		<item name="splashShapeColor">@color/miku_primary</item>
+		<item name="splashLogoColor">@color/miku_onPrimary</item>
+	</style>
+	<style name="Theme.Kotatsu.Splash.Mion">
+		<item name="windowSplashScreenBackground">@color/mion_surfaceContainer</item>
+		<item name="android:windowSplashScreenBackground">@color/mion_surfaceContainer</item>
+		<item name="splashShapeColor">@color/mion_primary</item>
+		<item name="splashLogoColor">@color/mion_onPrimary</item>
+	</style>
+	<style name="Theme.Kotatsu.Splash.Lime">
+		<item name="windowSplashScreenBackground">@color/lime_surfaceContainer</item>
+		<item name="android:windowSplashScreenBackground">@color/lime_surfaceContainer</item>
+		<item name="splashShapeColor">@color/lime_primary</item>
+		<item name="splashLogoColor">@color/lime_onPrimary</item>
+	</style>
+	<style name="Theme.Kotatsu.Splash.Itsuka">
+		<item name="windowSplashScreenBackground">@color/itsuka_surfaceContainer</item>
+		<item name="android:windowSplashScreenBackground">@color/itsuka_surfaceContainer</item>
+		<item name="splashShapeColor">@color/itsuka_primary</item>
+		<item name="splashLogoColor">@color/itsuka_onPrimary</item>
+	</style>
+	<style name="Theme.Kotatsu.Splash.Asuka">
+		<item name="windowSplashScreenBackground">@color/asuka_surfaceContainer</item>
+		<item name="android:windowSplashScreenBackground">@color/asuka_surfaceContainer</item>
+		<item name="splashShapeColor">@color/asuka_primary</item>
+		<item name="splashLogoColor">@color/asuka_onPrimary</item>
+	</style>
+	<style name="Theme.Kotatsu.Splash.Shana">
+		<item name="windowSplashScreenBackground">@color/shana_surfaceContainer</item>
+		<item name="android:windowSplashScreenBackground">@color/shana_surfaceContainer</item>
+		<item name="splashShapeColor">@color/shana_primary</item>
+		<item name="splashLogoColor">@color/shana_onPrimary</item>
+	</style>
+	<style name="Theme.Kotatsu.Splash.Sakura">
+		<item name="windowSplashScreenBackground">@color/sakura_surfaceContainer</item>
+		<item name="android:windowSplashScreenBackground">@color/sakura_surfaceContainer</item>
+		<item name="splashShapeColor">@color/sakura_primary</item>
+		<item name="splashLogoColor">@color/sakura_onPrimary</item>
+	</style>
+
+	<style name="Theme.Kotatsu.Splash.Expressive.Clover4"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_clover4</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_clover4</item></style>
+	<style name="Theme.Kotatsu.Splash.Expressive.Flower6"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_flower6</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_flower6</item></style>
+	<style name="Theme.Kotatsu.Splash.Expressive.SoftBurst"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_softburst</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_softburst</item></style>
+	<style name="Theme.Kotatsu.Splash.Expressive.Sunny"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_sunny</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_sunny</item></style>
+	<style name="Theme.Kotatsu.Splash.Expressive.Diamond"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_diamond</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_diamond</item></style>
+	<style name="Theme.Kotatsu.Splash.Expressive.Chiseled" />
+	<style name="Theme.Kotatsu.Splash.Expressive.Chiseled.Clover4"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_clover4</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_clover4</item></style>
+	<style name="Theme.Kotatsu.Splash.Expressive.Chiseled.Flower6"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_flower6</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_flower6</item></style>
+	<style name="Theme.Kotatsu.Splash.Expressive.Chiseled.SoftBurst"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_softburst</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_softburst</item></style>
+	<style name="Theme.Kotatsu.Splash.Expressive.Chiseled.Sunny"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_sunny</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_sunny</item></style>
+	<style name="Theme.Kotatsu.Splash.Expressive.Chiseled.Diamond"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_diamond</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_diamond</item></style>
+
+	<style name="Theme.Kotatsu.Splash.Kuroha.Clover4"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_clover4</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_clover4</item></style>
+	<style name="Theme.Kotatsu.Splash.Kuroha.Flower6"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_flower6</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_flower6</item></style>
+	<style name="Theme.Kotatsu.Splash.Kuroha.SoftBurst"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_softburst</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_softburst</item></style>
+	<style name="Theme.Kotatsu.Splash.Kuroha.Sunny"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_sunny</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_sunny</item></style>
+	<style name="Theme.Kotatsu.Splash.Kuroha.Diamond"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_diamond</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_diamond</item></style>
+	<style name="Theme.Kotatsu.Splash.Kuroha.Chiseled" />
+	<style name="Theme.Kotatsu.Splash.Kuroha.Chiseled.Clover4"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_clover4</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_clover4</item></style>
+	<style name="Theme.Kotatsu.Splash.Kuroha.Chiseled.Flower6"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_flower6</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_flower6</item></style>
+	<style name="Theme.Kotatsu.Splash.Kuroha.Chiseled.SoftBurst"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_softburst</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_softburst</item></style>
+	<style name="Theme.Kotatsu.Splash.Kuroha.Chiseled.Sunny"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_sunny</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_sunny</item></style>
+	<style name="Theme.Kotatsu.Splash.Kuroha.Chiseled.Diamond"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_diamond</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_diamond</item></style>
+
+	<style name="Theme.Kotatsu.Splash.Kanade.Clover4"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_clover4</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_clover4</item></style>
+	<style name="Theme.Kotatsu.Splash.Kanade.Flower6"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_flower6</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_flower6</item></style>
+	<style name="Theme.Kotatsu.Splash.Kanade.SoftBurst"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_softburst</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_softburst</item></style>
+	<style name="Theme.Kotatsu.Splash.Kanade.Sunny"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_sunny</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_sunny</item></style>
+	<style name="Theme.Kotatsu.Splash.Kanade.Diamond"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_diamond</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_diamond</item></style>
+	<style name="Theme.Kotatsu.Splash.Kanade.Chiseled" />
+	<style name="Theme.Kotatsu.Splash.Kanade.Chiseled.Clover4"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_clover4</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_clover4</item></style>
+	<style name="Theme.Kotatsu.Splash.Kanade.Chiseled.Flower6"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_flower6</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_flower6</item></style>
+	<style name="Theme.Kotatsu.Splash.Kanade.Chiseled.SoftBurst"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_softburst</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_softburst</item></style>
+	<style name="Theme.Kotatsu.Splash.Kanade.Chiseled.Sunny"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_sunny</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_sunny</item></style>
+	<style name="Theme.Kotatsu.Splash.Kanade.Chiseled.Diamond"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_diamond</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_diamond</item></style>
+
+	<style name="Theme.Kotatsu.Splash.Totoro.Clover4"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_clover4</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_clover4</item></style>
+	<style name="Theme.Kotatsu.Splash.Totoro.Flower6"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_flower6</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_flower6</item></style>
+	<style name="Theme.Kotatsu.Splash.Totoro.SoftBurst"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_softburst</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_softburst</item></style>
+	<style name="Theme.Kotatsu.Splash.Totoro.Sunny"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_sunny</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_sunny</item></style>
+	<style name="Theme.Kotatsu.Splash.Totoro.Diamond"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_diamond</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_diamond</item></style>
+	<style name="Theme.Kotatsu.Splash.Totoro.Chiseled" />
+	<style name="Theme.Kotatsu.Splash.Totoro.Chiseled.Clover4"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_clover4</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_clover4</item></style>
+	<style name="Theme.Kotatsu.Splash.Totoro.Chiseled.Flower6"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_flower6</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_flower6</item></style>
+	<style name="Theme.Kotatsu.Splash.Totoro.Chiseled.SoftBurst"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_softburst</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_softburst</item></style>
+	<style name="Theme.Kotatsu.Splash.Totoro.Chiseled.Sunny"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_sunny</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_sunny</item></style>
+	<style name="Theme.Kotatsu.Splash.Totoro.Chiseled.Diamond"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_diamond</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_diamond</item></style>
+
+	<style name="Theme.Kotatsu.Splash.Sky.Clover4"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_clover4</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_clover4</item></style>
+	<style name="Theme.Kotatsu.Splash.Sky.Flower6"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_flower6</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_flower6</item></style>
+	<style name="Theme.Kotatsu.Splash.Sky.SoftBurst"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_softburst</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_softburst</item></style>
+	<style name="Theme.Kotatsu.Splash.Sky.Sunny"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_sunny</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_sunny</item></style>
+	<style name="Theme.Kotatsu.Splash.Sky.Diamond"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_diamond</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_diamond</item></style>
+	<style name="Theme.Kotatsu.Splash.Sky.Chiseled" />
+	<style name="Theme.Kotatsu.Splash.Sky.Chiseled.Clover4"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_clover4</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_clover4</item></style>
+	<style name="Theme.Kotatsu.Splash.Sky.Chiseled.Flower6"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_flower6</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_flower6</item></style>
+	<style name="Theme.Kotatsu.Splash.Sky.Chiseled.SoftBurst"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_softburst</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_softburst</item></style>
+	<style name="Theme.Kotatsu.Splash.Sky.Chiseled.Sunny"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_sunny</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_sunny</item></style>
+	<style name="Theme.Kotatsu.Splash.Sky.Chiseled.Diamond"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_diamond</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_diamond</item></style>
+
+	<style name="Theme.Kotatsu.Splash.Miku.Clover4"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_clover4</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_clover4</item></style>
+	<style name="Theme.Kotatsu.Splash.Miku.Flower6"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_flower6</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_flower6</item></style>
+	<style name="Theme.Kotatsu.Splash.Miku.SoftBurst"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_softburst</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_softburst</item></style>
+	<style name="Theme.Kotatsu.Splash.Miku.Sunny"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_sunny</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_sunny</item></style>
+	<style name="Theme.Kotatsu.Splash.Miku.Diamond"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_diamond</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_diamond</item></style>
+	<style name="Theme.Kotatsu.Splash.Miku.Chiseled" />
+	<style name="Theme.Kotatsu.Splash.Miku.Chiseled.Clover4"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_clover4</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_clover4</item></style>
+	<style name="Theme.Kotatsu.Splash.Miku.Chiseled.Flower6"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_flower6</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_flower6</item></style>
+	<style name="Theme.Kotatsu.Splash.Miku.Chiseled.SoftBurst"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_softburst</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_softburst</item></style>
+	<style name="Theme.Kotatsu.Splash.Miku.Chiseled.Sunny"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_sunny</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_sunny</item></style>
+	<style name="Theme.Kotatsu.Splash.Miku.Chiseled.Diamond"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_diamond</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_diamond</item></style>
+
+	<style name="Theme.Kotatsu.Splash.Mion.Clover4"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_clover4</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_clover4</item></style>
+	<style name="Theme.Kotatsu.Splash.Mion.Flower6"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_flower6</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_flower6</item></style>
+	<style name="Theme.Kotatsu.Splash.Mion.SoftBurst"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_softburst</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_softburst</item></style>
+	<style name="Theme.Kotatsu.Splash.Mion.Sunny"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_sunny</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_sunny</item></style>
+	<style name="Theme.Kotatsu.Splash.Mion.Diamond"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_diamond</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_diamond</item></style>
+	<style name="Theme.Kotatsu.Splash.Mion.Chiseled" />
+	<style name="Theme.Kotatsu.Splash.Mion.Chiseled.Clover4"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_clover4</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_clover4</item></style>
+	<style name="Theme.Kotatsu.Splash.Mion.Chiseled.Flower6"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_flower6</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_flower6</item></style>
+	<style name="Theme.Kotatsu.Splash.Mion.Chiseled.SoftBurst"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_softburst</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_softburst</item></style>
+	<style name="Theme.Kotatsu.Splash.Mion.Chiseled.Sunny"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_sunny</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_sunny</item></style>
+	<style name="Theme.Kotatsu.Splash.Mion.Chiseled.Diamond"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_diamond</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_diamond</item></style>
+
+	<style name="Theme.Kotatsu.Splash.Lime.Clover4"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_clover4</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_clover4</item></style>
+	<style name="Theme.Kotatsu.Splash.Lime.Flower6"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_flower6</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_flower6</item></style>
+	<style name="Theme.Kotatsu.Splash.Lime.SoftBurst"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_softburst</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_softburst</item></style>
+	<style name="Theme.Kotatsu.Splash.Lime.Sunny"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_sunny</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_sunny</item></style>
+	<style name="Theme.Kotatsu.Splash.Lime.Diamond"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_diamond</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_diamond</item></style>
+	<style name="Theme.Kotatsu.Splash.Lime.Chiseled" />
+	<style name="Theme.Kotatsu.Splash.Lime.Chiseled.Clover4"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_clover4</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_clover4</item></style>
+	<style name="Theme.Kotatsu.Splash.Lime.Chiseled.Flower6"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_flower6</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_flower6</item></style>
+	<style name="Theme.Kotatsu.Splash.Lime.Chiseled.SoftBurst"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_softburst</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_softburst</item></style>
+	<style name="Theme.Kotatsu.Splash.Lime.Chiseled.Sunny"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_sunny</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_sunny</item></style>
+	<style name="Theme.Kotatsu.Splash.Lime.Chiseled.Diamond"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_diamond</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_diamond</item></style>
+
+	<style name="Theme.Kotatsu.Splash.Itsuka.Clover4"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_clover4</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_clover4</item></style>
+	<style name="Theme.Kotatsu.Splash.Itsuka.Flower6"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_flower6</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_flower6</item></style>
+	<style name="Theme.Kotatsu.Splash.Itsuka.SoftBurst"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_softburst</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_softburst</item></style>
+	<style name="Theme.Kotatsu.Splash.Itsuka.Sunny"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_sunny</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_sunny</item></style>
+	<style name="Theme.Kotatsu.Splash.Itsuka.Diamond"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_diamond</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_diamond</item></style>
+	<style name="Theme.Kotatsu.Splash.Itsuka.Chiseled" />
+	<style name="Theme.Kotatsu.Splash.Itsuka.Chiseled.Clover4"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_clover4</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_clover4</item></style>
+	<style name="Theme.Kotatsu.Splash.Itsuka.Chiseled.Flower6"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_flower6</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_flower6</item></style>
+	<style name="Theme.Kotatsu.Splash.Itsuka.Chiseled.SoftBurst"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_softburst</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_softburst</item></style>
+	<style name="Theme.Kotatsu.Splash.Itsuka.Chiseled.Sunny"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_sunny</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_sunny</item></style>
+	<style name="Theme.Kotatsu.Splash.Itsuka.Chiseled.Diamond"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_diamond</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_diamond</item></style>
+
+	<style name="Theme.Kotatsu.Splash.Asuka.Clover4"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_clover4</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_clover4</item></style>
+	<style name="Theme.Kotatsu.Splash.Asuka.Flower6"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_flower6</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_flower6</item></style>
+	<style name="Theme.Kotatsu.Splash.Asuka.SoftBurst"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_softburst</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_softburst</item></style>
+	<style name="Theme.Kotatsu.Splash.Asuka.Sunny"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_sunny</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_sunny</item></style>
+	<style name="Theme.Kotatsu.Splash.Asuka.Diamond"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_diamond</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_diamond</item></style>
+	<style name="Theme.Kotatsu.Splash.Asuka.Chiseled" />
+	<style name="Theme.Kotatsu.Splash.Asuka.Chiseled.Clover4"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_clover4</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_clover4</item></style>
+	<style name="Theme.Kotatsu.Splash.Asuka.Chiseled.Flower6"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_flower6</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_flower6</item></style>
+	<style name="Theme.Kotatsu.Splash.Asuka.Chiseled.SoftBurst"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_softburst</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_softburst</item></style>
+	<style name="Theme.Kotatsu.Splash.Asuka.Chiseled.Sunny"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_sunny</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_sunny</item></style>
+	<style name="Theme.Kotatsu.Splash.Asuka.Chiseled.Diamond"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_diamond</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_diamond</item></style>
+
+	<style name="Theme.Kotatsu.Splash.Shana.Clover4"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_clover4</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_clover4</item></style>
+	<style name="Theme.Kotatsu.Splash.Shana.Flower6"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_flower6</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_flower6</item></style>
+	<style name="Theme.Kotatsu.Splash.Shana.SoftBurst"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_softburst</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_softburst</item></style>
+	<style name="Theme.Kotatsu.Splash.Shana.Sunny"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_sunny</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_sunny</item></style>
+	<style name="Theme.Kotatsu.Splash.Shana.Diamond"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_diamond</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_diamond</item></style>
+	<style name="Theme.Kotatsu.Splash.Shana.Chiseled" />
+	<style name="Theme.Kotatsu.Splash.Shana.Chiseled.Clover4"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_clover4</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_clover4</item></style>
+	<style name="Theme.Kotatsu.Splash.Shana.Chiseled.Flower6"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_flower6</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_flower6</item></style>
+	<style name="Theme.Kotatsu.Splash.Shana.Chiseled.SoftBurst"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_softburst</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_softburst</item></style>
+	<style name="Theme.Kotatsu.Splash.Shana.Chiseled.Sunny"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_sunny</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_sunny</item></style>
+	<style name="Theme.Kotatsu.Splash.Shana.Chiseled.Diamond"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_diamond</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_diamond</item></style>
+
+	<style name="Theme.Kotatsu.Splash.Sakura.Clover4"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_clover4</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_clover4</item></style>
+	<style name="Theme.Kotatsu.Splash.Sakura.Flower6"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_flower6</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_flower6</item></style>
+	<style name="Theme.Kotatsu.Splash.Sakura.SoftBurst"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_softburst</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_softburst</item></style>
+	<style name="Theme.Kotatsu.Splash.Sakura.Sunny"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_sunny</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_sunny</item></style>
+	<style name="Theme.Kotatsu.Splash.Sakura.Diamond"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_diamond</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_diamond</item></style>
+	<style name="Theme.Kotatsu.Splash.Sakura.Chiseled" />
+	<style name="Theme.Kotatsu.Splash.Sakura.Chiseled.Clover4"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_clover4</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_clover4</item></style>
+	<style name="Theme.Kotatsu.Splash.Sakura.Chiseled.Flower6"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_flower6</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_flower6</item></style>
+	<style name="Theme.Kotatsu.Splash.Sakura.Chiseled.SoftBurst"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_softburst</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_softburst</item></style>
+	<style name="Theme.Kotatsu.Splash.Sakura.Chiseled.Sunny"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_sunny</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_sunny</item></style>
+	<style name="Theme.Kotatsu.Splash.Sakura.Chiseled.Diamond"><item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_diamond</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_chiseled_diamond</item></style>
+
+</resources>

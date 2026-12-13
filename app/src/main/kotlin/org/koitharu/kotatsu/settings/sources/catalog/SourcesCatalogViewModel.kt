@@ -1,0 +1,916 @@
+package org.koitharu.kotatsu.settings.sources.catalog
+
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.plus
+import org.koitharu.kotatsu.R
+import org.koitharu.kotatsu.core.LocalizedAppContext
+import org.koitharu.kotatsu.core.db.MangaDatabase
+import org.koitharu.kotatsu.core.prefs.AppSettings
+import org.koitharu.kotatsu.kotatsumigration.data.KotatsuSourceMap
+import org.koitharu.kotatsu.core.prefs.observeAsFlow
+import org.koitharu.kotatsu.core.ui.BaseViewModel
+import org.koitharu.kotatsu.core.util.ext.MutableEventFlow
+import org.koitharu.kotatsu.core.util.ext.call
+import org.koitharu.kotatsu.extensions.runtime.getExternalExtensionLanguageDisplayName
+import org.koitharu.kotatsu.explore.data.MangaSourcesRepository
+import org.koitharu.kotatsu.list.ui.model.ListModel
+import org.koitharu.kotatsu.list.ui.model.ListHeader
+import org.koitharu.kotatsu.list.ui.model.LoadingState
+import org.koitharu.kotatsu.list.ui.model.ButtonFooter
+import org.koitharu.kotatsu.extensions.runtime.getExternalExtensionLanguageLabel
+import org.koitharu.kotatsu.mihon.MihonExtensionLoader
+import org.koitharu.kotatsu.parsers.model.ContentType
+import java.util.Comparator
+import java.util.EnumSet
+import java.util.LinkedHashSet
+import javax.inject.Inject
+import org.koitharu.kotatsu.core.model.ContentWarning
+
+@HiltViewModel
+class SourcesCatalogViewModel @Inject constructor(
+	@LocalizedAppContext context: android.content.Context,
+	private val repository: MangaSourcesRepository,
+	private val externalRepoRepository: ExternalExtensionRepoRepository,
+	private val storeManager: ExtensionStoreManager,
+	private val mihonExtensionLoader: MihonExtensionLoader,
+	private val settings: AppSettings,
+	private val kotatsuSourceMap: KotatsuSourceMap,
+	private val mangaDatabase: MangaDatabase,
+	
+) : BaseViewModel() {
+
+	private val appContext = context
+	private val defaultLocales: Set<String?> = setOf(null)
+	private val mihonSources = repository.observeMihonSources()
+		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Lazily, emptyList<org.koitharu.kotatsu.mihon.model.MihonMangaSource>())
+	private val allMihonSources = repository.observeAllMihonSources()
+		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Lazily, emptyList<org.koitharu.kotatsu.mihon.model.MihonMangaSource>())
+	private val availableRepoEntries = MutableStateFlow<List<ExternalExtensionRepoEntry>>(emptyList())
+
+	private val searchQuery = MutableStateFlow<String?>(null)
+	private val activePageId = MutableStateFlow(ExtensionCatalogPage.Available.id)
+	private val installingPackages = MutableStateFlow<Set<String>>(emptySet())
+	private val refreshTrigger = MutableStateFlow(0)
+	val isRefreshing = MutableStateFlow(false)
+	val contentFilter = settings.observeAsFlow(AppSettings.KEY_CONTENT_FILTER) { contentFilter }
+		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, settings.contentFilter)
+	val isPrivateMode = settings.observeAsFlow(AppSettings.KEY_PRIVATE_INSTALLER) { isPrivateInstallEnabled }
+		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, settings.isPrivateInstallEnabled)
+	val appliedFilter = MutableStateFlow(
+		SourcesCatalogFilter(
+			types = emptySet(),
+			locale = null,
+			isNewOnly = false,
+		),
+	)
+	val onOpenPackageInstaller = MutableEventFlow<List<InstallRequest>>()
+	val onOpenUninstall = MutableEventFlow<String>()
+	val onShowMessage = MutableEventFlow<Int>()
+
+	/** Source name of a freshly installed extension, so the caller can offer to open it. */
+	val onExtensionInstalled = MutableEventFlow<String>()
+	val pages: StateFlow<List<ExtensionCatalogPage>> = storeManager.states.map { states ->
+		buildExtensionCatalogPages(states.map { it.store })
+	}.stateIn(
+		viewModelScope + Dispatchers.Default,
+		SharingStarted.Eagerly,
+		listOf(ExtensionCatalogPage.Available),
+	)
+
+	val locales: StateFlow<Set<String?>> = combine(
+		appliedFilter,
+		mihonSources,
+		availableRepoEntries,
+	) { _, sources, repoEntries ->
+		val localeSet = LinkedHashSet<String?>()
+		sources.mapTo(localeSet) { it.language }
+		repoEntries.mapTo(localeSet) { it.lang }
+		localeSet.add(null)
+		localeSet
+	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, defaultLocales)
+
+	val contentTypes: StateFlow<List<ContentType>> = MutableStateFlow(emptyList())
+
+	val content: StateFlow<CatalogPageContent> = combine(
+		searchQuery,
+		appliedFilter,
+		mihonSources,
+		allMihonSources,
+		installingPackages,
+		refreshTrigger,
+		settings.observeAsFlow(AppSettings.KEY_MIHON_HIDDEN_PACKAGES) { mihonHiddenPackages },
+		isPrivateMode,
+		activePageId,
+		storeManager.states,
+		contentFilter,
+	) { args ->
+		val q = args[0] as String?
+		val f = args[1] as SourcesCatalogFilter
+		val privateMode = args[7] as Boolean
+		val pageId = args[8] as String
+		@Suppress("UNCHECKED_CAST")
+		val storeStates = args[9] as List<ExtensionStoreState>
+		val mode = if (privateMode) ExtensionInstallMode.SANDBOX else ExtensionInstallMode.SYSTEM
+		val result = buildPage(pageId, storeStates, mode, f, q)
+		isRefreshing.value = false
+		CatalogPageContent(pageId, result)
+	}.stateIn(
+		viewModelScope + Dispatchers.Default,
+		SharingStarted.Eagerly,
+		CatalogPageContent(ExtensionCatalogPage.Available.id, listOf(LoadingState())),
+	)
+
+	val hasUpdates = content.map { page ->
+		page.items.any { it is SourceCatalogItem.Extension && it.action == SourceCatalogItem.Extension.Action.UPDATE }
+	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, false)
+
+	init {
+		launchJob(Dispatchers.Default) {
+			storeManager.initialize()
+		}
+	}
+
+	fun selectPage(pageId: String) {
+		activePageId.value = pageId
+	}
+
+	fun performSearch(query: String?) {
+		searchQuery.value = query?.trim()
+	}
+
+	fun refresh() {
+		isRefreshing.value = true
+		launchJob(Dispatchers.Default) {
+			try {
+				repository.reloadMihonSources()
+				storeManager.refresh(forceRefresh = true)
+			} finally {
+				refreshTrigger.value++
+			}
+		}
+	}
+
+	fun setLocale(value: String?) {
+		appliedFilter.value = appliedFilter.value.copy(locale = value)
+	}
+
+	fun setContentType(value: ContentType, isAdd: Boolean) {
+		val filter = appliedFilter.value
+		val types = EnumSet.noneOf(ContentType::class.java)
+		types.addAll(filter.types)
+		if (isAdd) {
+			types.add(value)
+		} else {
+			types.remove(value)
+		}
+		appliedFilter.value = filter.copy(types = types)
+	}
+
+	fun setContentTypes(selected: Set<ContentType>) {
+		val types = EnumSet.noneOf(ContentType::class.java)
+		types.addAll(selected)
+		appliedFilter.value = appliedFilter.value.copy(types = types)
+	}
+
+	fun setContentFilter(warning: ContentWarning) {
+		settings.contentFilter = warning
+	}
+
+	fun hasExternalRepoConfigured(): Boolean = storeManager.stores().isNotEmpty()
+
+	/** All -> SFW & Mixed -> SFW only -> All. */
+	fun cycleContentFilter() {
+		settings.contentFilter = when (contentFilter.value) {
+			ContentWarning.NSFW -> ContentWarning.MIXED
+			ContentWarning.MIXED -> ContentWarning.SAFE
+			ContentWarning.SAFE -> ContentWarning.NSFW
+		}
+	}
+
+	/** Hides or shows an installed extension in Explore. It stays listed in the manager. */
+	fun setExtensionHidden(packageName: String, hidden: Boolean) {
+		settings.setMihonPackageHidden(packageName, hidden)
+	}
+
+	fun onInstallEntryClick(item: SourceCatalogItem.Extension) {
+		if (item.isInProgress) {
+			return
+		}
+		launchJob(Dispatchers.Default) {
+			when (item.action) {
+				SourceCatalogItem.Extension.Action.ENABLE -> {
+					createInstallRequest(item)?.let { emitInstallRequests(listOf(it)) }
+				}
+				SourceCatalogItem.Extension.Action.DISABLE -> onOpenUninstall.call(item.packageName)
+				SourceCatalogItem.Extension.Action.INSTALL,
+				SourceCatalogItem.Extension.Action.UPDATE -> {
+					createInstallRequest(item)?.let { emitInstallRequests(listOf(it)) }
+				}
+				SourceCatalogItem.Extension.Action.UNINSTALL -> onOpenUninstall.call(item.packageName)
+			}
+		}
+	}
+
+	fun updateAllExtensions() {
+		launchJob(Dispatchers.Default) {
+			val mode = if (settings.isPrivateInstallEnabled) {
+				ExtensionInstallMode.SANDBOX
+			} else {
+				ExtensionInstallMode.SYSTEM
+			}
+			val statesById = storeManager.states.value.associateBy { it.store.id }
+			val requests = mihonExtensionLoader.getInstalledExtensions(
+				appContext,
+				privateMode = mode == ExtensionInstallMode.SANDBOX,
+			).mapNotNull { local ->
+				val owner = storeManager.owner(mode, local) ?: return@mapNotNull null
+				val state = statesById[owner.id] ?: return@mapNotNull null
+				if (state.health != StoreHealth.AVAILABLE) return@mapNotNull null
+				val entry = state.catalog.firstOrNull {
+					it.packageName == local.pkgName && it.isNewerThan(local)
+				} ?: return@mapNotNull null
+				InstallRequest(
+					packageName = entry.packageName,
+					url = externalRepoRepository.resolveApkUrl(owner.indexUrl, entry.apkName),
+					storeId = owner.id,
+					mode = mode,
+				)
+			}
+			if (requests.isEmpty()) {
+				onShowMessage.call(R.string.nothing_found)
+				return@launchJob
+			}
+			emitInstallRequests(requests)
+		}
+	}
+
+	/**
+	 * Novel plugins are not package installs, so they are invisible to the PackageManager sweep above —
+	 * without this, "Update all" reported "nothing found" whenever the only pending updates were novels.
+	 * A plugin can be updated from any store that carries a newer version, not just the one it came
+	 * from, since there is no signature to keep consistent.
+	 */
+
+	private fun createInstallRequest(item: SourceCatalogItem.Extension): InstallRequest? {
+		val store = item.storeId?.let { id -> storeManager.stores().firstOrNull { it.id == id } }
+		if (store == null) {
+			onShowMessage.call(R.string.extensions_repo_required)
+			return null
+		}
+		val entry = storeManager.state(store.id)?.catalog
+			?.firstOrNull { it.packageName == item.packageName }
+		if (entry == null) {
+			onShowMessage.call(R.string.nothing_found)
+			return null
+		}
+		val mode = if (item.isPrivateMode) ExtensionInstallMode.SANDBOX else ExtensionInstallMode.SYSTEM
+		val local = mihonExtensionLoader.getInstalledExtensions(
+			appContext,
+			privateMode = mode == ExtensionInstallMode.SANDBOX,
+		).firstOrNull { it.pkgName == item.packageName }
+		val currentOwner = local?.let { storeManager.owner(mode, it) }
+		return InstallRequest(
+			packageName = item.packageName,
+			url = externalRepoRepository.resolveApkUrl(store.indexUrl, entry.apkName),
+			storeId = store.id,
+			mode = mode,
+			replacement = local
+				?.takeIf { currentOwner?.id != store.id }
+				?.let {
+					ProviderReplacement(
+						currentOwner?.displayName ?: appContext.getString(R.string.no_source),
+						store.displayName,
+					)
+				},
+		)
+	}
+
+	/**
+	 * Resolves the source a just-installed extension provides and announces it. An extension with no
+	 * usable source (failed load, or a package whose sources are all filtered out) announces nothing.
+	 */
+	fun notifyExtensionInstalled(packageName: String) {
+		launchJob(Dispatchers.Default) {
+			val source = mihonExtensionLoader.getInstalledExtensions(appContext).firstOrNull { it.pkgName == packageName }
+			onExtensionInstalled.call(source?.appName ?: packageName)
+		}
+	}
+
+	fun setExtensionInProgress(packageName: String, isInProgress: Boolean) {
+		val current = installingPackages.value
+		installingPackages.value = if (isInProgress) {
+			current + packageName
+		} else {
+			current - packageName
+		}
+	}
+
+	fun clearExtensionInProgress(packageName: String?) {
+		if (packageName != null) {
+			setExtensionInProgress(packageName, false)
+		}
+	}
+
+	private fun emitInstallRequests(requests: List<InstallRequest>) {
+		if (requests.isEmpty()) {
+			return
+		}
+		installingPackages.value = installingPackages.value + requests.mapTo(HashSet(requests.size)) { it.packageName }
+		onOpenPackageInstaller.call(requests)
+	}
+
+	private fun buildAvailablePage(
+		storeStates: List<ExtensionStoreState>,
+		mode: ExtensionInstallMode,
+		filter: SourcesCatalogFilter,
+		query: String?,
+	): List<ListModel> {
+		val statesById = storeStates.associateBy { it.store.id }
+		val q = query?.takeIf(String::isNotBlank)
+		val inProgress = installingPackages.value
+		val installed = mihonExtensionLoader.getInstalledExtensions(
+			appContext,
+			privateMode = mode == ExtensionInstallMode.SANDBOX,
+		)
+		val installedSourcesByPackage = allMihonSources.value.groupBy { it.pkgName }
+		val updates = ArrayList<SourceCatalogItem.Extension>()
+		val installedItems = ArrayList<SourceCatalogItem.Extension>()
+		for (local in installed) {
+			val owner = storeManager.owner(mode, local)
+			val state = owner?.let { statesById[it.id] }
+			val entry = state
+				?.takeIf { canUseStoreCatalogForUpdates(it.health) }
+				?.catalog
+				?.firstOrNull { it.packageName == local.pkgName && it.isNewerThan(local) }
+			val source = installedSourcesByPackage[local.pkgName]
+				?.firstOrNull { it.language == local.lang }
+				?: installedSourcesByPackage[local.pkgName]?.firstOrNull()
+			if (local.contentWarning > contentFilter.value) continue
+			if (filter.locale != null && local.lang != filter.locale) continue
+			if (!matchesExtensionQuery(q, local.appName, local.pkgName)) continue
+			val ownerSuffix = owner?.displayName?.let { " • $it" }.orEmpty()
+			if (entry != null) {
+				updates += SourceCatalogItem.Extension(
+					packageName = entry.packageName,
+					title = extensionDisplayName(entry.name),
+					contentWarning = entry.contentWarning,
+					subtitle = buildString {
+						append(getExternalExtensionLanguageDisplayName(entry.lang.orEmpty()))
+						append(" • ")
+						append(entry.versionName)
+						append(ownerSuffix)
+					},
+					action = SourceCatalogItem.Extension.Action.UPDATE,
+					isInProgress = entry.packageName in inProgress,
+					iconUrl = entry.iconUrl ?: externalRepoRepository.resolveIconUrl(owner.indexUrl, entry.packageName),
+					sourceIconName = source?.name,
+					sourceName = source?.name,
+					storeId = owner.id,
+					isHidden = settings.isMihonPackageHidden(local.pkgName),
+					isPrivateMode = mode == ExtensionInstallMode.SANDBOX,
+				)
+			}
+			installedItems += SourceCatalogItem.Extension(
+				packageName = local.pkgName,
+				title = extensionDisplayName(local.appName),
+				contentWarning = local.contentWarning,
+				subtitle = buildString {
+					append(getExternalExtensionLanguageDisplayName(local.lang))
+					append(" • ")
+					append(local.versionName)
+					append(ownerSuffix)
+				},
+				action = if (mode == ExtensionInstallMode.SANDBOX) {
+					SourceCatalogItem.Extension.Action.DISABLE
+				} else {
+					SourceCatalogItem.Extension.Action.UNINSTALL
+				},
+				isInProgress = local.pkgName in inProgress,
+				iconUrl = entry?.iconUrl ?: owner?.let {
+					externalRepoRepository.resolveIconUrl(it.indexUrl, local.pkgName)
+				},
+				sourceIconName = source?.name,
+				sourceName = source?.name,
+				storeId = owner?.id,
+				isHidden = settings.isMihonPackageHidden(local.pkgName),
+				isPrivateMode = mode == ExtensionInstallMode.SANDBOX,
+			)
+		}
+		val byTitle = compareBy<SourceCatalogItem.Extension> { it.title.lowercase() }
+		return buildAvailablePageItems(
+			updates.sortedWith(byTitle),
+			installedItems.sortedWith(byTitle),
+			isPrivateMode = mode == ExtensionInstallMode.SANDBOX,
+			hasStores = storeStates.isNotEmpty(),
+		)
+	}
+
+	private suspend fun buildPage(
+		pageId: String,
+		storeStates: List<ExtensionStoreState>,
+		mode: ExtensionInstallMode,
+		filter: SourcesCatalogFilter,
+		query: String?,
+	): List<ListModel> = when (pageId) {
+		ExtensionCatalogPage.Available.id -> buildAvailablePage(storeStates, mode, filter, query)
+		ExtensionCatalogPage.Empty.id -> listOf(
+			SourceCatalogItem.Hint(
+				R.drawable.ic_empty_feed,
+				R.string.no_extension_store_found,
+				R.string.no_extension_store_found_summary,
+			),
+		)
+		else -> {
+			val storeState = storeStates.firstOrNull { it.store.id == pageId }
+				?: return listOf(LoadingState())
+			if (mode == ExtensionInstallMode.SANDBOX) {
+				buildPrivateExtensionsList(filter, query, storeState)
+			} else {
+				buildExtensionsList(filter, query, storeState)
+			}
+		}
+	}
+
+	private suspend fun buildExtensionsList(
+		filter: SourcesCatalogFilter,
+		query: String?,
+		storeState: ExtensionStoreState,
+	): List<ListModel> {
+		val repoUrl = storeState.store.indexUrl
+		val available = storeState.catalog
+		availableRepoEntries.value = available
+		val installed = mihonExtensionLoader.getInstalledExtensions(appContext).associateBy { it.pkgName }
+		val installedSourcesByPkg = mihonSources.value.groupBy { it.pkgName }
+		val allInstalledSourcesByPkg = allMihonSources.value.groupBy { it.pkgName }
+
+		val availableItems = ArrayList<SourceCatalogItem.Extension>()
+		val locale = filter.locale
+		val q = query?.takeIf { it.isNotBlank() }
+		val inProgressPackages = installingPackages.value
+
+		val installedIds = allMihonSources.value.mapTo(HashSet()) { it.sourceId }
+		// id -> (package, display name) for every source the configured repo offers, so a
+		// MIHON_<id> library entry from ANY origin (Kuroha/GDrive/Kotatsu/Mihon backup) can be
+		// recommended even if it isn't in the baked migration map.
+		val repoSourceIndex = HashMap<Long, Pair<String, String>>()
+		for (entry in available) {
+			val fallbackName = extensionDisplayName(entry.name)
+			for (src in entry.sources) {
+				val sid = src.id.toLongOrNull() ?: continue
+				repoSourceIndex.putIfAbsent(sid, entry.packageName to src.name.ifBlank { fallbackName })
+			}
+		}
+		val recommended = computeRecommendedExtensions(
+			installedPkgs = installed.keys,
+			installedIds = installedIds,
+			inProgress = inProgressPackages,
+			query = q,
+			repoUrl = repoUrl,
+			repoSourceIndex = repoSourceIndex,
+			storeId = storeState.store.id,
+			action = SourceCatalogItem.Extension.Action.INSTALL,
+			isPrivateMode = false,
+			catalog = available,
+		)
+		val recommendedPackages = recommended.mapTo(HashSet(recommended.size)) { it.packageName }
+		val installedItems = buildStoreInstalledItems(
+			mode = ExtensionInstallMode.SYSTEM,
+			storeState = storeState,
+			filter = filter,
+			query = q,
+		)
+
+		for (entry in available) {
+			if (entry.packageName in recommendedPackages) continue // surfaced in the Recommended section
+			if (entry.contentWarning > contentFilter.value) continue
+			if (locale != null && entry.lang != locale) continue
+			if (!matchesExtensionQuery(q, entry.name, entry.packageName)) continue
+
+	
+			val local = installed[entry.packageName]
+			val localOwner = local?.let { storeManager.owner(ExtensionInstallMode.SYSTEM, it) }
+			if (!isStoreInstallCandidate(local != null, localOwner?.id, storeState.store.id)) continue
+			val pkgSources = allInstalledSourcesByPkg[entry.packageName] ?: installedSourcesByPkg[entry.packageName]
+			val source = pkgSources?.firstOrNull { it.language == entry.lang } ?: pkgSources?.firstOrNull()
+			val subtitle = buildString {
+				append(getExternalExtensionLanguageDisplayName(entry.lang.orEmpty()))
+				append(" • ")
+				append(entry.versionName)
+			}
+			val iconUrl = entry.iconUrl ?: externalRepoRepository.resolveIconUrl(repoUrl, entry.packageName)
+			availableItems += SourceCatalogItem.Extension(
+				packageName = entry.packageName,
+				title = extensionDisplayName(entry.name),
+				contentWarning = entry.contentWarning,
+				subtitle = subtitle,
+				action = SourceCatalogItem.Extension.Action.INSTALL,
+				isInProgress = entry.packageName in inProgressPackages,
+				iconUrl = iconUrl,
+				sourceIconName = source?.name,
+				storeId = storeState.store.id,
+			)
+		}
+
+		val titleComparator = Comparator<SourceCatalogItem.Extension> { a, b -> a.title.compareTo(b.title, ignoreCase = true) }
+		availableItems.sortWith(titleComparator)
+
+		return buildList {
+			// The "no repository" / error hint always stays pinned at the very top.
+			if (storeState.health == StoreHealth.UNAVAILABLE) {
+				add(
+					SourceCatalogItem.Hint(
+						icon = R.drawable.ic_error_large,
+						title = R.string.error,
+						text = R.string.extensions_repo_load_error,
+					),
+				)
+			}
+			if (recommended.isNotEmpty()) {
+				add(org.koitharu.kotatsu.list.ui.model.ListHeader(R.string.recommended_to_install))
+				addAll(recommended)
+			}
+			if (installedItems.isNotEmpty()) {
+				add(ListHeader(R.string.installed))
+				addAll(installedItems)
+			}
+			if (availableItems.isNotEmpty()) {
+				add(org.koitharu.kotatsu.list.ui.model.ListHeader(R.string.available_to_install))
+				addAll(availableItems)
+			}
+			if (isEmpty()) {
+				add(
+					SourceCatalogItem.Hint(
+						icon = R.drawable.ic_empty_feed,
+						title = R.string.nothing_found,
+						text = R.string.no_manga_sources_found,
+					),
+				)
+			}
+		}
+	}
+
+	/**
+	 * Extensions the user's library needs but that aren't installed: derived from `MIHON_<id>` and
+	 * `LN_<pluginId>` sources referenced by favourites/history and offered by the current store.
+	 */
+	private suspend fun computeRecommendedExtensions(
+		installedPkgs: Set<String>,
+		installedIds: Set<Long>,
+		inProgress: Set<String>,
+		query: String?,
+		repoUrl: String?,
+		repoSourceIndex: Map<Long, Pair<String, String>>,
+		storeId: String,
+		action: SourceCatalogItem.Extension.Action,
+		isPrivateMode: Boolean,
+		catalog: List<ExternalExtensionRepoEntry>,
+	): List<SourceCatalogItem.Extension> {
+		val sources = runCatching {
+			mangaDatabase.getMangaDao().findExternalSourcesInLibrary()
+		}.getOrDefault(emptyList())
+		if (sources.isEmpty()) return emptyList()
+		val out = ArrayList<SourceCatalogItem.Extension>()
+		// A novel plugin is never a package install, so it can't go through the id-based Mihon mapping
+		// below: the library stores the plugin id itself, which is exactly what the index is keyed by.
+		for ((pkg, displayName) in collectRecommendedExtensionRefs(sources, installedIds, installedPkgs, repoSourceIndex)) {
+			if (!matchesExtensionQuery(query, displayName, pkg)) continue
+			out += SourceCatalogItem.Extension(
+				packageName = pkg,
+				title = displayName,
+				subtitle = appContext.getString(R.string.recommended_extension_subtitle),
+				action = action,
+				isInProgress = pkg in inProgress,
+				// Same resolution as the Available rows: the index's own icon url wins, the repo's
+				// conventional icon path is only a fallback.
+				iconUrl = catalog.firstOrNull { it.packageName == pkg }?.iconUrl
+					?: repoUrl?.takeIf { it.isNotBlank() }?.let { externalRepoRepository.resolveIconUrl(it, pkg) },
+				storeId = storeId,
+				isPrivateMode = isPrivateMode,
+			)
+		}
+		out.sortBy { it.title.lowercase() }
+		return out
+	}
+
+	private suspend fun buildPrivateExtensionsList(
+		filter: SourcesCatalogFilter,
+		query: String?,
+		storeState: ExtensionStoreState,
+	): List<ListModel> {
+		val repoUrl = storeState.store.indexUrl
+		val available = storeState.catalog
+		availableRepoEntries.value = available
+
+		val installed = mihonExtensionLoader.getInstalledExtensions(appContext, privateMode = true)
+			.associateBy { it.pkgName }
+		val installedSourcesByPkg = mihonSources.value.groupBy { it.pkgName }
+		val allInstalledSourcesByPkg = allMihonSources.value.groupBy { it.pkgName }
+		val inProgressPackages = installingPackages.value
+		val locale = filter.locale
+		val q = query?.takeIf { it.isNotBlank() }
+
+		val installedIds = allMihonSources.value.mapTo(HashSet()) { it.sourceId }
+		val repoSourceIndex = HashMap<Long, Pair<String, String>>()
+		for (entry in available) {
+			val fallbackName = extensionDisplayName(entry.name)
+			for (src in entry.sources) {
+				val sid = src.id.toLongOrNull() ?: continue
+				repoSourceIndex.putIfAbsent(sid, entry.packageName to src.name.ifBlank { fallbackName })
+			}
+		}
+		val recommended = computeRecommendedExtensions(
+			installedPkgs = installed.keys,
+			installedIds = installedIds,
+			inProgress = inProgressPackages,
+			query = q,
+			repoUrl = repoUrl,
+			repoSourceIndex = repoSourceIndex,
+			storeId = storeState.store.id,
+			action = SourceCatalogItem.Extension.Action.ENABLE,
+			isPrivateMode = true,
+			catalog = available,
+		)
+		val recommendedPackages = recommended.mapTo(HashSet(recommended.size)) { it.packageName }
+		val installedItems = buildStoreInstalledItems(
+			mode = ExtensionInstallMode.SANDBOX,
+			storeState = storeState,
+			filter = filter,
+			query = q,
+		)
+
+		val disabledItems = ArrayList<SourceCatalogItem.Extension>()
+		for (entry in available) {
+			if (entry.packageName in recommendedPackages) continue
+			// Novel plugins are never package installs, so private mode does not change how they load.
+				val installedOwner = installed[entry.packageName]?.let {
+				storeManager.owner(ExtensionInstallMode.SANDBOX, it)
+			}
+			if (!isStoreInstallCandidate(
+					isInstalled = entry.packageName in installed,
+					ownerStoreId = installedOwner?.id,
+					currentStoreId = storeState.store.id,
+				)
+			) {
+				continue
+			}
+			if (entry.contentWarning > contentFilter.value) continue
+			if (locale != null && entry.lang != locale) continue
+			if (!matchesExtensionQuery(q, entry.name, entry.packageName)) continue
+			val pkgSources = allInstalledSourcesByPkg[entry.packageName] ?: installedSourcesByPkg[entry.packageName]
+			val source = pkgSources?.firstOrNull { it.language == entry.lang } ?: pkgSources?.firstOrNull()
+			val subtitle = buildString {
+				append(getExternalExtensionLanguageDisplayName(entry.lang.orEmpty()))
+				append(" • ")
+				append(entry.versionName)
+			}
+			val iconUrl = entry.iconUrl ?: externalRepoRepository.resolveIconUrl(repoUrl, entry.packageName)
+			disabledItems += SourceCatalogItem.Extension(
+				packageName = entry.packageName,
+				title = extensionDisplayName(entry.name),
+				contentWarning = entry.contentWarning,
+				subtitle = subtitle,
+				action = SourceCatalogItem.Extension.Action.ENABLE,
+				isInProgress = entry.packageName in inProgressPackages,
+				iconUrl = iconUrl,
+				sourceIconName = source?.name,
+				storeId = storeState.store.id,
+				isPrivateMode = true,
+			)
+		}
+
+		val titleComparator = Comparator<SourceCatalogItem.Extension> { a, b -> a.title.compareTo(b.title, ignoreCase = true) }
+		disabledItems.sortWith(titleComparator)
+
+		return buildList {
+			if (storeState.health == StoreHealth.UNAVAILABLE) {
+				add(SourceCatalogItem.Hint(R.drawable.ic_error_large, R.string.error, R.string.extensions_repo_load_error))
+			}
+			if (recommended.isNotEmpty()) {
+				add(org.koitharu.kotatsu.list.ui.model.ListHeader(R.string.recommended_to_install))
+				addAll(recommended)
+			}
+			if (installedItems.isNotEmpty()) {
+				add(ListHeader(R.string.installed))
+				addAll(installedItems)
+			}
+			if (disabledItems.isNotEmpty()) {
+				add(org.koitharu.kotatsu.list.ui.model.ListHeader(R.string.available_to_install))
+				addAll(disabledItems)
+			}
+			if (isEmpty()) {
+				add(SourceCatalogItem.Hint(R.drawable.ic_empty_feed, R.string.nothing_found, R.string.no_manga_sources_found))
+			}
+		}
+	}
+
+	private fun buildStoreInstalledItems(
+		mode: ExtensionInstallMode,
+		storeState: ExtensionStoreState,
+		filter: SourcesCatalogFilter,
+		query: String?,
+	): List<SourceCatalogItem.Extension> {
+		val privateMode = mode == ExtensionInstallMode.SANDBOX
+		val sourcesByPackage = allMihonSources.value.groupBy { it.pkgName }
+		val items = mihonExtensionLoader.getInstalledExtensions(appContext, privateMode)
+			.mapNotNull { local ->
+				val owner = storeManager.owner(mode, local) ?: return@mapNotNull null
+				if (owner.id != storeState.store.id) return@mapNotNull null
+				if (local.contentWarning > contentFilter.value) return@mapNotNull null
+				if (filter.locale != null && local.lang != filter.locale) return@mapNotNull null
+				if (!matchesExtensionQuery(query, local.appName, local.pkgName)) return@mapNotNull null
+				val entry = storeState.catalog.firstOrNull { it.packageName == local.pkgName }
+				val source = sourcesByPackage[local.pkgName]
+					?.firstOrNull { it.language == local.lang }
+					?: sourcesByPackage[local.pkgName]?.firstOrNull()
+				SourceCatalogItem.Extension(
+					packageName = local.pkgName,
+					title = extensionDisplayName(local.appName),
+					contentWarning = local.contentWarning,
+					subtitle = buildString {
+						append(getExternalExtensionLanguageDisplayName(local.lang))
+						append(" • ").append(local.versionName)
+						append(" • ").append(owner.displayName)
+					},
+					action = if (privateMode) SourceCatalogItem.Extension.Action.DISABLE
+					else SourceCatalogItem.Extension.Action.UNINSTALL,
+					isInProgress = local.pkgName in installingPackages.value,
+					iconUrl = entry?.iconUrl ?: externalRepoRepository.resolveIconUrl(owner.indexUrl, local.pkgName),
+					sourceIconName = source?.name,
+					sourceName = source?.name,
+					storeId = owner.id,
+					isHidden = settings.isMihonPackageHidden(local.pkgName),
+					isPrivateMode = privateMode,
+				)
+			}.toMutableList()
+		return items.sortedBy { it.title.lowercase() }
+	}
+
+	suspend fun getMigrationExtensionCount(): Int {
+		val systemInstalled = mihonExtensionLoader.getInstalledExtensions(appContext, privateMode = false)
+			.map { it.pkgName }
+			.toMutableSet()
+		runCatching {
+			val sources = mangaDatabase.getMangaDao().findExternalSourcesInLibrary()
+			val installedIds = allMihonSources.value.mapTo(HashSet()) { it.sourceId }
+			for (name in sources) {
+				val id = name.removePrefix("MIHON_").substringBefore(':').toLongOrNull() ?: continue
+				if (id in installedIds) continue
+				val ref = kotatsuSourceMap.resolveById(id) ?: continue
+				systemInstalled.add(ref.packageName)
+			}
+		}
+		return systemInstalled.size
+	}
+
+	fun onPrivateExtensionChanged() {
+		launchJob(Dispatchers.Default) {
+			try {
+				repository.reloadMihonSources()
+			} finally {
+				refreshTrigger.value++
+			}
+		}
+	}
+
+	suspend fun reloadAndCheckMigration(): Int {
+		repository.reloadMihonSources()
+		val hasPrivate = MihonExtensionLoader.hasPrivateExtensions(appContext)
+		if (hasPrivate) return 0
+		return getMigrationExtensionCount()
+	}
+
+	fun performMigration() {
+		launchJob(Dispatchers.Default) {
+			emitMigrationInstallRequests()
+		}
+	}
+
+	fun onPrivateModeDisabled() {
+		isRefreshing.value = true
+		launchJob(Dispatchers.Default) {
+			try {
+				repository.reloadMihonSources()
+			} finally {
+				refreshTrigger.value++
+			}
+		}
+	}
+
+	private suspend fun emitMigrationInstallRequests() {
+		val systemInstalled = mihonExtensionLoader.getInstalledExtensions(appContext, privateMode = false)
+			.associateBy { it.pkgName }
+		val installedIds = allMihonSources.value.mapTo(HashSet()) { it.sourceId }
+		val migrationPkgs = mutableSetOf<String>()
+		migrationPkgs.addAll(systemInstalled.keys)
+		runCatching {
+			val sources = mangaDatabase.getMangaDao().findExternalSourcesInLibrary()
+			for (name in sources) {
+				val id = name.removePrefix("MIHON_").substringBefore(':').toLongOrNull() ?: continue
+				if (id in installedIds) continue
+				val ref = kotatsuSourceMap.resolveById(id) ?: continue
+				migrationPkgs.add(ref.packageName)
+			}
+		}
+		val statesById = storeManager.states.value.associateBy { it.store.id }
+		val requests = migrationPkgs.mapNotNull { packageName ->
+			val owner = systemInstalled[packageName]
+				?.let { storeManager.owner(ExtensionInstallMode.SYSTEM, it) }
+				?: storeManager.owner(ExtensionInstallMode.SYSTEM, packageName)
+				?: return@mapNotNull null
+			val state = statesById[owner.id] ?: return@mapNotNull null
+			if (state.health != StoreHealth.AVAILABLE) return@mapNotNull null
+			val entry = state.catalog.firstOrNull { it.packageName == packageName } ?: return@mapNotNull null
+			InstallRequest(
+				packageName = packageName,
+				url = externalRepoRepository.resolveApkUrl(owner.indexUrl, entry.apkName),
+				storeId = owner.id,
+				mode = ExtensionInstallMode.SANDBOX,
+			)
+		}
+		if (requests.isNotEmpty()) {
+			emitInstallRequests(requests)
+		}
+	}
+
+	data class InstallRequest(
+		val packageName: String,
+		val url: String,
+		val storeId: String,
+		val mode: ExtensionInstallMode,
+		val replacement: ProviderReplacement? = null,
+		/** Store-supplied metadata a novel plugin's own code does not carry. Null for APK installs. */
+		val iconUrl: String? = null,
+		val lang: String? = null,
+	)
+
+	data class ProviderReplacement(
+		val currentStoreName: String,
+		val newStoreName: String,
+	)
+
+	data class CatalogPageContent(
+		val pageId: String,
+		val items: List<ListModel>,
+	)
+}
+
+
+internal fun buildAvailablePageItems(
+	updates: List<SourceCatalogItem.Extension>,
+	installed: List<SourceCatalogItem.Extension>,
+	isPrivateMode: Boolean,
+	hasStores: Boolean = true,
+): List<ListModel> = buildList {
+	if (!hasStores) {
+		add(
+			SourceCatalogItem.Hint(
+				R.drawable.ic_empty_feed,
+				R.string.no_extension_store_found,
+				R.string.no_extension_store_found_summary,
+			),
+		)
+	}
+	if (updates.isNotEmpty()) {
+		add(ListHeader(R.string.updates_available))
+		addAll(updates)
+		add(ButtonFooter(R.string.update_all))
+	}
+	if (installed.isNotEmpty()) {
+		add(ListHeader(if (isPrivateMode) R.string.enabled else R.string.installed))
+		addAll(installed)
+	}
+	if (isEmpty()) {
+		add(SourceCatalogItem.Hint(R.drawable.ic_empty_feed, R.string.nothing_found, R.string.no_manga_sources_found))
+	}
+}
+
+
+/**
+ * Dotted-number comparison. Plugins have no version code, and a plain string `!=` would advertise a
+ * downgrade as an update whenever a store rolls a plugin back.
+ */
+internal fun isNewerPluginVersion(available: String, local: String): Boolean {
+	val a = available.split('.', '-').mapNotNull { it.toIntOrNull() }
+	val b = local.split('.', '-').mapNotNull { it.toIntOrNull() }
+	for (i in 0 until maxOf(a.size, b.size)) {
+		val left = a.getOrElse(i) { 0 }
+		val right = b.getOrElse(i) { 0 }
+		if (left != right) return left > right
+	}
+	return false
+}
+
+internal fun isStoreInstallCandidate(
+	isInstalled: Boolean,
+	ownerStoreId: String?,
+	currentStoreId: String,
+): Boolean = !isInstalled || ownerStoreId != currentStoreId

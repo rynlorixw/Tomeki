@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1000"
+    android:viewportHeight="1000">
+    <path android:fillColor="@color/launcher_mono_light_fg" android:pathData="M293,391 L345,310 H507 L480,391 Z" />
+    <path android:fillColor="@color/launcher_mono_light_fg" android:pathData="M445,554 L555,529 V646 L445,699 Z" />
+    <path android:fillColor="@color/launcher_mono_light_fg" android:pathData="M445,403 H555 V517 L445,542 Z" />
+    <path android:fillColor="@color/launcher_mono_light_fg" android:pathData="M520,310 H707 L655,391 H493 Z" />
+</vector>
