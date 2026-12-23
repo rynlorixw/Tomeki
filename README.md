@@ -1,13 +1,15 @@
-# Tomeki
+# Tomeki V2.5.0
 
 **Tomeki is a vibe-coded project by Rynlorix.** The Android app is based on [Kuroha](https://github.com/xrnix/Kuroha), originally developed by [xrnix](https://github.com/xrnix) and contributors. Kuroha builds on [Kotatsu](https://github.com/KotatsuApp/Kotatsu). Thank you to the original maintainers, translators and contributors.
 
 ## Downloads
 
-[![Download Android APK](https://img.shields.io/badge/Download-Android_APK-259D68?style=for-the-badge&logo=android&logoColor=white)](https://github.com/rynlorixw/Tomeki/raw/refs/heads/tomeki-2.5.0-offline/packages/Tomeki-V2.5.0-debug.apk)
-[![Download Windows ZIP](https://img.shields.io/badge/Download-Windows_x64-3476B8?style=for-the-badge)](https://github.com/rynlorixw/Tomeki/raw/refs/heads/tomeki-2.5.0-offline/packages/Tomeki-Desktop-0.5.0-win-x64.zip)
+[![Download Android APK](https://img.shields.io/badge/Download-Android_APK-259D68?style=for-the-badge&logo=android&logoColor=white)](https://github.com/rynlorixw/Tomeki/releases/download/v2.5.0/Tomeki-V2.5.0-debug.apk)
+[![Download Windows ZIP](https://img.shields.io/badge/Download-Windows_x64-3476B8?style=for-the-badge)](https://github.com/rynlorixw/Tomeki/releases/download/v2.5.0/Tomeki-Desktop-0.5.0-win-x64.zip)
 
-Sign in with access to this private repository to download the builds. [Verify the SHA-256 checksums](packages/SHA256SUMS.txt).
+Sign in to GitHub with access to this private repository to download the builds.
+
+[Release notes](https://github.com/rynlorixw/Tomeki/releases/tag/v2.5.0) · [SHA-256 checksums](https://github.com/rynlorixw/Tomeki/blob/v2.5.0/packages/SHA256SUMS.txt)
 
 | Platform | Version | Installation |
 | --- | --- | --- |
