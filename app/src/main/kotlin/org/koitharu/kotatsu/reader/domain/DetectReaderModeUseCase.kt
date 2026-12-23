@@ -28,24 +28,25 @@ import kotlin.math.roundToInt
 class DetectReaderModeUseCase @Inject constructor(
 	private val dataRepository: MangaDataRepository,
 	private val settings: AppSettings,
+	private val chaptersLoader: ChaptersLoader,
+	private val pageLoader: PageLoader,
 	private val mangaRepositoryFactory: MangaRepository.Factory,
 	@MangaHttpClient private val okHttpClient: OkHttpClient,
 	private val imageProxyInterceptor: ImageProxyInterceptor,
 ) {
 
-	suspend operator fun invoke(manga: Manga, state: ReaderState?): ReaderMode {
+	suspend operator fun invoke(manga: Manga, state: ReaderState): ReaderMode {
 		dataRepository.getReaderMode(manga.id)?.let { return it }
 		val defaultMode = settings.defaultReaderMode
 		if (!settings.isReaderModeDetectionEnabled || defaultMode == ReaderMode.WEBTOON) {
 			return defaultMode
 		}
-		val chapter = state?.let { manga.findChapterById(it.chapterId) }
-			?: manga.chapters?.firstOrNull()
-			?: error("There are no chapters in this manga")
-		val repo = mangaRepositoryFactory.create(manga.source)
-		val pages = repo.getPages(manga, chapter)
 		return runCatchingCancellable {
-			val isWebtoon = guessMangaIsWebtoon(repo, pages)
+			val pages = chaptersLoader.getPages(state.chapterId)
+			check(pages.isNotEmpty()) { "No pages" }
+			val gallery = pages.first().source.name == "ny_nhentai_net_all"
+			val sample = if (gallery) state.page.coerceIn(pages.indices) else (pages.size * 0.3).roundToInt()
+			val isWebtoon = guessMangaIsWebtoon(pages[sample], gallery)
 			if (isWebtoon) ReaderMode.WEBTOON else defaultMode
 		}.onSuccess {
 			dataRepository.saveReaderMode(manga, it)
@@ -54,16 +55,11 @@ class DetectReaderModeUseCase @Inject constructor(
 		}.getOrDefault(defaultMode)
 	}
 
-	/**
-	 * Automatic determine type of manga by page size
-	 * @return ReaderMode.WEBTOON if page is wide
-	 */
-	private suspend fun guessMangaIsWebtoon(repository: MangaRepository, pages: List<MangaPage>): Boolean {
-		val pageIndex = (pages.size * 0.3).roundToInt()
-		val page = requireNotNull(pages.getOrNull(pageIndex)) { "No pages" }
-		val url = repository.getPageUrl(page)
-		val uri = url.toUri()
-
+	private suspend fun guessMangaIsWebtoon(page: MangaPage, gallery: Boolean): Boolean {
+		// Keep the requested gallery image in the reader cache. For other sources
+		// sample the interior as before, reading just the header of a remote file.
+		val repository = mangaRepositoryFactory.create(page.source)
+		val uri = if (gallery) pageLoader.loadPage(page, force = false) else repository.getPageUrl(page).toUri()
 		val size = when {
 			uri.isZipUri() -> runInterruptible(Dispatchers.IO) {
 				ZipFile(uri.schemeSpecificPart).use { zip ->
@@ -81,6 +77,7 @@ class DetectReaderModeUseCase @Inject constructor(
 			}
 
 			else -> {
+				val url = uri.toString()
 				val response = repository.getImageStream(url, page)
 					?: imageProxyInterceptor.interceptPageRequest(
 						PageLoader.createPageRequest(url, page.source),

@@ -169,10 +169,19 @@ object BitmapDecoderCompat {
 			}
 		}
 		if (!isJxl(file) || !JxlSupport.isAvailable) {
-			return guess
+			return file.inputStream().use { estimateDecodedSize(it, file.length()) }
 		}
 		val size = runCatchingCancellable { JxlCoder.getSize(file.readBytes()) }.getOrNull() ?: return guess
 		return maxOf(guess, size.width.toLong() * size.height * 4)
+	}
+
+	/** Inspect only the bitmap header, including for compressed pages inside an archive. */
+	@Blocking
+	fun estimateDecodedSize(input: InputStream, bytes: Long): Long {
+		val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+		BitmapFactory.decodeStream(input, null, bounds)
+		val pixels = bounds.outWidth.coerceAtLeast(0).toLong() * bounds.outHeight.coerceAtLeast(0)
+		return maxOf(bytes.coerceIn(0, Long.MAX_VALUE / 2) * 2, pixels.coerceAtMost(Long.MAX_VALUE / 4) * 4)
 	}
 
 	@Blocking

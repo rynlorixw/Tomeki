@@ -1,5 +1,9 @@
 package org.koitharu.kotatsu.main.ui.dashboard
 
+import org.koitharu.kotatsu.browser.BrowserActivity
+import org.koitharu.kotatsu.settings.SettingsActivity
+import org.koitharu.kotatsu.core.ui.motion.pressFeedback
+
 import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -22,7 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,26 +43,32 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
+import coil3.ImageLoader
+import javax.inject.Inject
 import dagger.hilt.android.AndroidEntryPoint
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.nav.router
-import org.koitharu.kotatsu.history.domain.model.MangaWithHistory
+import org.koitharu.kotatsu.core.model.getLocalizedTitle
+import androidx.compose.ui.platform.LocalContext
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.settings.compose.KurohaTheme
 
 @AndroidEntryPoint
 class HomeFragment : Fragment() {
 
+	@Inject lateinit var coil: ImageLoader
 	private val viewModel: DashboardViewModel by viewModels()
 
 	override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?) =
 		ComposeView(requireContext()).apply {
+			id = R.id.compose_view
 			setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
 			setContent {
-				val resume by viewModel.resume.collectAsState()
-				val recentlyAdded by viewModel.recentlyAdded.collectAsState()
+				val resume by viewModel.resume.collectAsStateWithLifecycle(minActiveState = androidx.lifecycle.Lifecycle.State.RESUMED)
+				val recentlyAdded by viewModel.recentlyAdded.collectAsStateWithLifecycle(minActiveState = androidx.lifecycle.Lifecycle.State.RESUMED)
 				KurohaTheme {
 					HomeScreen(
+						loader = coil,
 						resume = resume,
 						recentlyAdded = recentlyAdded,
 						openDetails = { router.openDetails(it) },
@@ -67,7 +77,8 @@ class HomeFragment : Fragment() {
 						addTitles = { router.showFavoriteDialog(it) },
 						openHistory = { router.openHistory() },
 						openLibrary = { router.openFavorites() },
-						openBrowse = { router.openSourcesCatalog() },
+						openBrowse = { startActivity(android.content.Intent(requireContext(), BrowserActivity::class.java).putExtra(BrowserActivity.SMART, true)) },
+						openBackup = { startActivity(android.content.Intent(requireContext(), SettingsActivity::class.java).setAction("com.tomeki.reader.BACKUP")) },
 						openSettings = { router.openSettings() },
 					)
 				}
@@ -77,7 +88,8 @@ class HomeFragment : Fragment() {
 
 @Composable
 private fun HomeScreen(
-	resume: List<MangaWithHistory>,
+	loader: ImageLoader,
+	resume: List<ResumeEntry>,
 	recentlyAdded: List<Manga>,
 	openDetails: (Manga) -> Unit,
 	openReader: (Manga) -> Unit,
@@ -86,35 +98,36 @@ private fun HomeScreen(
 	openHistory: () -> Unit,
 	openLibrary: () -> Unit,
 	openBrowse: () -> Unit,
+	openBackup: () -> Unit,
 	openSettings: () -> Unit,
 ) {
 	var addOpen by rememberSaveable { mutableStateOf(false) }
 
 	DashboardContent {
-		item("home") {
+		item(key = "home", contentType = "heading") {
 			DashboardHeading(R.string.home) {
-				IconButton(onClick = openSettings) {
+				IconButton(modifier = Modifier.pressFeedback(), onClick = openSettings) {
 					Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings))
 				}
 				FilledDashboardAction(R.drawable.ic_add, R.string.tomeki_add_to_library) { addOpen = true }
 			}
 		}
 		if (resume.isNotEmpty()) {
-			item("resume") {
+			item(key = "resume", contentType = "section") {
 				DashboardSection(R.string.continue_reading, R.string.history, openHistory)
 			}
-			items(resume, key = { "resume-${it.manga.id}" }) { entry ->
+			items(resume, key = { "resume-${it.book.manga.id}" }, contentType = { "resume" }) { (entry, chapter) ->
 				Surface(
 					shape = MaterialTheme.shapes.medium,
-					color = MaterialTheme.colorScheme.inverseSurface,
-					contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+					color = MaterialTheme.colorScheme.surfaceContainerHigh,
+					contentColor = MaterialTheme.colorScheme.onSurface,
 				) {
 					Row(
 						modifier = Modifier.fillMaxWidth().padding(12.dp),
 						horizontalArrangement = Arrangement.spacedBy(12.dp),
 						verticalAlignment = Alignment.CenterVertically,
 					) {
-						DashboardCover(entry.manga, width = 64.dp)
+						DashboardCover(entry.manga, width = 64.dp, loader = loader)
 						Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
 							Text(
 								entry.manga.title,
@@ -122,8 +135,14 @@ private fun HomeScreen(
 								maxLines = 2,
 								overflow = TextOverflow.Ellipsis,
 							)
-							Text(stringResource(R.string.tomeki_saved_page, entry.history.page + 1))
-							Button(onClick = { openReader(entry.manga) }) {
+							val page = stringResource(R.string.tomeki_saved_page, entry.history.page + 1)
+							val subtitle = chapter?.getLocalizedTitle(LocalContext.current.resources)
+							Text(
+								text = if (subtitle != null) stringResource(R.string.tmk_resume_chapter_page, subtitle, page) else page,
+								style = MaterialTheme.typography.bodyMedium,
+								color = MaterialTheme.colorScheme.onSurfaceVariant,
+							)
+							Button(modifier = Modifier.pressFeedback(), onClick = { openReader(entry.manga) }) {
 								Text(stringResource(R.string._continue))
 							}
 						}
@@ -132,16 +151,22 @@ private fun HomeScreen(
 			}
 		}
 		if (recentlyAdded.isNotEmpty()) {
-			item("recent") {
+			item(key = "recent", contentType = "section") {
 				DashboardSection(R.string.recently_added, R.string.library, openLibrary)
 			}
-			items(recentlyAdded, key = { "recent-${it.id}" }) { manga ->
-				DashboardTitleRow(manga, onClick = { openDetails(manga) })
+			items(recentlyAdded, key = { "recent-${it.id}" }, contentType = { "title" }) { manga ->
+				DashboardTitleRow(manga, loader, onClick = { openDetails(manga) })
 			}
 		}
 		if (recentlyAdded.isEmpty() && resume.isEmpty()) {
-			item("empty") {
-				DashboardSection(R.string.tomeki_empty_library, R.string.tomeki_browse, openBrowse)
+			item(key = "empty", contentType = "section") {
+				Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+					Text(stringResource(R.string.empty_shelf_title), style = MaterialTheme.typography.headlineSmall)
+					Text(stringResource(R.string.empty_shelf_body), color = MaterialTheme.colorScheme.onSurfaceVariant)
+					Button(onClick = openBrowse) { Text(stringResource(R.string.find_title)) }
+					androidx.compose.material3.TextButton(onClick = { addOpen = true }) { Text(stringResource(R.string.paste_links)) }
+					androidx.compose.material3.TextButton(onClick = openBackup) { Text(stringResource(R.string.backup_restore)) }
+				}
 			}
 		}
 	}

@@ -1,5 +1,21 @@
 package org.koitharu.kotatsu.favourites.ui.list
 
+import org.koitharu.kotatsu.favourites.domain.ShelfSelection
+import org.koitharu.kotatsu.favourites.domain.ShelfPreset
+import org.koitharu.kotatsu.favourites.domain.ShelfPresets
+import org.koitharu.kotatsu.list.domain.ListFilterOption
+import org.koitharu.kotatsu.scrobbling.common.domain.model.ScrobblingStatus
+import org.koitharu.kotatsu.favourites.domain.LibraryType
+import org.koitharu.kotatsu.core.model.getTitle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.koitharu.kotatsu.core.model.MangaSource as sourceOf
+import org.koitharu.kotatsu.core.model.isNsfw
+import org.koitharu.kotatsu.parsers.util.runCatchingCancellable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -73,6 +89,23 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 	@Inject
 	lateinit var localMangaIndex: LocalMangaIndex
 
+
+	@Composable
+	private fun ShelfMenu(label: String, items: List<String>, choose: (Int) -> Unit) {
+		var open by remember { mutableStateOf(false) }
+		Box {
+			TextButton(onClick = { open = true }) {
+				Text(label)
+				Icon(painterResource(R.drawable.ic_expand_more), null)
+			}
+			DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+				items.forEachIndexed { index, item ->
+					DropdownMenuItem(text = { Text(item) }, onClick = { open = false; choose(index) })
+				}
+			}
+		}
+	}
+
 	override fun onCreateViewBinding(
 		inflater: LayoutInflater,
 		container: ViewGroup?,
@@ -106,6 +139,31 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 		val scope = rememberCoroutineScope()
 		val categoryId = remember { arguments?.getLong(ARG_CATEGORY_ID, NO_ID) ?: NO_ID }
 
+		val lens by settings.shelfSelection.collectAsStateWithLifecycle()
+		val types = remember { LibraryType.entries.filterNot { it in settings.libraryVisibility.hiddenTypes } }
+		val prefs = remember { requireContext().getSharedPreferences("saved_shelf", 0) }
+		val legacyName = stringResource(R.string.tmk_shelf_previous)
+		val presets = remember(prefs, legacyName) { ShelfPresets(prefs, legacyName) }
+		var sources by remember { mutableStateOf<List<org.koitharu.kotatsu.parsers.model.MangaSource>>(emptyList()) }
+		val context = requireContext()
+		val currentShelf = remember(categoryId) {
+			parentFragmentManager.fragments.filterIsInstance<FavouritesListFragment>()
+				.firstOrNull { it.categoryId == categoryId }?.getListViewModel()
+		}
+		val quick = currentShelf?.appliedFilterOptions?.collectAsStateWithLifecycle()?.value.orEmpty()
+		var optionsFailed by remember { mutableStateOf(false) }
+		var sourcesReady by remember { mutableStateOf(false) }
+		LaunchedEffect(categoryId) {
+			sources = runCatchingCancellable {
+				withContext(Dispatchers.IO) {
+					favouritesRepository.filterValues(categoryId == ID_TRACKING, tags = false)
+						.map { sourceOf(it) }
+						.filterNot { settings.isNsfwContentDisabled && it.isNsfw() }
+						.distinctBy { it.name }.sortedBy { it.getTitle(context).lowercase() }
+				}
+			}.getOrElse { optionsFailed = true; emptyList() }
+			sourcesReady = true
+		}
 		var allGenres by remember { mutableStateOf<List<String>>(emptyList()) }
 		var selected by remember {
 			mutableStateOf<Set<String>>(settings.libraryGenreFilters.mapTo(LinkedHashSet()) { normalizeGenreTitle(it) })
@@ -124,27 +182,34 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 			}
 		}
 
-		LaunchedEffect(Unit) {
-			allGenres = withContext(Dispatchers.IO) {
-				val favTags = runCatching { favouritesRepository.findPopularTagTitles(0L, 120) }.getOrDefault(emptyList())
-				val localTags = runCatching { localMangaIndex.getAvailableTags(skipNsfw = false) }.getOrDefault(emptyList())
-				(favTags + localTags)
-					.asSequence()
-					.map { normalizeGenreTitle(it) }
-					.filter { it.isNotBlank() }
-					.distinctBy { it.lowercase() }
-					.sortedBy { it.lowercase() }
-					.toList()
-			}
+		var loadedGenres by remember { mutableStateOf(false) }
+		LaunchedEffect(categoryId) {
+			allGenres = runCatchingCancellable {
+				withContext(Dispatchers.IO) {
+					val favTags = favouritesRepository.filterValues(categoryId == ID_TRACKING, tags = true)
+					val visibility = settings.libraryVisibility
+					val localTags = if (visibility.hiddenTitles.isEmpty() && visibility.hiddenTypes.isEmpty()) {
+						runCatchingCancellable { localMangaIndex.getAvailableTags(skipNsfw = settings.isNsfwContentDisabled) }
+							.getOrDefault(emptyList())
+					} else emptyList()
+					(favTags + localTags).asSequence().map { normalizeGenreTitle(it) }
+						.filter { it.isNotBlank() }.distinctBy { it.lowercase() }
+						.sortedBy { it.lowercase() }.toList()
+				}
+			}.getOrElse { optionsFailed = true; emptyList() }
+			loadedGenres = true
 		}
 
+		var shown by remember(search) { mutableStateOf(30) }
 		val visibleGenres = remember(allGenres, search) {
 			val q = search.trim()
 			if (q.isEmpty()) allGenres else allGenres.filter { it.contains(q, ignoreCase = true) }
 		}
 
+		val filterCount = selected.size + lens.count + quick.size
 		val sortOptions = remember {
 			listOf(
+				SortChipOption(R.string.tomeki_recent_activity, ListSortOrder.RECENT_ACTIVITY, null, "", ""),
 				SortChipOption(R.string.order_added, ListSortOrder.NEWEST, ListSortOrder.OLDEST, "↓", "↑"),
 				SortChipOption(R.string.by_name, ListSortOrder.ALPHABETIC, ListSortOrder.ALPHABETIC_REVERSE, "A–Z", "Z–A"),
 				SortChipOption(R.string.last_read, ListSortOrder.LAST_READ, ListSortOrder.LONG_AGO_READ, "↓", "↑"),
@@ -154,7 +219,8 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 				SortChipOption(R.string.remaining_chapters, ListSortOrder.REMAINING_CHAPTERS, ListSortOrder.REMAINING_CHAPTERS_ASC, "↓", "↑"),
 				SortChipOption(R.string.total_chapters, ListSortOrder.TOTAL_CHAPTERS, ListSortOrder.TOTAL_CHAPTERS_ASC, "↓", "↑"),
 				SortChipOption(R.string.updated, ListSortOrder.UPDATED, null, "", ""),
-				SortChipOption(R.string.by_rating, ListSortOrder.RATING, null, "", ""),
+				SortChipOption(R.string.tmk_shelf_source_score, ListSortOrder.RATING, null, "", ""),
+				SortChipOption(R.string.tmk_shelf_my_score, ListSortOrder.PERSONAL_RATING, null, "", ""),
 			)
 		}
 
@@ -170,29 +236,80 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 				verticalAlignment = Alignment.CenterVertically,
 			) {
 				Text(
-					text = if (selected.isEmpty()) {
+					modifier = Modifier.weight(1f),
+					text = if (filterCount == 0) {
 						stringResource(R.string.filter)
 					} else {
-						"${stringResource(R.string.filter)} (${selected.size})"
+						"${stringResource(R.string.filter)} ($filterCount)"
 					},
 					style = MaterialTheme.typography.titleLarge,
 					fontWeight = FontWeight.SemiBold,
 					color = colors.onSurface,
 				)
-				if (selected.isNotEmpty()) {
+				if (filterCount > 0 || lens.group || search.isNotBlank()) {
 					TextButton(
 						onClick = {
 							haptic(HapticEffect.CONFIRM)
+							currentShelf?.clearFilter()
 							selected = emptySet()
+							settings.shelfSelection.value = ShelfSelection()
+							search = ""
 							settings.libraryGenreFilters = emptySet()
 						},
 					) {
-						Text(stringResource(R.string.reset))
+						Text(stringResource(R.string.tmk_shelf_clear))
 					}
 				}
 			}
 
-			Spacer(Modifier.height(12.dp))
+			Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+				for (option in quick) {
+					FilterChip(selected = true, label = { Text(stringResource(option.titleResId)) },
+						onClick = { currentShelf?.toggleFilterOption(option) })
+				}
+				val allTypes = stringResource(R.string.any_type)
+				val allSources = stringResource(R.string.any_site)
+				ShelfMenu(lens.type?.let { stringResource(it.label) } ?: allTypes,
+					listOf(allTypes) + types.map { stringResource(it.label) }) { i ->
+					settings.shelfSelection.value = lens.copy(type = types.getOrNull(i - 1))
+				}
+				ShelfMenu(lens.source?.getTitle(context) ?: allSources,
+					listOf(allSources) + sources.map { it.getTitle(context) }) { i ->
+					settings.shelfSelection.value = lens.copy(source = sources.getOrNull(i - 1))
+				}
+			}
+			FlowRow(Modifier.fillMaxWidth()) {
+				FilterChip(selected = lens.group, label = { Text(stringResource(R.string.group_galleries)) },
+					onClick = { settings.shelfSelection.value = lens.copy(group = !lens.group) })
+				val status = quick.filterIsInstance<ListFilterOption.TrackingStatus>().singleOrNull()?.status
+				ShelfPresetPicker(
+					store = presets,
+					current = ShelfPreset("", selected, lens.type?.name, lens.source?.name, lens.group, status?.name),
+					ready = sourcesReady,
+				) { preset ->
+					val canUseStatus = currentShelf != null && (categoryId == NO_ID || categoryId == ID_TRACKING)
+					val statuses = if (canUseStatus) ScrobblingStatus.entries.map { it.name }.toSet() else emptySet()
+					if (!preset.isAvailable(types.map { it.name }.toSet(), sources.map { it.name }.toSet(), statuses)) {
+						val message = if (preset.status != null && !canUseStatus) R.string.tmk_shelf_status_scope
+							else R.string.missing_source_filter
+						android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+						false
+					} else {
+						search = ""
+						selected = preset.genres
+						settings.libraryGenreFilters = selected
+						settings.shelfSelection.value = ShelfSelection(
+							types.find { it.name == preset.type }, sources.find { it.name == preset.source }, preset.group,
+						)
+						if (canUseStatus) {
+							currentShelf?.toggleFilterOption(ListFilterOption.All)
+							preset.status?.let { currentShelf?.setFilterOption(ListFilterOption.TrackingStatus(ScrobblingStatus.valueOf(it)), true) }
+						}
+						true
+					}
+				}
+			}
+			Spacer(Modifier.height(8.dp))
 			Text(
 				text = stringResource(R.string.sort),
 				style = MaterialTheme.typography.labelLarge,
@@ -260,6 +377,7 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 				modifier = Modifier.padding(bottom = 8.dp),
 			)
 
+			if (optionsFailed) Text(stringResource(R.string.tmk_shelf_missing_options), color = colors.error)
 			if (allGenres.size > 10) {
 				OutlinedTextField(
 					value = search,
@@ -273,7 +391,7 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 				)
 			}
 
-			if (visibleGenres.isEmpty()) {
+			if (loadedGenres && visibleGenres.isEmpty()) {
 				Text(
 					text = stringResource(R.string.nothing_found),
 					style = MaterialTheme.typography.bodyMedium,
@@ -286,7 +404,7 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 					verticalArrangement = Arrangement.spacedBy(6.dp),
 					modifier = Modifier.fillMaxWidth(),
 				) {
-					visibleGenres.forEach { genre ->
+					visibleGenres.take(shown).forEach { genre ->
 						val isSelected = genre in selected
 						FilterChip(
 							selected = isSelected,
@@ -326,6 +444,11 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 							),
 							border = null,
 						)
+					}
+				}
+				if (visibleGenres.size > shown) {
+					TextButton(onClick = { shown += 30 }) {
+						Text(stringResource(R.string.tmk_shelf_load_more, visibleGenres.size - shown))
 					}
 				}
 			}

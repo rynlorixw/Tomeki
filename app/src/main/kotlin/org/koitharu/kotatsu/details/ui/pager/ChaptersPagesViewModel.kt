@@ -96,13 +96,10 @@ abstract class ChaptersPagesViewModel(
 
 	val isDownloadedOnly = MutableStateFlow(false)
 
-	val newChaptersCount = mangaDetails.flatMapLatest { d ->
-		if (d?.isLocal == false) {
-			interactor.observeNewChapters(d.id)
-		} else {
-			flowOf(0)
-		}
-	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, 0)
+	val newChaptersCount = mangaDetails.map { it?.takeUnless { details -> details.isLocal }?.id }
+		.distinctUntilChanged().flatMapLatest { id ->
+			if (id != null) interactor.observeNewChapters(id) else flowOf(0)
+		}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(5000), 0)
 
 	val emptyReason: StateFlow<EmptyMangaReason?> = combine(
 		mangaDetails,
@@ -126,13 +123,13 @@ abstract class ChaptersPagesViewModel(
 		}
 	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Lazily, emptyList())
 
-	private val isHistoryCompleted = mangaDetails.flatMapLatest {
+	private val isHistoryCompleted = mangaDetails.map { it?.id }.distinctUntilChanged().flatMapLatest {
 		if (it != null) {
-			historyRepository.observeOne(it.id).map { h -> (h?.percent ?: 0f) >= 1f }.withErrorHandling()
+			historyRepository.observeOne(it).map { h -> (h?.percent ?: 0f) >= 1f }.withErrorHandling()
 		} else {
 			flowOf(false)
 		}
-	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Lazily, false)
+	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(5000), false)
 
 	val chapters = combine(
 		combine(
@@ -162,7 +159,7 @@ abstract class ChaptersPagesViewModel(
 		chaptersQuery,
 	) { list, reversed, query ->
 		(if (reversed) list.asReversed() else list).filterSearch(query)
-	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, emptyList())
+	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(5000), emptyList())
 
 	val quickFilter = combine(
 		mangaDetails,

@@ -19,7 +19,6 @@ import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.navigation.NavigationBarView
 import com.google.android.material.navigationrail.NavigationRailView
 import kotlinx.coroutines.channels.awaitClose
@@ -359,7 +358,6 @@ class MainNavigationDelegate(
 		transaction.setMaxLifecycle(shownFragment, Lifecycle.State.RESUMED)
 		transaction.runOnCommit {
 			val shown = primaryFragment ?: shownFragment
-			shown.resetContentToTop()
 			onFragmentChanged(shown, fromUser = true, transition)
 		}
 		transaction.commit()
@@ -377,17 +375,6 @@ class MainNavigationDelegate(
 			navBar is NavigationRailView -> if (isForward) TabTransition.UP else TabTransition.DOWN
 			isForward != (navBar.layoutDirection == View.LAYOUT_DIRECTION_RTL) -> TabTransition.LEFT
 			else -> TabTransition.RIGHT
-		}
-	}
-
-	private fun Fragment.resetContentToTop() {
-		val recyclerView = (this as? RecyclerViewOwner)?.recyclerView ?: run {
-			(view as? NestedScrollView)?.scrollTo(0, 0)
-			return
-		}
-		when (val lm = recyclerView.layoutManager) {
-			is LinearLayoutManager -> lm.scrollToPositionWithOffset(0, 0)
-			else -> recyclerView.scrollToPosition(0)
 		}
 	}
 
@@ -414,6 +401,7 @@ class MainNavigationDelegate(
 
 	private fun onNavigationItemReselected() {
 		val fragment = primaryFragment
+		if (fragment is org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerFragment) return fragment.resetShelf(true)
 		val recyclerView = (fragment as? RecyclerViewOwner)?.recyclerView ?: run {
 			(fragment?.view as? NestedScrollView)?.smoothScrollTo(0, 0)
 			return

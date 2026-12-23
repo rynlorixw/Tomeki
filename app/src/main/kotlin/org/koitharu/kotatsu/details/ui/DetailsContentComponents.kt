@@ -1,5 +1,7 @@
 package org.koitharu.kotatsu.details.ui
 
+import org.koitharu.kotatsu.core.ui.motion.TomekiMotion
+
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -135,10 +137,12 @@ internal fun DescriptionCard(
 	val text = rich.text
 	val cardColor = MaterialTheme.colorScheme.surfaceContainerHigh
 	val context = LocalContext.current
+	val descriptionLabel = stringResource(R.string.description)
+	val copiedLabel = stringResource(R.string.copied_to_clipboard)
 	val haptic = LocalHapticFeedback.current
 	val fadeAlpha by animateFloatAsState(
 		targetValue = if (!expanded && hasOverflow) 1f else 0f,
-		animationSpec = tween(durationMillis = 220),
+		animationSpec = tween(durationMillis = TomekiMotion.EXPAND),
 		label = "descriptionFade",
 	)
 	SectionCard {
@@ -148,7 +152,7 @@ internal fun DescriptionCard(
 			verticalAlignment = Alignment.CenterVertically,
 		) {
 			Text(
-				text = stringResource(R.string.description),
+				text = stringResource(if (text.isEmpty()) R.string.source_rating_label else R.string.description),
 				style = MaterialTheme.typography.titleMedium,
 				fontWeight = FontWeight.SemiBold,
 				color = MaterialTheme.colorScheme.onSurface,
@@ -169,17 +173,12 @@ internal fun DescriptionCard(
 				}
 				Spacer(modifier = Modifier.width(8.dp))
 			}
-			if (manga.hasRating) {
-				Pill(text = String.format(Locale.ROOT, "%.1f", manga.rating * 5f), accent = accent, highlighted = true) {
-					Icon(
-						painter = painterResource(R.drawable.ic_star_small),
-						contentDescription = null,
-						tint = accent,
-						modifier = Modifier.size(15.dp),
-					)
-				}
-			}
 		}
+		if (manga.hasRating) {
+			Text((if (text.isBlank()) "" else stringResource(R.string.source_rating_label) + "  ") + String.format(Locale.ROOT, "%.1f / 5", manga.rating * 5f),
+				style = MaterialTheme.typography.labelMedium, color = accent)
+		}
+		if (text.isBlank()) return@SectionCard
 		Spacer(Modifier.height(10.dp))
 		Box(
 			modifier = Modifier
@@ -190,10 +189,10 @@ internal fun DescriptionCard(
 					interactionSource = remember { MutableInteractionSource() },
 					onLongClick = {
 						haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-						context.copyToClipboard(context.getString(R.string.description), text)
+						context.copyToClipboard(descriptionLabel, text)
 						// Android 13+ shows its own clipboard confirmation, so don't stack a second one.
 						if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-							context.toast(context.getString(R.string.copied_to_clipboard))
+							context.toast(copiedLabel)
 						}
 					},
 					onClick = {
@@ -206,6 +205,7 @@ internal fun DescriptionCard(
 				modifier = Modifier
 					.fillMaxWidth()
 					.animateContentSize(
+						animationSpec = tween(TomekiMotion.EXPAND),
 						finishedListener = { _, _ ->
 							if (!expanded) isSettledCollapsed = true
 						},

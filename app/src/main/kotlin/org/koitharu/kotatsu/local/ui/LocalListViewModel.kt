@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import org.koitharu.kotatsu.core.exceptions.resolve.CaptchaHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -49,6 +50,7 @@ class LocalListViewModel @Inject constructor(
 	mangaRepositoryFactory: MangaRepository.Factory,
 	filterCoordinator: FilterCoordinator,
 	private val settings: AppSettings,
+	private val localBooks: org.koitharu.kotatsu.local.data.LocalMangaRepository,
 	mangaListMapper: MangaListMapper,
 	private val deleteLocalMangaUseCase: DeleteLocalMangaUseCase,
 	exploreRepository: ExploreRepository,
@@ -57,6 +59,7 @@ class LocalListViewModel @Inject constructor(
 	sourcesRepository: MangaSourcesRepository,
 	mangaDataRepository: MangaDataRepository,
 	@ApplicationContext appContext: Context,
+	captchaHandler: CaptchaHandler,
 ) : RemoteListViewModel(
 	savedStateHandle = savedStateHandle,
 	mangaRepositoryFactory = mangaRepositoryFactory,
@@ -67,6 +70,7 @@ class LocalListViewModel @Inject constructor(
 	sourcesRepository = sourcesRepository,
 	mangaDataRepository = mangaDataRepository,
 	appContext = appContext,
+	captchaHandler = captchaHandler,
 	localStorageChanges = localStorageChanges,
 ), SharedPreferences.OnSharedPreferenceChangeListener, QuickFilterListener {
 
@@ -156,14 +160,19 @@ class LocalListViewModel @Inject constructor(
 		manga: Collection<Manga>,
 		mode: ListMode
 	) {
+		val visibility = settings.libraryVisibility
+		val visible = manga.filterNot { book ->
+			book.id in visibility.hiddenTitles || (visibility.hiddenTypes.isNotEmpty() &&
+				visibility.isHidden(localBooks.getRemoteManga(book) ?: book))
+		}
 		val genreFilters = settings.libraryGenreFilters
 		val filtered = if (genreFilters.isEmpty()) {
-			manga
+			visible
 		} else {
 			val normalizedFilters = genreFilters.mapTo(HashSet(genreFilters.size)) {
 				org.koitharu.kotatsu.favourites.ui.list.LibraryGenreFilterSheet.normalizeGenreTitle(it).lowercase()
 			}
-			manga.filter { item ->
+			visible.filter { item ->
 				item.tags.any {
 					org.koitharu.kotatsu.favourites.ui.list.LibraryGenreFilterSheet.normalizeGenreTitle(it.title).lowercase() in normalizedFilters
 				}

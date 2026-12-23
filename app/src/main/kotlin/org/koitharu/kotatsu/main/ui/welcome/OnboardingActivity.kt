@@ -56,9 +56,7 @@ class OnboardingActivity : AppCompatActivity() {
 	private val googleSignInLauncher = registerForActivityResult(
 		ActivityResultContracts.StartIntentSenderForResult(),
 	) { result ->
-		if (result.resultCode == RESULT_OK) {
-			viewModel.handleGoogleSignInResult(result.data)
-		}
+		viewModel.handleGoogleSignInResult(result.data, result.resultCode == RESULT_OK)
 	}
 
 	private val installPermissionLauncher = registerForActivityResult(
@@ -90,13 +88,13 @@ class OnboardingActivity : AppCompatActivity() {
 		viewModel.onGoogleSignInLaunch.observeEvent(this) { consent ->
 			googleSignInLauncher.launch(IntentSenderRequest.Builder(consent).build())
 		}
-		viewModel.onGoogleSignInCompleted.observeEvent(this) { success ->
+		viewModel.onGoogleSignInCompleted.observeEvent(this) { failure ->
 			Toast.makeText(
 				this,
-				if (success) R.string.sync_completed else R.string.sync_error,
+				failure ?: getString(R.string.sync_completed),
 				Toast.LENGTH_LONG,
 			).show()
-			if (success) syncStepDone++
+			if (failure == null) syncStepDone++
 		}
 		viewModel.onBackupRestored.observeEvent(this) { result ->
 			val msg = result.report?.let {

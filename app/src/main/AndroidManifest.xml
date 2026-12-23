@@ -7,6 +7,9 @@
 	     conservatively declares API 24 even though Shizuku itself supports API 23. -->
 	<uses-sdk tools:overrideLibrary="rikka.shizuku.api,rikka.shizuku.provider" />
 
+	<uses-feature android:name="android.software.leanback" android:required="false" />
+	<uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
 	<uses-permission android:name="android.permission.INTERNET" />
 	<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 	<uses-permission
@@ -57,6 +60,7 @@
 	</queries>
 
 	<application
+		android:banner="@drawable/tomeki_tv_banner"
 		android:name="org.koitharu.kotatsu.KotatsuApp"
 		android:allowBackup="true"
 		android:backupAgent="org.koitharu.kotatsu.backups.domain.AppBackupAgent"
@@ -1296,6 +1300,17 @@
 		<activity
 			android:name="org.koitharu.kotatsu.settings.storage.directories.MangaDirectoriesActivity"
 			android:label="@string/local_manga_directories" />
+		<activity
+			android:name="org.koitharu.kotatsu.browser.ShareToTomekiActivity"
+			android:exported="true"
+			android:excludeFromRecents="true"
+			android:noHistory="true">
+			<intent-filter>
+				<action android:name="android.intent.action.SEND" />
+				<category android:name="android.intent.category.DEFAULT" />
+				<data android:mimeType="text/plain" />
+			</intent-filter>
+		</activity>
 		<activity
 			android:name="org.koitharu.kotatsu.browser.BrowserActivity"
 			android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"

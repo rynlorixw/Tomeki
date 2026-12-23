@@ -1,5 +1,8 @@
 package org.koitharu.kotatsu.favourites.ui.list
 
+import org.koitharu.kotatsu.list.ui.model.EmptyState
+import org.koitharu.kotatsu.list.ui.model.MangaGridModel
+import org.koitharu.kotatsu.browser.BrowserActivity
 import android.os.Bundle
 import android.view.Menu
 import android.view.MenuInflater
@@ -22,6 +25,7 @@ class FavouritesListFragment : MangaListFragment() {
 	override val viewModel by viewModels<FavouritesListViewModel>()
 
 	override val isSwipeRefreshEnabled = false
+	override val isLibraryShelf = true
 
 	val categoryId
 		get() = viewModel.categoryId
@@ -33,7 +37,11 @@ class FavouritesListFragment : MangaListFragment() {
 
 	override fun onScrolledToEnd() = viewModel.requestMoreItems()
 
-	override fun onEmptyActionClick() = viewModel.clearFilter()
+	override fun onEmptyActionClick() {
+		if (viewModel.content.value.any { it is EmptyState && it.actionStringRes == org.koitharu.kotatsu.R.string.find_title }) {
+			startActivity(android.content.Intent(requireContext(), BrowserActivity::class.java).putExtra(BrowserActivity.SMART, true))
+		} else viewModel.clearFilter()
+	}
 
 	override fun onFilterClick(view: View?) {
 		showFilterSortSheet(FavouritesFilterSortSheet.TAB_DISPLAY)
@@ -61,7 +69,26 @@ class FavouritesListFragment : MangaListFragment() {
 		menu: Menu
 	): Boolean {
 		menuInflater.inflate(R.menu.mode_favourites, menu)
+		androidx.core.view.MenuCompat.setGroupDividerEnabled(menu, true)
+		menu.findItem(R.id.action_remove)?.setTitle(
+			if (categoryId == NO_ID) R.string.tmk_remove_library else R.string.tmk_remove_category,
+		)
 		return super.onCreateActionMode(controller, menuInflater, menu)
+	}
+
+	override fun onPrepareActionMode(controller: ListSelectionController, mode: ActionMode?, menu: Menu): Boolean {
+		val ids = selectedItemsIds
+		var pinned = 0
+		var unpinned = 0
+		for (item in viewModel.content.value) {
+			if (item !is MangaGridModel || item.id !in ids) continue
+			if (item.isPinned) pinned++ else unpinned++
+			if (pinned + unpinned == ids.size || (pinned > 0 && unpinned > 0)) break
+		}
+		// Keep both actions for mixed or unresolved selections.
+		menu.findItem(R.id.action_pin)?.isVisible = pinned != ids.size
+		menu.findItem(R.id.action_unpin)?.isVisible = unpinned != ids.size
+		return super.onPrepareActionMode(controller, mode, menu)
 	}
 
 	override fun onActionItemClicked(controller: ListSelectionController, mode: ActionMode?, item: MenuItem): Boolean {
@@ -94,9 +121,11 @@ class FavouritesListFragment : MangaListFragment() {
 				val itemsSnapshot = selectedItems
 				MaterialAlertDialogBuilder(context ?: return false)
 					.setTitle(item.title)
-					.setMessage(R.string.mark_as_completed_prompt)
+					.setMessage(resources.getQuantityString(
+						R.plurals.tmk_mark_read_confirm, itemsSnapshot.size, itemsSnapshot.size,
+					))
 					.setNegativeButton(android.R.string.cancel, null)
-					.setPositiveButton(android.R.string.ok) { _, _ ->
+					.setPositiveButton(R.string.tmk_mark_read) { _, _ ->
 						viewModel.markAsRead(itemsSnapshot)
 						mode?.finish()
 					}.show()

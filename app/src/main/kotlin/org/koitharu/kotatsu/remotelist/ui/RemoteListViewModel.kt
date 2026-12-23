@@ -33,6 +33,8 @@ import org.koitharu.kotatsu.core.prefs.SourceSettings
 import org.koitharu.kotatsu.core.util.ext.MutableEventFlow
 import org.koitharu.kotatsu.core.util.ext.call
 import org.koitharu.kotatsu.core.util.ext.findCloudFlareException
+import org.koitharu.kotatsu.core.exceptions.resolve.CaptchaHandler
+import org.koitharu.kotatsu.parsers.util.runCatchingCancellable
 import org.koitharu.kotatsu.core.util.ext.getCauseUrl
 import org.koitharu.kotatsu.core.util.ext.printStackTraceDebug
 import org.koitharu.kotatsu.explore.data.MangaSourcesRepository
@@ -67,6 +69,7 @@ open class RemoteListViewModel @Inject constructor(
 	sourcesRepository: MangaSourcesRepository,
 	mangaDataRepository: MangaDataRepository,
 	@ApplicationContext private val appContext: Context,
+	private val captchaHandler: CaptchaHandler,
 	@LocalStorageChanges localStorageChanges: SharedFlow<LocalManga?>
 ) : MangaListViewModel(
 	settings = settings,
@@ -212,8 +215,13 @@ open class RemoteListViewModel @Inject constructor(
 		mayStartVerification: Boolean,
 	): List<Manga> {
 		val offset = if (append) mangaList.value.sizeOrZero() else 0
+		val startedAt = System.currentTimeMillis()
 		return try {
-			repository.getList(offset = offset, order = filterState.sortOrder, filter = filterState.listFilter)
+			val page = repository.getList(offset = offset, order = filterState.sortOrder, filter = filterState.listFilter)
+			if (!append && source.name == "ny_nhentai_net_all" && page.isNotEmpty()) {
+				runCatchingCancellable { captchaHandler.resumeAfterBrowse(source, startedAt) }
+			}
+			page
 		} catch (e: Exception) {
 			val cfException = e.findCloudFlareException() ?: throw e
 			// Only fire the auto-resolve handoff if the per-source "Disable automatic CAPTCHA solving"

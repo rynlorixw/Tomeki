@@ -131,7 +131,7 @@ object ScrobblingModule {
 		settings: AppSettings,
 	): KitsuRepository {
 		val okHttp = lazy {
-			OkHttpClient.Builder().apply {
+			OkHttpClient.Builder().addInterceptor(org.koitharu.kotatsu.core.network.OfflineMode).apply {
 				authenticator(authenticator)
 				addInterceptor(KitsuInterceptor(storage))
 				addInterceptor(TrackerRateLimitInterceptor(rateLimits.limiter(ScrobblerService.KITSU)))

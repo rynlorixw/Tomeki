@@ -1,0 +1,41 @@
+plugins {
+	id 'com.android.test'
+	id 'org.jetbrains.kotlin.android'
+}
+
+android {
+	namespace = 'com.tomeki.performance'
+	compileSdkVersion 'android-37.0'
+	targetProjectPath = ':app'
+	experimentalProperties['android.experimental.self-instrumenting'] = true
+	defaultConfig {
+		minSdk = 28
+		targetSdk = 37
+		testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
+	}
+	buildTypes {
+		benchmark {
+			debuggable = true
+			signingConfig = signingConfigs.debug
+			matchingFallbacks = ['release']
+		}
+	}
+	compileOptions {
+		sourceCompatibility JavaVersion.VERSION_17
+		targetCompatibility JavaVersion.VERSION_17
+	}
+	kotlinOptions {
+		jvmTarget = JavaVersion.VERSION_17.toString()
+	}
+}
+
+androidComponents {
+	beforeVariants(selector().all()) { it.enable = it.buildType == 'benchmark' }
+}
+
+dependencies {
+	implementation libs.androidx.runner
+	implementation libs.androidx.junit
+	implementation libs.androidx.uiautomator
+	implementation libs.androidx.macrobenchmark
+}

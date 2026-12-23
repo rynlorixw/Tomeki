@@ -1,0 +1,33 @@
+# Tomeki Desktop 0.5
+
+Tomeki Desktop manages a local manga library on Windows x64. It uses the .NET 9 Desktop Runtime. Keep Tomeki.exe, e_sqlite3.dll and libSkiaSharp.dll together.
+
+## Using the library
+
+- Click a cover or list title to open its website. Windows handles links by default. An existing Floorp or Helium preference is preserved. Change it under Settings.
+- Click a title under a cover to edit. Right-click a title or use its menu for status, favorites, edit, copy link and removal. Removing a title keeps the files and reading record. Adding the same link lets you restore the old entry.
+- Collections are library categories. Create one from the sidebar or enter comma-separated names and tags in the editor. Settings controls which types appear. Filters narrow visible titles by type, tag and source.
+- Search includes names, artists, tags, notes, categories, URLs and IDs. Enter opens the first result. Drop a URL to prepare a new entry or a backup file to preview an import. Library tools can show missing links or possible duplicates. A duplicate URL is blocked. Equal names alone do not merge editions.
+- Use Ctrl+F to search, Ctrl+N to add, Ctrl+B for the sidebar, Ctrl+1 or Ctrl+2 to change view, Ctrl+comma for settings, Ctrl+O to import and Ctrl+E to export. Esc cancels the panel or clears search. Ctrl+Enter saves an open panel.
+
+## Private data and backups
+
+Library tools is also available from the three dots next to Add title. Exports can contain hidden entries and personal information. Keep backups private.
+
+- Back up library creates a .tomeki archive with the desktop catalog, local covers and original Android backup sections. Restore replaces the catalog after confirmation. Existing chapter archives in Data/Books stay on disk. They are excluded from library backups. To move the whole installation, close Tomeki and copy Data, including Books and Settings.json.
+- Import accepts Android Tomeki ZIP backups (.bak or .zip), desktop backups and desktop JSON. It adds records and skips matching IDs and source links. A recovery copy is written under Data before import or restore. A desktop JSON export contains metadata and cover links only.
+- Mobile export writes the Android library format. Favorites use pinned entries. Imported history retains its original chapter and page information. The desktop cannot infer real Android chapter IDs from a chapter number or create a working Android source adapter for an arbitrary URL. Desktop-only fields and cached images belong in the desktop backup.
+- Including original Android sections preserves items such as bookmarks, settings and community identity. These can be sensitive. If multiple imports have incompatible private sections, choose library-only export or use the full desktop backup.
+- The companion uses your external browser for reading. Existing downloads stay under Data/Books. Offline management works with online covers disabled.
+
+## Build
+
+Run from the desktop source directory with the .NET 9 SDK.
+
+```powershell
+dotnet restore -m:2
+dotnet publish -c Release --no-restore -m:2 -o bin/companion
+```
+
+The old reader and transfer UI are excluded from this build. The original one-time extracted Android database importer is retained for migration into a new folder. Test mode requires a disposable directory with a test-only marker, an offline marker, a sample library, and a fixture.bak including a custom-section test entry. It modifies that test directory.
+

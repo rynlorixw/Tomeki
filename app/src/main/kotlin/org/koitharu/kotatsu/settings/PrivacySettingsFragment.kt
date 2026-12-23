@@ -187,9 +187,7 @@ private fun PrivacyScreen(
 	}
 	val incognitoValues = remember { TriStateOption.entries.names().toList() }
 
-	val protectTimeoutEntries = remember {
-		AppProtectionTimeout.entries.map { ctx.getString(it.titleResId) }
-	}
+	val protectTimeoutEntries = AppProtectionTimeout.entries.map { stringResource(it.titleResId) }
 	val protectTimeoutValues = remember { AppProtectionTimeout.entries.names().toList() }
 
 	val screenshotsPolicyEntries = remember {

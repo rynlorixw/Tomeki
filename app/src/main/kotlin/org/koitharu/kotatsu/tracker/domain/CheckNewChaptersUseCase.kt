@@ -91,7 +91,7 @@ class CheckNewChaptersUseCase @Inject constructor(
 	}
 
 	private suspend fun invokeImpl(track: MangaTracking): MangaUpdates = runCatchingCancellable {
-		val details = getFullManga(track.manga)
+		val details = getFullManga(track.manga.copy(chapters = null))
 		val history = historyRepository.getOne(track.manga)
 		val historyChapterId = history?.chapterId ?: 0L
 		val branch = getBranch(details, track.lastChapterId, historyChapterId)

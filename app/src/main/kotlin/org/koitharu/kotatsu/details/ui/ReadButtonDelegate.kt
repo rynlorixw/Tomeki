@@ -54,6 +54,7 @@ class ReadButtonDelegate(
 
 	override fun onMenuItemClick(item: MenuItem): Boolean {
 		when (item.itemId) {
+			R.id.action_read_online -> openReader(isIncognitoMode = false, online = true)
 			R.id.action_incognito -> openReader(isIncognitoMode = true)
 			R.id.action_forget -> viewModel.removeFromHistory()
 			R.id.action_download -> {
@@ -105,12 +106,13 @@ class ReadButtonDelegate(
 		MenuCompat.setGroupDividerEnabled(menu, true)
 		menu.populateBranchList()
 		val history = viewModel.historyInfo.value
+		menu.findItem(R.id.action_read_online)?.isVisible = history.canReadOnline
 		menu.findItem(R.id.action_incognito)?.isVisible = !history.isIncognitoMode
 		menu.findItem(R.id.action_forget)?.isVisible = history.history != null
 		menu.findItem(R.id.action_download)?.isVisible = viewModel.getMangaOrNull()?.isLocal == false
 	}
 
-	private fun openReader(isIncognitoMode: Boolean) {
+	private fun openReader(isIncognitoMode: Boolean, online: Boolean = false) {
 		val manga = viewModel.getMangaOrNull() ?: return
 		if (viewModel.historyInfo.value.isChapterMissing) {
 			Snackbar.make(buttonRead, R.string.chapter_is_missing, Snackbar.LENGTH_SHORT)
@@ -119,6 +121,7 @@ class ReadButtonDelegate(
 			val intentBuilder = ReaderIntent.Builder(context)
 				.manga(manga)
 				.branch(viewModel.selectedBranchValue)
+			if (online) intentBuilder.online()
 			if (isIncognitoMode) {
 				intentBuilder.incognito()
 			}
@@ -134,6 +137,7 @@ class ReadButtonDelegate(
 		buttonRead.text = when {
 			isChaptersLoading -> context.getString(R.string.loading_)
 			info.isIncognitoMode -> context.getString(R.string.incognito)
+			info.hasDownload -> context.getString(R.string.smart_read_offline)
 			info.canContinue -> getContinueLabel(info)
 			else -> context.getString(R.string.read)
 		}

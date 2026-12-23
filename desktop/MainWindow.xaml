@@ -1,0 +1,284 @@
+<Window x:Class="Tomeki.MainWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Tomeki" Width="1340" Height="860" MinWidth="860" MinHeight="620"
+ Background="{DynamicResource Canvas}" Foreground="#F8F3F2" FontFamily="Poppins, Segoe UI" FontSize="14"
+ WindowStartupLocation="CenterScreen" UseLayoutRounding="True" TextOptions.TextFormattingMode="Ideal"
+ PreviewKeyDown="Keys" AllowDrop="True" Drop="DropFile">
+ <Window.Resources>
+  <SolidColorBrush x:Key="Peach" Color="#F59BB2"/>
+  <SolidColorBrush x:Key="Muted" Color="#B6B3C3"/>
+  <SolidColorBrush x:Key="Panel" Color="#292931"/>
+  <SolidColorBrush x:Key="Canvas" Color="#151419"/>
+  <SolidColorBrush x:Key="SidebarBg" Color="#1C1A21"/>
+  <SolidColorBrush x:Key="DrawerBg" Color="#1F1F27"/>
+  <SolidColorBrush x:Key="SurfaceRaised" Color="#27272F"/>
+  <SolidColorBrush x:Key="BorderSubtle" Color="#312D3A"/>
+  <SolidColorBrush x:Key="Divider" Color="#36313D"/>
+  <SolidColorBrush x:Key="NavActiveBg" Color="#482531"/>
+  <SolidColorBrush x:Key="NavInk" Color="#E3DDE7"/>
+  <SolidColorBrush x:Key="OnPeach" Color="#341320"/>
+  <SolidColorBrush x:Key="SelectedRowBg" Color="#654442"/>
+  <Style TargetType="CheckBox">
+   <Setter Property="Foreground" Value="#F8F5F6"/><Setter Property="Margin" Value="0,4"/><Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+    <Border x:Name="FocusRing" CornerRadius="8" BorderThickness="1" BorderBrush="Transparent" Padding="3,0">
+     <Grid Background="Transparent" Height="43">
+      <Border x:Name="Track" CornerRadius="13" Height="24" Width="43" HorizontalAlignment="Right" Background="#555461">
+       <Ellipse x:Name="Knob" Width="18" Height="18" Fill="White" HorizontalAlignment="Left" Margin="3"/>
+      </Border>
+      <ContentPresenter Margin="0,0,54,0" VerticalAlignment="Center"/>
+     </Grid>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsChecked" Value="True">
+      <Setter TargetName="Track" Property="Background" Value="{StaticResource Peach}"/>
+      <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
+      <Setter TargetName="Knob" Property="Fill" Value="#281C20"/>
+     </Trigger>
+     <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource Peach}"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="FocusRing" Property="BorderBrush" Value="{StaticResource Peach}"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="ScrollBar">
+   <Setter Property="Width" Value="10"/>
+   <Setter Property="Background" Value="Transparent"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="ScrollBar">
+      <Grid Background="Transparent">
+       <Track Name="PART_Track" IsDirectionReversed="True" Orientation="Vertical">
+        <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False"/></Track.DecreaseRepeatButton>
+        <Track.Thumb>
+         <Thumb MinHeight="30" Background="#5A5464">
+          <Thumb.Template>
+           <ControlTemplate TargetType="Thumb">
+            <Border x:Name="Bar" CornerRadius="4" Margin="5,1,1,1" Background="{TemplateBinding Background}"/>
+            <ControlTemplate.Triggers>
+             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bar" Property="Background" Value="#A298AE"/></Trigger>
+            </ControlTemplate.Triggers>
+           </ControlTemplate>
+          </Thumb.Template>
+         </Thumb>
+        </Track.Thumb>
+        <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False"/></Track.IncreaseRepeatButton>
+       </Track>
+      </Grid>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style TargetType="Button">
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Background" Value="{StaticResource Panel}"/>
+   <Setter Property="Foreground" Value="#F7F2F3"/>
+   <Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="Padding" Value="15,10"/>
+   <Setter Property="BorderThickness" Value="0"/>
+   <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border x:Name="Shell" Background="{TemplateBinding Background}" BorderThickness="1" BorderBrush="Transparent" CornerRadius="10">
+       <Grid>
+        <Border x:Name="Light" CornerRadius="9"/>
+        <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+       </Grid>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Light" Property="Background" Value="#18FFFFFF"/></Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter TargetName="Light" Property="Background" Value="#22000000"/></Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Shell" Property="BorderBrush" Value="{StaticResource Peach}"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".4"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key="Tab" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Border x:Name="TabFrame" Background="Transparent" Padding="{TemplateBinding Padding}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+     <ContentPresenter/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="#FFF3EE"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="TabFrame" Property="Background" Value="#18FFAD99"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="DarkMenu" TargetType="ContextMenu">
+   <Setter Property="FontFamily" Value="Poppins, Segoe UI"/><Setter Property="FontSize" Value="13"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ContextMenu">
+    <Border Background="{StaticResource SurfaceRaised}" BorderBrush="#474751" BorderThickness="1" Padding="5" CornerRadius="10"><ScrollViewer VerticalScrollBarVisibility="Auto"><ItemsPresenter/></ScrollViewer></Border>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="MenuChoice" TargetType="MenuItem">
+   <Setter Property="Foreground" Value="#F8F5F6"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem">
+    <Border x:Name="Option" Background="Transparent" Padding="13,8" CornerRadius="6"><ContentPresenter ContentSource="Header"/></Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsChecked" Value="True"><Setter Property="Foreground" Value="{StaticResource Peach}"/></Trigger>
+     <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Option" Property="Background" Value="#41414A"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="Action" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Background" Value="{StaticResource Peach}"/><Setter Property="Foreground" Value="{StaticResource OnPeach}"/>
+  </Style>
+  <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/><Setter Property="FontSize" Value="17"/>
+   <Setter Property="FontWeight" Value="Normal"/><Setter Property="Padding" Value="11"/>
+  </Style>
+  <Style x:Key="SmallLabel" TargetType="TextBlock">
+   <Setter Property="Foreground" Value="{StaticResource Muted}"/><Setter Property="FontSize" Value="12"/><Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style TargetType="TextBox">
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
+    <Border x:Name="Field" Background="{TemplateBinding Background}" BorderBrush="Transparent" BorderThickness="1" CornerRadius="9">
+     <ScrollViewer x:Name="PART_ContentHost" Focusable="False" VerticalAlignment="Center"/>
+    </Border><ControlTemplate.Triggers><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Field" Property="BorderBrush" Value="{StaticResource Peach}"/></Trigger></ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+   <Setter Property="Background" Value="#2B2B35"/><Setter Property="Foreground" Value="White"/>
+   <Setter Property="CaretBrush" Value="{StaticResource Peach}"/>
+   <Setter Property="VerticalContentAlignment" Value="Center"/>
+   <Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="10"/>
+  </Style>
+  <Style TargetType="ListBox">
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBox">
+    <ScrollViewer x:Name="PART_ScrollViewer" Background="{StaticResource Canvas}" Padding="{TemplateBinding Padding}" Focusable="False" CanContentScroll="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><ItemsPresenter/></ScrollViewer>
+   </ControlTemplate></Setter.Value></Setter>
+   <Setter Property="BorderThickness" Value="0"/><Setter Property="Background" Value="Transparent"/>
+   <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+   <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
+   <Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
+   <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True"/>
+   <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling"/>
+   <Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel"/>
+   <Setter Property="VirtualizingPanel.CacheLength" Value=".35"/>
+   <Setter Property="ItemContainerStyle">
+    <Setter.Value><Style TargetType="ListBoxItem">
+     <Setter Property="Focusable" Value="False"/>
+     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter/></ControlTemplate></Setter.Value></Setter>
+    </Style></Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key="Flat" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="{StaticResource NavInk}"/><Setter Property="Padding" Value="11,9"/>
+  </Style>
+  <DataTemplate x:Key="Cover">
+   <Grid>
+    <Border CornerRadius="9" Background="{Binding Tint}">
+     <TextBlock Text="{Binding Initial}" Foreground="#CCFFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="Georgia" FontSize="34"/>
+    </Border>
+    <Border CornerRadius="9" Loaded="LoadCover" DataContextChanged="ChangeCover" Unloaded="ReleaseCover"/>
+    <Border CornerRadius="9" BorderThickness="1" BorderBrush="#16FFFFFF"/>
+   </Grid>
+  </DataTemplate>
+  <DataTemplate x:Key="Tile">
+   <Grid Margin="8,4,8,17">
+    <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Button Height="{Binding CardHeight, RelativeSource={RelativeSource AncestorType=Window}}" Content="{Binding}" ContentTemplate="{StaticResource Cover}" Style="{StaticResource Flat}" Padding="0" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Click="Launch" ToolTip="{Binding Title}" AutomationProperties.Name="{Binding Title}" PreviewMouseRightButtonUp="Context">
+     <Button.Template><ControlTemplate TargetType="Button"><Border x:Name="Rim" CornerRadius="11" BorderThickness="2" BorderBrush="Transparent"><ContentPresenter/></Border>
+     <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Rim" Property="BorderBrush" Value="{StaticResource Peach}"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Rim" Property="BorderBrush" Value="{StaticResource Peach}"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Button.Template>
+    </Button>
+    <Button Content="{Binding Star}" Foreground="#FFD4DF" FontFamily="Segoe UI Symbol" FontSize="17" Width="30" Height="30" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="9" Padding="0" Background="#D41D151D" Click="Star" ToolTip="Toggle favorite"/>
+    <Grid Grid.Row="1" Margin="2,5,0,1"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <Button Style="{StaticResource Flat}" Padding="0,2" Click="Edit" HorizontalContentAlignment="Stretch" ToolTip="Edit details" PreviewMouseRightButtonUp="Context"><TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/></Button>
+      <Button Grid.Column="1" Style="{StaticResource Flat}" Padding="5,2" FontFamily="Segoe MDL2 Assets" Content="&#xE712;" Click="Options" ToolTip="More actions"/>
+    </Grid>
+    <DockPanel Grid.Row="2" Margin="2,0,1,0">
+      <TextBlock Text="{Binding Caption}" DockPanel.Dock="Right" Foreground="{StaticResource Peach}" FontSize="12" Margin="5,0,0,0" VerticalAlignment="Center"/>
+      <Image Loaded="Logo" DataContextChanged="RefreshLogo" Width="15" Height="15" Margin="0,0,5,0"/>
+      <TextBlock Text="{Binding Source}" FontSize="12" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+    </DockPanel>
+   </Grid>
+  </DataTemplate>
+  <DataTemplate x:Key="ShelfRow">
+    <ItemsControl ItemsSource="{Binding Books}" ItemTemplate="{StaticResource Tile}">
+      <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="{Binding Columns}" Rows="1"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+    </ItemsControl>
+  </DataTemplate>
+  <DataTemplate x:Key="Line">
+   <Grid Margin="9,4,10,4" Background="Transparent" PreviewMouseRightButtonUp="Context">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/><ColumnDefinition Width="112"/><ColumnDefinition Width="115"/><ColumnDefinition Width="46"/><ColumnDefinition Width="40"/></Grid.ColumnDefinitions>
+    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Cover}" Height="69" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+    <Button Grid.Column="1" Style="{StaticResource Flat}" Click="Launch" HorizontalContentAlignment="Stretch"><StackPanel><TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Source}" Style="{StaticResource SmallLabel}"/></StackPanel></Button>
+    <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="{Binding Caption}" Foreground="{StaticResource Peach}" TextTrimming="CharacterEllipsis"/>
+    <Button Grid.Column="3" Style="{StaticResource Flat}" Click="StatusPick" Content="{Binding Status}" FontSize="13"/>
+    <Button Grid.Column="4" Style="{StaticResource Flat}" FontSize="18" Foreground="{StaticResource Peach}" Content="{Binding Star}" Click="Star" ToolTip="Toggle favorite"/>
+    <Button Grid.Column="5" Style="{StaticResource Flat}" Content="•••" Click="Options" ToolTip="More actions"/>
+   </Grid>
+  </DataTemplate>
+ </Window.Resources>
+ <Grid>
+  <Grid x:Name="Body" Background="{StaticResource Canvas}">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+   <Border Background="{StaticResource SidebarBg}" Width="205" x:Name="Rail" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="0,0,1,0">
+    <DockPanel Margin="14,23,14,15">
+     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="9,0,0,30">
+      <Border Background="{StaticResource Peach}" Width="35" Height="35" CornerRadius="11"><TextBlock Text="T" FontWeight="ExtraBold" FontSize="23" Foreground="#421827" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+      <TextBlock Text="Tomeki" FontSize="22" FontWeight="Bold" Margin="10,0" VerticalAlignment="Center"/>
+     </StackPanel>
+     <StackPanel DockPanel.Dock="Bottom" x:Name="Footer"/>
+     <StackPanel DockPanel.Dock="Top" x:Name="Nav"/>
+     <TextBlock DockPanel.Dock="Top" Text="COLLECTIONS" Style="{StaticResource SmallLabel}" Margin="12,28,0,9"/>
+     <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="Groups"/></ScrollViewer>
+    </DockPanel>
+   </Border>
+   <Grid Grid.Column="1" Margin="24,20,24,0">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+    <DockPanel Height="44">
+     <Button Style="{StaticResource IconButton}" Background="Transparent" Content="&#xE700;" Click="ToggleRail" ToolTip="Sidebar  Ctrl+B" Margin="0,0,9,0"/>
+     <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" Content="•••" Click="FileMenu" ToolTip="Import, export and settings"/>
+     <Button DockPanel.Dock="Right" Style="{StaticResource Action}" Content="＋  Add title" Click="Add" Margin="14,0,8,0"/>
+     <Grid>
+      <TextBox x:Name="Search" Padding="42,9,64,9" Background="#25232C" TextChanged="Query" AutomationProperties.Name="Search library"/>
+      <TextBlock VerticalAlignment="Center" IsHitTestVisible="False" Margin="15,0" FontFamily="Segoe MDL2 Assets" Text="&#xE721;" Foreground="{StaticResource Muted}"/>
+      <TextBlock x:Name="Hint" Text="Search titles, artists, tags or links" Margin="42,0,60,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
+      <Button x:Name="Clear" Content="Ctrl F" FontSize="12" Style="{StaticResource Flat}" Click="ClearQuery" HorizontalAlignment="Right" Margin="2"/>
+     </Grid>
+    </DockPanel>
+    <DockPanel Grid.Row="1" Margin="8,23,8,12">
+     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+      <Button x:Name="Filter" Click="Filters" Style="{StaticResource Flat}" Margin="0,0,5,0" ToolTip="Filter by type, source and tag"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE71C;" FontFamily="Segoe MDL2 Assets" Margin="0,0,7,0" VerticalAlignment="Center"/><TextBlock x:Name="FilterText" Text="Filter"/></StackPanel></Button>
+      <Button x:Name="Order" Click="SortMenu" Style="{StaticResource Flat}" FontSize="13"/>
+      <Border Background="#27252D" CornerRadius="10" Margin="10,0,0,0" Padding="3"><StackPanel Orientation="Horizontal">
+       <Button x:Name="GridMode" Content="&#xE80A;" Style="{StaticResource IconButton}" ToolTip="Grid  Ctrl+1" Click="ViewMode" Padding="9"/>
+       <Button x:Name="ListMode" Content="&#xE8FD;" Style="{StaticResource IconButton}" ToolTip="List  Ctrl+2" Click="ViewMode" Padding="9"/>
+      </StackPanel></Border>
+     </StackPanel>
+     <TextBlock x:Name="Count" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="10,0"/>
+     <TextBlock x:Name="Heading" FontSize="26" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+    </DockPanel>
+    <Border Grid.Row="2" BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Margin="9,0,9,17">
+     <WrapPanel x:Name="Tabs"/>
+    </Border>
+    <ListBox Grid.Row="3" x:Name="Shelf" SizeChanged="ResizeShelf"/>
+    <StackPanel Grid.Row="3" x:Name="Empty" HorizontalAlignment="Center" VerticalAlignment="Center">
+     <TextBlock x:Name="EmptyText" Text="No matches" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+     <Button Content="Show library" Click="Reset" Margin="0,14"/>
+    </StackPanel>
+   </Grid>
+  </Grid>
+  <Grid x:Name="Overlay" Visibility="Collapsed" Background="#91000000">
+   <Border Width="412" HorizontalAlignment="Right" Background="#201E26" Padding="24">
+    <DockPanel>
+     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,16">
+      <Button DockPanel.Dock="Right" Content="&#xE711;" Style="{StaticResource IconButton}" Click="Dismiss" ToolTip="Cancel"/>
+      <TextBlock x:Name="PanelTitle" FontSize="23" FontWeight="SemiBold" VerticalAlignment="Center"/>
+     </DockPanel>
+     <StackPanel DockPanel.Dock="Bottom">
+      <TextBlock x:Name="Error" TextWrapping="Wrap" Foreground="{StaticResource Peach}" Margin="0,8"/>
+      <Button x:Name="Apply" Style="{StaticResource Action}" Click="Submit"/>
+     </StackPanel>
+     <ScrollViewer x:Name="PanelScroll" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="Fields" Margin="0,0,9,4"/></ScrollViewer>
+    </DockPanel>
+   </Border>
+  </Grid>
+ </Grid>
+</Window>
+

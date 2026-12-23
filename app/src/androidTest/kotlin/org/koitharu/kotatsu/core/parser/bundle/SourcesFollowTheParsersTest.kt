@@ -115,7 +115,9 @@ class SourcesFollowTheParsersTest {
 		}
 
 		override fun newParser(source: ParserMangaSource, context: MangaLoaderContext): MangaParser {
-			return real.newParser(if (source in added) checkNotNull(real.findSource("MANGADEX")) else source, context)
+			// The bundled source list is intentionally empty. The parser factory accepts
+			// the test source directly, without a repository download.
+			return real.newParser(source, context)
 		}
 	}
 

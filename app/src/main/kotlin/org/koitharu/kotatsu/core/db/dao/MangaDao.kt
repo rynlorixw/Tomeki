@@ -24,6 +24,29 @@ data class LibrarySourceUsage(
 @Dao
 abstract class MangaDao {
 
+	// Covers can be embedded images. Load them only for the current results.
+	@Transaction
+	@Query("""
+		SELECT manga_id,title,alt_title,url,public_url,rating,nsfw,content_rating,
+			'' AS cover_url,NULL AS large_cover_url,state,author,source
+		FROM manga WHERE manga_id IN (SELECT manga_id FROM favourites WHERE deleted_at=0)
+	""")
+	abstract fun observeSearchBooks(): Flow<List<MangaWithTags>>
+
+	@Transaction
+	@Query("""
+		SELECT manga_id,title,alt_title,url,public_url,rating,nsfw,content_rating,
+			'' AS cover_url,NULL AS large_cover_url,state,author,source
+		FROM manga WHERE manga_id IN (SELECT manga_id FROM scrobblings)
+		ORDER BY title, manga_id
+	""")
+	abstract fun observeTrackedSearchBooks(): Flow<List<MangaWithTags>>
+
+	@Transaction
+	@Query("SELECT * FROM manga WHERE manga_id IN (:ids)")
+	abstract suspend fun searchBooksById(ids: List<Long>): List<MangaWithTags>
+
+
 	@Transaction
 	@Query("SELECT * FROM manga WHERE manga_id = :id")
 	abstract suspend fun find(id: Long): MangaWithTags?
@@ -34,6 +57,9 @@ abstract class MangaDao {
 	@Transaction
 	@Query("SELECT * FROM manga WHERE public_url = :publicUrl")
 	abstract suspend fun findByPublicUrl(publicUrl: String): MangaWithTags?
+
+	@Query("SELECT manga_id FROM manga WHERE public_url IN (:urls) LIMIT 2")
+	abstract suspend fun findBrowserIds(urls: List<String>): List<Long>
 
 	@Transaction
 	@Query(
@@ -94,6 +120,12 @@ abstract class MangaDao {
 		""",
 	)
 	abstract suspend fun updateCover(id: Long, coverUrl: String, largeCoverUrl: String?)
+
+	@Query("""
+		UPDATE manga SET cover_url = :cover, large_cover_url = COALESCE(NULLIF(large_cover_url, ''), :large)
+		WHERE manga_id = :id AND public_url = :page AND TRIM(cover_url) = ''
+	""")
+	abstract suspend fun fillMissingBrowserCover(id: Long, page: String, cover: String, large: String?)
 
 	@Insert(onConflict = OnConflictStrategy.IGNORE)
 	abstract suspend fun insertTagRelation(tag: MangaTagsEntity): Long

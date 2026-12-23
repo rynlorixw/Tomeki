@@ -3,10 +3,17 @@ package org.koitharu.kotatsu.backups.data
 import androidx.collection.ArrayMap
 import androidx.room.withTransaction
 import dagger.Reusable
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.collectIndexed
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
@@ -39,11 +46,11 @@ import org.koitharu.kotatsu.core.util.progress.Progress
 import org.koitharu.kotatsu.explore.data.MangaSourcesRepository
 import org.koitharu.kotatsu.filter.data.PersistableFilter
 import org.koitharu.kotatsu.filter.data.SavedFiltersRepository
-import org.koitharu.kotatsu.parsers.util.runCatchingCancellable
 import org.koitharu.kotatsu.reader.data.TapGridSettings
 import org.koitharu.kotatsu.discover.data.DiscoverDismissals
 import org.koitharu.kotatsu.reader.data.erase.HiddenImagesRepository
 import org.koitharu.kotatsu.sourcescore.data.CommunitySettings
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.zip.ZipEntry
@@ -81,6 +88,27 @@ class BackupRepository @Inject constructor(
         encodeDefaults = true
         ignoreUnknownKeys = true
         useAlternativeNames = false
+    }
+
+    /** A normal restore archive, with no settings, credentials or unselected titles. */
+    suspend fun exportLibrary(output: ZipOutputStream, ids: Set<Long>, categories: Set<Long>) {
+        require(ids.isNotEmpty())
+        val favourites = database.getFavouritesDao().dump().filter {
+            it.manga.id in ids && (categories.isEmpty() || it.favourite.categoryId in categories)
+        }.map { FavouriteBackup(it) }.toList()
+        check(favourites.map { it.mangaId }.toSet() == ids) { "Library changed. Refresh before exporting." }
+        val used = favourites.mapTo(hashSetOf()) { it.categoryId }
+        val groups = database.getFavouriteCategoriesDao().findAll().filter { it.categoryId.toLong() in used }
+        check(groups.size == used.size) { "Category changed. Refresh before exporting." }
+        output.writeJsonArray(BackupSection.INDEX, flowOf(BackupIndex()), serializer())
+        output.writeJsonArray(BackupSection.CATEGORIES, groups.asFlow().map { CategoryBackup(it) }, serializer())
+        output.writeJsonArray(BackupSection.FAVOURITES, favourites.asFlow(), serializer())
+        output.writeJsonArray(BackupSection.HISTORY, database.getHistoryDao().dump()
+            .filter { it.manga.id in ids }.map { HistoryBackup(it) }, serializer())
+        output.writeJsonArray(BackupSection.BOOKMARKS, database.getBookmarksDao().dump()
+            .filter { it.first.manga.id in ids }.map { BookmarkBackup(it.first, it.second) }, serializer())
+        output.writeJsonArray(BackupSection.SCROBBLING, database.getScrobblingDao().dumpEnabled()
+            .filter { it.mangaId in ids }.map { ScrobblingBackup(it) }, serializer())
     }
 
     suspend fun createBackup(
@@ -184,19 +212,52 @@ class BackupRepository @Inject constructor(
         progress?.emit(commonProgress)
     }
 
+    // Reopen only the private, digest-checked copy. Keep preferences and independent
+    // stores outside the Room writer, regardless of the order of entries in the ZIP.
+    internal suspend fun restoreVerified(
+        file: File,
+        sections: Set<BackupSection>,
+        progress: FlowCollector<Progress>,
+        onSection: (BackupSection, CompositeResult) -> Unit,
+    ): CompositeResult {
+        val (room, separate) = sections.partition { it.inMainDatabase }
+        var result = CompositeResult.EMPTY
+        var completed = 0
+        for (pass in listOf(room, separate)) {
+            if (pass.isEmpty()) continue
+            currentCoroutineContext().ensureActive()
+            ZipInputStream(file.inputStream().buffered()).use { input ->
+                val update = FlowCollector<Progress> { step ->
+                    if (!step.isIndeterminate) progress.emit(Progress(completed + step.progress, sections.size))
+                }
+                result += restoreBackup(input, pass.toSet(), update, onSection)
+            }
+            completed += pass.size
+        }
+        return result
+    }
+
     suspend fun restoreBackup(
         input: ZipInputStream,
         sections: Set<BackupSection>,
         progress: FlowCollector<Progress>?,
+        onSection: (BackupSection, CompositeResult) -> Unit = { _, _ -> },
     ): CompositeResult {
         progress?.emit(Progress.INDETERMINATE)
-        var commonProgress = Progress(0, sections.size)
-        var entry = input.nextEntry
+        val pending = linkedMapOf<BackupSection, CompositeResult>()
         var result = CompositeResult.EMPTY
-        while (entry != null) {
-            val section = BackupSection.of(entry)
-            if (section in sections) {
-                result += when (section) {
+        suspend fun readEntries() {
+            var completed = 0
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val entry = input.nextEntry ?: break
+                val section = BackupSection.of(entry)
+                if (section == null || section !in sections) {
+                    input.closeEntry()
+                    continue
+                }
+                currentCoroutineContext().ensureActive()
+                val sectionResult = when (section) {
                     BackupSection.INDEX -> CompositeResult.EMPTY // useless in our case
                     BackupSection.HISTORY -> input.readJsonArray<HistoryBackup>(serializer()).restoreToDb {
                         upsertManga(it.manga)
@@ -218,8 +279,11 @@ class BackupRepository @Inject constructor(
                     }
 
                     BackupSection.IDENTITY -> input.readMap().let {
-                        restoreIdentity(it)
-                        CompositeResult.success()
+                        if ((it[KEY_IDENTITY_SECRET] as? String).isNullOrBlank()) CompositeResult.EMPTY
+                        else {
+                            restoreIdentity(it)
+                            CompositeResult.success()
+                        }
                     }
 
                     BackupSection.SETTINGS_READER_GRID -> input.readMap().let {
@@ -245,30 +309,59 @@ class BackupRepository @Inject constructor(
                     }
 
                     BackupSection.SAVED_FILTERS -> input.readJsonArray<PersistableFilter>(serializer())
-                        .restoreWithoutTransaction {
+                        .restoreIndependent(section, onSection) {
                             savedFiltersRepository.save(it)
                         }
 
                     BackupSection.HIDDEN_IMAGES -> input.readJsonArray<HiddenImageBackup>(serializer())
-                        .restoreWithoutTransaction {
-                            hiddenImages?.restore(it.toEntity())
+                        .restoreIndependent(section, onSection) {
+                            checkNotNull(hiddenImages).restore(it.toEntity())
                         }
 
                     // Merged with what is here: a pass already on this device is kept as it is
-                    BackupSection.DISMISSED -> input.readJsonArray<DismissedBackup>(serializer())
-                        .restoreWithoutTransaction {
-                            dismissals?.store?.restore(listOf(it.key to it.entry))
-                        }
+                    BackupSection.DISMISSED -> {
+                        val context = currentCoroutineContext()
+                        var merged = CompositeResult.EMPTY
+                        val entries = input.readJsonArray<DismissedBackup>(serializer()).map {
+                            context.ensureActive()
+                            merged += CompositeResult.success()
+                            it.key to it.entry
+                        }.toList()
+                        context.ensureActive()
+                        if (entries.isNotEmpty()) checkNotNull(dismissals).store.restore(entries)
+                        merged
+                    }
 
-                    null -> CompositeResult.EMPTY // skip unknown entries
                 }
-                progress?.emit(commonProgress)
-                commonProgress++
+                result += sectionResult
+                when {
+                    section.inMainDatabase -> pending[section] = sectionResult
+                    section in independentRecords -> Unit // already reported after each durable write
+                    else -> onSection(section, sectionResult)
+                }
+                input.closeEntry()
+                progress?.emit(Progress(++completed, sections.size))
             }
-            input.closeEntry()
-            entry = input.nextEntry
         }
-        progress?.emit(commonProgress)
+
+        if (sections.any { it.inMainDatabase }) {
+            // Room changes dispatchers. Cancellation on the return dispatch must not
+            // hide a committed transaction. Keep the transaction body cancellable.
+            val caller = currentCoroutineContext().job
+            withContext(NonCancellable) {
+                database.withTransaction {
+                    withContext(caller) {
+                        readEntries()
+                        currentCoroutineContext().ensureActive()
+                    }
+                    caller.ensureActive()
+                }
+                pending.forEach { (section, outcome) -> onSection(section, outcome) }
+            }
+        } else {
+            readEntries()
+        }
+        currentCoroutineContext().ensureActive()
         return result
     }
 
@@ -343,8 +436,8 @@ class BackupRepository @Inject constructor(
     private fun restoreIdentity(values: Map<String, Any?>) {
         val secret = values[KEY_IDENTITY_SECRET] as? String
         if (secret.isNullOrEmpty()) return
-        val community = communitySettings ?: return
-        if (!community.adoptSecret(secret)) return
+        val community = checkNotNull(communitySettings)
+        check(community.adoptSecret(secret))
         (values[KEY_IDENTITY_NICKNAME] as? String)?.let { community.nickname = it }
 
         // A key in the backup is proof this person opted in already and has had a name for months.
@@ -374,21 +467,44 @@ class BackupRepository @Inject constructor(
         getMangaDao().upsert(manga.toEntity(), tags)
     }
 
-    private suspend inline fun <T> Sequence<T>.restoreToDb(crossinline block: suspend MangaDatabase.(T) -> Unit): CompositeResult {
-        return fold(CompositeResult.EMPTY) { result, item ->
-            result + runCatchingCancellable {
-                database.withTransaction {
-                    database.block(item)
-                }
-            }
+    private suspend fun <T> Sequence<T>.restoreToDb(
+        block: suspend MangaDatabase.(T) -> Unit,
+    ): CompositeResult {
+        var result = CompositeResult.EMPTY
+        for (item in this) {
+            currentCoroutineContext().ensureActive()
+            database.block(item) // Any failed row must escape Room's transaction.
+            result += CompositeResult.success()
         }
+        return result
     }
 
-    private suspend inline fun <T> Sequence<T>.restoreWithoutTransaction(crossinline block: suspend (T) -> Unit): CompositeResult {
-        return fold(CompositeResult.EMPTY) { result, item ->
-            result + runCatchingCancellable {
+    private suspend fun <T> Sequence<T>.restoreIndependent(
+        section: BackupSection,
+        onSection: (BackupSection, CompositeResult) -> Unit,
+        block: suspend (T) -> Unit,
+    ): CompositeResult {
+        var result = CompositeResult.EMPTY
+        for (item in this) {
+            currentCoroutineContext().ensureActive()
+            // These stores cannot join MangaDatabase. Finish and account for just one write.
+            withContext(NonCancellable) {
                 block(item)
+                result += CompositeResult.success()
+                onSection(section, result)
             }
         }
+        return result
     }
 }
+
+private val independentRecords = setOf(
+    BackupSection.HIDDEN_IMAGES, BackupSection.SAVED_FILTERS,
+)
+
+private val BackupSection.inMainDatabase: Boolean
+    get() = when (this) {
+        BackupSection.HISTORY, BackupSection.CATEGORIES, BackupSection.FAVOURITES,
+        BackupSection.BOOKMARKS, BackupSection.SOURCES, BackupSection.SCROBBLING, BackupSection.STATS -> true
+        else -> false
+    }

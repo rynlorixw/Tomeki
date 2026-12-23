@@ -11,8 +11,8 @@ import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
-import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.viewpager2.widget.ViewPager2
 import dagger.hilt.android.AndroidEntryPoint
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.nav.router
@@ -39,6 +39,10 @@ class FavouritesContainerFragment : BaseFragment<FragmentFavouritesContainerBind
 
 	private val viewModel: FavouritesContainerViewModel by viewModels()
 
+	private val pageCallback = object : ViewPager2.OnPageChangeCallback() {
+		override fun onPageSelected(position: Int) { viewModel.selectedPage.value = position }
+	}
+
 	override val recyclerView: RecyclerView?
 		get() = (findCurrentFragment() as? RecyclerViewOwner)?.recyclerView
 
@@ -50,43 +54,49 @@ class FavouritesContainerFragment : BaseFragment<FragmentFavouritesContainerBind
 	override fun onViewBindingCreated(binding: FragmentFavouritesContainerBinding, savedInstanceState: Bundle?) {
 		super.onViewBindingCreated(binding, savedInstanceState)
 		val pagerAdapter = FavouritesContainerAdapter(this)
+		binding.shelfInfo.setOnClickListener { showGenreFilterSheet() }
+		viewModel.shelfSummary.observe(viewLifecycleOwner) { (order, count) ->
+			binding.shelfOrder.text = if (count == 0) getString(order) else getString(R.string.active_shelf, getString(order), count)
+		}
+		binding.buttonLibraryLayout.setOnClickListener { showFilterSortSheet() }
 		binding.buttonLibraryTypes.setOnClickListener {
 			if (childFragmentManager.findFragmentByTag(LibraryVisibilityDialog.TAG) == null) {
 				LibraryVisibilityDialog().show(childFragmentManager, LibraryVisibilityDialog.TAG)
 			}
 		}
-		binding.pager.adapter = pagerAdapter
+		binding.pager.registerOnPageChangeCallback(pageCallback)
 		binding.pager.offscreenPageLimit = 1
 		binding.pager.recyclerView?.isNestedScrollingEnabled = false
 		binding.stubEmpty.setOnInflateListener(this)
 		actionModeDelegate.addListener(this)
-		viewModel.categories.observe(viewLifecycleOwner, pagerAdapter)
+		// ViewPager2 consumes saved fragments as soon as its adapter is attached.
+		// Waiting for real IDs prevents containsItem() discarding every saved shelf
+		// while Room is still loading the first category list.
+		viewModel.categories.observe(viewLifecycleOwner) { tabs ->
+			pagerAdapter.emit(tabs)
+			if (binding.pager.adapter == null) binding.pager.adapter = pagerAdapter
+		}
 		viewModel.isEmpty.observe(viewLifecycleOwner, ::onEmptyStateChanged)
 		addMenuProvider(FavouritesContainerMenuProvider(router, this))
 		viewModel.onActionDone.observeEvent(viewLifecycleOwner, ReversibleActionObserver(binding.pager))
 	}
 
 	override fun onDestroyView() {
+		viewBinding?.pager?.unregisterOnPageChangeCallback(pageCallback)
 		actionModeDelegate.removeListener(this)
 		super.onDestroyView()
 	}
 
-	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat = insets
-
-	override fun onHiddenChanged(hidden: Boolean) {
-		super.onHiddenChanged(hidden)
-		if (!hidden) {
-			// This tab is kept alive across bottom-nav switches, so its category lists would retain
-			// their previous scroll. Reset every instantiated category page (the visible one plus any
-			// cached offscreen pages) to the top whenever Favourites is reopened, matching the other tabs.
-			for (page in childFragmentManager.fragments) {
-				val recyclerView = (page as? RecyclerViewOwner)?.recyclerView ?: continue
-				when (val lm = recyclerView.layoutManager) {
-					is LinearLayoutManager -> lm.scrollToPositionWithOffset(0, 0)
-					else -> recyclerView.scrollToPosition(0)
-				}
-			}
+	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
+		val header = viewBinding?.libraryHeader ?: return insets
+		val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+		val params = header.layoutParams as ViewGroup.MarginLayoutParams
+		if (params.leftMargin != safe.left || params.rightMargin != safe.right) {
+			params.leftMargin = safe.left
+			params.rightMargin = safe.right
+			header.layoutParams = params
 		}
+		return insets
 	}
 
 	override fun onActionModeStarted(mode: ActionMode) {
@@ -145,6 +155,10 @@ class FavouritesContainerFragment : BaseFragment<FragmentFavouritesContainerBind
 				}
 			}
 		}
+	}
+
+	internal fun resetShelf(animated: Boolean) {
+		(findCurrentFragment() as? org.koitharu.kotatsu.favourites.ui.list.FavouritesListFragment)?.resetShelf(animated)
 	}
 
 	private fun findCurrentFragment(): Fragment? {

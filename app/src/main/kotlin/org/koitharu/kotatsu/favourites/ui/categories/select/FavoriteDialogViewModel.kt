@@ -1,7 +1,16 @@
 package org.koitharu.kotatsu.favourites.ui.categories.select
 
+import org.koitharu.kotatsu.parsers.util.runCatchingCancellable
+import kotlinx.coroutines.launch
+import androidx.room.withTransaction
+import org.koitharu.kotatsu.history.data.HistoryEntity
+import org.koitharu.kotatsu.history.data.finishGallery
 import androidx.collection.MutableLongObjectMap
 import androidx.collection.MutableLongSet
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.withContext
+import org.koitharu.kotatsu.core.util.ext.call
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.google.android.material.checkbox.MaterialCheckBox
@@ -16,6 +25,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.plus
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.bookmarks.data.BookmarkEntity
+import org.koitharu.kotatsu.bookmarks.data.TITLE_MARKER_CHAPTER
 import org.koitharu.kotatsu.core.db.MangaDatabase
 import org.koitharu.kotatsu.core.db.entity.toEntities
 import org.koitharu.kotatsu.core.db.entity.toEntity
@@ -45,7 +55,7 @@ class FavoriteDialogViewModel @Inject constructor(
 	private val favouritesRepository: FavouritesRepository,
 	private val db: MangaDatabase,
 	private val scrobblers: Set<@JvmSuppressWildcards Scrobbler>,
-	settings: AppSettings,
+	private val settings: AppSettings,
 ) : BaseViewModel() {
 
 	val manga = savedStateHandle.require<List<ParcelableManga>>(AppRouter.KEY_MANGA_LIST).map {
@@ -63,16 +73,33 @@ class FavoriteDialogViewModel @Inject constructor(
 	}.withErrorHandling()
 		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, listOf(LoadingState()))
 
-	val isBookmarked: StateFlow<Boolean> = refreshTrigger.map {
-		val first = manga.firstOrNull() ?: return@map false
-		db.getBookmarksDao().findAll(first.id).isNotEmpty()
+	private suspend fun markedIds() = manga.map { it.id }.chunked(500)
+		.flatMap { db.getBookmarksDao().markedTitles(it, TITLE_MARKER_CHAPTER) }.toSet()
+
+	val isBookmarked: StateFlow<Boolean?> = refreshTrigger.map {
+		val marked = markedIds()
+		when {
+			marked.isEmpty() -> false
+			manga.all { it.id in marked } -> true
+			else -> null
+		}
 	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, false)
 
-	val trackingStatus: StateFlow<ScrobblingStatus?> = refreshTrigger.map {
-		val first = manga.firstOrNull() ?: return@map null
-		val entities = db.getScrobblingDao().findAll(first.id)
-		entities.firstNotNullOfOrNull { parseStatus(it.status) }
-	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, null)
+	// A tap followed immediately by Done must still finish its local write.
+	private val selection = ReadingStatusSelection(
+		scope = ProcessLifecycleOwner.get().lifecycleScope,
+		save = ::saveTrackingStatus,
+		report = { errorEvent.call(it) },
+	)
+	val trackingStatus = selection.status
+
+	init {
+		launchJob {
+			val first = manga.singleOrNull() ?: return@launchJob
+			val entries = db.getScrobblingDao().findAll(first.id)
+			selection.initialize(entries.firstNotNullOfOrNull { parseStatus(it.status) })
+		}
+	}
 
 	val hasRemoteTracker: Boolean
 		get() = scrobblers.any { it.isEnabled }
@@ -89,45 +116,99 @@ class FavoriteDialogViewModel @Inject constructor(
 	}
 
 	fun setBookmarked(bookmarked: Boolean) {
-		launchJob(Dispatchers.Default) {
-			val now = System.currentTimeMillis()
-			for (m in manga) {
-				if (bookmarked) {
-					db.getMangaDao().upsert(m.toEntity(), m.tags.toEntities())
-					val existing = db.getBookmarksDao().findAll(m.id)
-					if (existing.isEmpty()) {
-						db.getBookmarksDao().insert(
-							BookmarkEntity(
-								mangaId = m.id,
-								pageId = 0L,
-								chapterId = 0L,
-								page = 0,
-								scroll = 0,
-								imageUrl = m.coverUrl.orEmpty(),
-								createdAt = now,
-								percent = 0f,
-							),
-						)
-					}
-				} else {
-					val existing = db.getBookmarksDao().findAll(m.id)
-					for (b in existing) {
-						db.getBookmarksDao().delete(b)
+		ProcessLifecycleOwner.get().lifecycleScope.launch(Dispatchers.IO) {
+			runCatchingCancellable {
+				db.withTransaction {
+					val dao = db.getBookmarksDao()
+					val marked = markedIds()
+					for (m in manga.distinctBy { it.id }) {
+						if (!bookmarked) {
+							dao.clearTitleMarker(m.id, TITLE_MARKER_CHAPTER)
+						} else if (m.id !in marked) {
+							if (!db.getMangaDao().contains(m.id)) db.getMangaDao().upsert(m.toEntity(), m.tags.toEntities())
+							// The bookmarks screen selects by page ID across titles.
+							var id: Long
+							do { id = kotlin.random.Random.nextLong() } while (id == 0L || dao.find(id) != null)
+							dao.insert(BookmarkEntity(m.id, id, TITLE_MARKER_CHAPTER, 0, 0,
+								m.coverUrl.orEmpty(), System.currentTimeMillis(), 0f))
+						}
 					}
 				}
-			}
-			refreshTrigger.value = Any()
+				refreshTrigger.value = Any()
+			}.onFailure { errorEvent.call(it) }
 		}
 	}
 
-	fun setTrackingStatus(status: ScrobblingStatus?) {
-		launchJob(Dispatchers.Default) {
+	private data class SavedRow(val id: Long, val local: ScrobblingEntity?, val history: HistoryEntity?)
+	private var undoRows: List<Pair<SavedRow, SavedRow>> = emptyList()
+	val canUndo = MutableStateFlow(false)
+	private suspend fun snapshot(id: Long) = SavedRow(id,
+		db.getScrobblingDao().findAll(id).firstOrNull { it.scrobbler == LOCAL_SCROBBLER_ID && it.id == 0 },
+		db.getHistoryDao().findIncludingDeleted(id))
+
+	fun undoStatus() {
+		val rows = undoRows
+		canUndo.value = false
+		undoRows = emptyList()
+		selection.reset()
+		ProcessLifecycleOwner.get().lifecycleScope.launch(Dispatchers.IO) {
+			runCatchingCancellable {
+				db.withTransaction {
+					for ((before, written) in rows) {
+						val current = snapshot(before.id)
+						if (current.local?.status == written.local?.status && current.local?.rating == written.local?.rating &&
+							current.local?.chapter == written.local?.chapter && current.local?.targetId == written.local?.targetId &&
+							current.local?.comment == written.local?.comment) {
+							if (before.local != null) db.getScrobblingDao().upsert(before.local)
+							else db.getScrobblingDao().deleteLocalStatusRow(before.id)
+						}
+						if (current.history == written.history && before.history != written.history) {
+							if (before.history != null) db.getHistoryDao().upsert(before.history)
+							else db.getHistoryDao().delete(before.id)
+						}
+					}
+				}
+			}.onFailure { errorEvent.call(it) }
+		}
+	}
+
+	fun clearStatus() {
+		canUndo.value = false
+		selection.clear()
+	}
+
+	fun toggleTrackingStatus(status: ScrobblingStatus) {
+		if (trackingStatus.value == status) return
+		canUndo.value = false
+		selection.toggle(status)
+	}
+
+	private suspend fun saveTrackingStatus(status: ScrobblingStatus?) {
+		withContext(Dispatchers.IO) {
 			val enabledScrobblers = scrobblers.filter { it.isEnabled }
+			if (manga.size > 1 && enabledScrobblers.isEmpty()) {
+				undoRows = db.withTransaction {
+					manga.map { m ->
+						val before = snapshot(m.id)
+						if (!db.getMangaDao().contains(m.id)) db.getMangaDao().upsert(m.toEntity(), m.tags.toEntities())
+						if (status == ScrobblingStatus.COMPLETED && settings.completeSingleGalleries) db.finishGallery(m)
+						saveLocalStatus(m.id, status)
+						before to snapshot(m.id)
+					}
+				}
+				canUndo.value = true
+				return@withContext
+			}
 			for (m in manga) {
-				db.getMangaDao().upsert(m.toEntity(), m.tags.toEntities())
 				val existingAll = db.getScrobblingDao().findAll(m.id)
+				val local = existingAll.firstOrNull { it.scrobbler == LOCAL_SCROBBLER_ID && it.id == 0 }
+				if (existingAll.isEmpty() && status != null) {
+					val dao = db.getMangaDao()
+					if (!dao.contains(m.id)) dao.upsert(m.toEntity(), m.tags.toEntities())
+				}
+				if (status == ScrobblingStatus.COMPLETED && settings.completeSingleGalleries) db.finishGallery(m)
 				var syncedRemote = false
-				for (scrobbler in enabledScrobblers) {
+				if (status != null) for (scrobbler in enabledScrobblers) {
 					val existing = existingAll.firstOrNull { it.scrobbler == scrobbler.scrobblerService.id }
 					if (existing != null) {
 						runCatching {
@@ -141,24 +222,16 @@ class FavoriteDialogViewModel @Inject constructor(
 						}
 					}
 				}
-				if (status == null) {
-					db.getScrobblingDao().delete(LOCAL_SCROBBLER_ID, m.id)
-				} else if (!syncedRemote) {
-					db.getScrobblingDao().upsert(
-						ScrobblingEntity(
-							scrobbler = LOCAL_SCROBBLER_ID,
-							id = 0,
-							mangaId = m.id,
-							targetId = m.id,
-							status = statusToDbValue(status),
-							chapter = 0,
-							comment = null,
-							rating = 0f,
-						),
-					)
-				}
+				if (!syncedRemote || local != null) db.withTransaction { saveLocalStatus(m.id, status) }
 			}
-			refreshTrigger.value = Any()
+		}
+	}
+
+	private suspend fun saveLocalStatus(id: Long, status: ScrobblingStatus?) {
+		val dao = db.getScrobblingDao()
+		val value = status?.let(::statusToDbValue)
+		if (dao.setLocalStatus(id, value) == 0 && value != null) {
+			dao.upsert(ScrobblingEntity(LOCAL_SCROBBLER_ID, 0, id, id, value, 0, null, 0f))
 		}
 	}
 

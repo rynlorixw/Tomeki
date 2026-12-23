@@ -1,5 +1,7 @@
 package org.koitharu.kotatsu.reader.ui.pager.doublepage
 
+import org.koitharu.kotatsu.core.ui.motion.TomekiMotion
+
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Matrix
@@ -20,7 +22,6 @@ import androidx.core.animation.doOnEnd
 import androidx.core.view.ViewConfigurationCompat
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.ui.widgets.ZoomControl
-import org.koitharu.kotatsu.core.util.ext.getAnimationDuration
 
 private const val MAX_SCALE = 2.5f
 private const val MIN_SCALE = 1f
@@ -34,7 +35,8 @@ class DoublePageScalingFrame @JvmOverloads constructor(
 	ZoomControl.ZoomControlListener {
 
 	private val scaleDetector = ScaleGestureDetector(context, this)
-	private val gestureDetector = GestureDetector(context, GestureListener())
+	private val gestures = GestureListener()
+	private val gestureDetector = GestureDetector(context, gestures)
 	private val overScroller = OverScroller(context, AccelerateDecelerateInterpolator())
 
 	private val transformMatrix = Matrix()
@@ -59,7 +61,9 @@ class DoublePageScalingFrame @JvmOverloads constructor(
 			return super.dispatchTouchEvent(ev)
 		}
 
-		if (ev.action == MotionEvent.ACTION_DOWN && overScroller.computeScrollOffset()) {
+		if (ev.action == MotionEvent.ACTION_DOWN) {
+			animator?.cancel()
+			removeCallbacks(gestures)
 			overScroller.forceFinished(true)
 		}
 
@@ -177,7 +181,8 @@ class DoublePageScalingFrame @JvmOverloads constructor(
 		focusX: Float,
 		focusY: Float,
 	): Boolean {
-		if (scale.isNaN() || scale == 0f) {
+		if (!newScale.isFinite() || newScale <= 0f || !scale.isFinite() || scale <= 0f ||
+			!focusX.isFinite() || !focusY.isFinite()) {
 			return false
 		}
 		val factor = newScale / scale
@@ -205,16 +210,29 @@ class DoublePageScalingFrame @JvmOverloads constructor(
 
 	override fun onScaleEnd(p0: ScaleGestureDetector) = Unit
 
-	private fun smoothScaleTo(target: Float) {
+	override fun onDetachedFromWindow() {
+		removeCallbacks(gestures)
+		overScroller.forceFinished(true)
+		animator?.removeAllListeners()
+		animator?.cancel()
+		animator = null
+		super.onDetachedFromWindow()
+	}
+
+	private fun smoothScaleTo(target: Float, x: Float = halfWidth, y: Float = halfHeight) {
 		val newScale = target.coerceIn(MIN_SCALE, MAX_SCALE)
 		animator?.cancel()
-		animator = ValueAnimator.ofFloat(scale, newScale).apply {
-			setDuration(context.getAnimationDuration(android.R.integer.config_shortAnimTime))
+		if (newScale == scale) return
+		val zoom = ValueAnimator.ofFloat(scale, newScale).apply {
+			duration = TomekiMotion.EXPAND.toLong()
 			interpolator = DecelerateInterpolator()
-			addUpdateListener { scaleChild(it.animatedValue as Float, halfWidth, halfHeight) }
-			doOnEnd { animator = null }
-			start()
+			addUpdateListener { scaleChild(it.animatedValue as Float, x, y) }
+			doOnEnd {
+				animator = null
+			}
 		}
+		animator = zoom
+		zoom.start()
 	}
 
 	private inner class GestureListener : GestureDetector.SimpleOnGestureListener(), Runnable {
@@ -234,16 +252,8 @@ class DoublePageScalingFrame @JvmOverloads constructor(
 
 		override fun onDoubleTap(e: MotionEvent): Boolean {
 			val newScale = if (scale != 1f) 1f else MAX_SCALE * 0.8f
-			animator?.cancel()
-			animator = ValueAnimator.ofFloat(scale, newScale).apply {
-				interpolator = AccelerateDecelerateInterpolator()
-				duration = context.getAnimationDuration(R.integer.config_defaultAnimTime)
-				addUpdateListener {
-					scaleChild(it.animatedValue as Float, e.x, e.y)
-				}
-				doOnEnd { animator = null }
-				start()
-			}
+			// Android recycles the MotionEvent before the next animation frame.
+			smoothScaleTo(newScale, e.x, e.y)
 			return true
 		}
 

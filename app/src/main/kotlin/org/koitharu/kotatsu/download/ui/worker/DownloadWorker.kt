@@ -12,6 +12,8 @@ import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import org.koitharu.kotatsu.core.util.ext.awaitWorkInfoById
 import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
@@ -32,14 +34,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.internal.closeQuietly
 import okio.IOException
+import okio.ForwardingSource
+import okio.Buffer
 import okio.buffer
 import okio.sink
 import okio.use
@@ -85,7 +86,6 @@ import org.koitharu.kotatsu.local.data.input.LocalMangaParser
 import org.koitharu.kotatsu.local.data.output.LocalMangaOutput
 import org.koitharu.kotatsu.local.domain.MangaLock
 import org.koitharu.kotatsu.local.domain.model.LocalManga
-import org.koitharu.kotatsu.parsers.exception.TooManyRequestExceptions
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.parsers.model.MangaSource
@@ -127,10 +127,13 @@ class DownloadWorker @AssistedInject constructor(
 	private val currentState: DownloadState
 		get() = checkNotNull(lastPublishedState)
 
+	private val ticket = titleQueue.Ticket(task.priority)
+	private val speed = TransferRate { android.os.SystemClock.elapsedRealtime() }
 	private val etaEstimator = RealtimeEtaEstimator()
 	private val notificationThrottler = Throttler(400)
 
 	override suspend fun doWork(): Result {
+		if (settings.offlineMode) return Result.retry()
 		setForeground(getForegroundInfo())
 		val manga = mangaDataRepository.findMangaById(task.mangaId, withChapters = true) ?: return Result.failure()
 		publishState(
@@ -138,16 +141,16 @@ class DownloadWorker @AssistedInject constructor(
 				manga = manga,
 				isIndeterminate = true,
 				priority = task.priority,
+				isQueued = true,
 			).also { lastPublishedState = it },
 		)
-		val downloadedIds = getDoneChapters(manga)
 		return try {
 			val pausingHandle = PausingHandle()
 			if (task.isPaused) {
 				pausingHandle.pause()
 			}
 			withContext(pausingHandle) {
-				downloadMangaImpl(manga, task, downloadedIds)
+				downloadMangaImpl(manga, task, getDoneChapters(manga))
 			}
 			Result.success(currentState.toWorkData())
 		} catch (_: CancellationException) {
@@ -169,6 +172,7 @@ class DownloadWorker @AssistedInject constructor(
 				).toWorkData(),
 			)
 		} finally {
+			ticket.leave()
 			notificationManager.cancel(id.hashCode())
 		}
 	}
@@ -206,6 +210,7 @@ class DownloadWorker @AssistedInject constructor(
 			val tempFiles = ConcurrentLinkedQueue<File>()
 			var output: LocalMangaOutput? = null
 			try {
+				checkIsPaused()
 				if (manga.isLocal) {
 					manga = localMangaRepository.getRemoteManga(manga)
 						?: error("Cannot obtain remote manga instance")
@@ -219,12 +224,13 @@ class DownloadWorker @AssistedInject constructor(
 				)
 				val coverUrl = mangaDetails.largeCoverUrl.ifNullOrEmpty { mangaDetails.coverUrl }
 				if (!coverUrl.isNullOrEmpty()) {
-					downloadFile(coverUrl, destination, repo, tempFiles).let { file ->
+					runFailsafe { downloadFile(coverUrl, destination, repo, tempFiles) }?.let { file ->
 						output.addCover(file, getMediaType(coverUrl, file))
 						file.deleteAwait()
 					}
 				}
 				val chapters = getChapters(mangaDetails, task)
+				val pendingCommit = ArrayList<PageCheckpoint>()
 				for ((chapterIndex, chapter) in chapters.withIndex()) {
 					checkIsPaused()
 					if (chaptersToSkip.remove(chapter.value.id)) {
@@ -233,30 +239,41 @@ class DownloadWorker @AssistedInject constructor(
 					}
 					val pages = runFailsafe {
 						repo.getPages(mangaDetails, chapter.value)
-					} ?: continue
-					val pageCounter = AtomicInteger(0)
+					} ?: throw IOException("Incomplete download. Chapter page list was skipped.")
+					output.manifest.expect(chapter.value.branch.hashCode(), chapter.index + 1, pages.size)
+					val checkpoint = PageCheckpoint(applicationContext.noBackupFilesDir, mangaDetails.id,
+						chapter.value.id, LongArray(pages.size) { pages[it].id })
+					val missing = runInterruptible(Dispatchers.IO) { checkpoint.restore() }
+					val restored = pages.size - missing.size
+					val pageCounter = AtomicInteger(restored)
+					speed.reset()
+					etaEstimator.reset()
+					publishState(currentState.copy(totalChapters = chapters.size, currentChapter = chapterIndex,
+						totalPages = pages.size, currentPage = restored - 1, restoredPages = restored,
+						isIndeterminate = false, isVerifying = false, bytesPerSecond = 0L, eta = -1L, isStuck = false))
 					channelFlow {
-						val semaphore = Semaphore(MAX_PAGES_PARALLELISM)
-						for ((pageIndex, page) in pages.withIndex()) {
-							checkIsPaused()
-							launch {
-								semaphore.withPermit {
-									runFailsafe {
-										val url = repo.getPageUrl(page)
-										val file = cache[url]
-											?: downloadFile(url, destination, repo, tempFiles, page)
-										output.addPage(
-											chapter = chapter,
-											file = file,
-											pageNumber = pageIndex,
-											type = getMediaType(url, file),
-										)
-										if (file.extension == "tmp") {
-											file.deleteAwait()
-										}
+						send(Unit) // Start the ticker even while the first page is in flight.
+						PageRecovery.run(missing.size) { slot, attempt, last ->
+							val pageIndex = missing[slot]
+							val page = pages[pageIndex]
+							var allowCache = attempt == 0
+							val saved = runFailsafe(deferTransport = !last, previousAttempts = attempt) {
+								val url = repo.getPageUrl(page)
+								val cached = if (allowCache) cache[url] else null
+								allowCache = false
+								val file = cached ?: downloadFile(url, destination, repo, tempFiles, page)
+								try {
+									runInterruptible(Dispatchers.IO) {
+										checkpoint.store(pageIndex, file) { BitmapDecoderCompat.probeMimeType(it)?.type == "image" }
 									}
-									send(pageIndex)
+									if (cached == null && url.startsWith("http", ignoreCase = true)) speed.completedPage(file.length())
+								} finally {
+									if (cached == null) file.deleteAwait()
 								}
+							}
+							if (saved != null) {
+								pageCounter.incrementAndGet()
+								send(Unit)
 							}
 						}
 					}.map {
@@ -264,9 +281,10 @@ class DownloadWorker @AssistedInject constructor(
 							totalChapters = chapters.size,
 							currentChapter = chapterIndex,
 							totalPages = pages.size,
-							currentPage = pageCounter.getAndIncrement(),
+							currentPage = pageCounter.get() - 1,
 						)
-					}.withTicker(2L, TimeUnit.SECONDS).collect { progress ->
+					}.withTicker(1L, TimeUnit.SECONDS).collect { progress ->
+						if (currentState.isPaused || currentState.isQueued) return@collect
 						publishState(
 							currentState.copy(
 								totalChapters = progress.totalChapters,
@@ -274,24 +292,43 @@ class DownloadWorker @AssistedInject constructor(
 								totalPages = progress.totalPages,
 								currentPage = progress.currentPage,
 								isIndeterminate = false,
-								eta = etaEstimator.getEta(),
+								eta = speed.remainingMillis((chapters.size - chapterIndex) * pages.size - pageCounter.get())
+									?.let { System.currentTimeMillis() + it } ?: -1L,
+								bytesPerSecond = speed.bytesPerSecond(),
 								isStuck = etaEstimator.isStuck(),
 							),
 						)
 					}
+					if (pageCounter.get() != pages.size) {
+						throw IOException("Incomplete download. Saved ${pageCounter.get()} of ${pages.size} pages.")
+					}
+					checkIsPaused()
+					publishState(currentState.copy(currentPage = pages.lastIndex, isIndeterminate = true,
+						isVerifying = true, eta = -1L, isStuck = false, bytesPerSecond = 0L))
+					for (index in pages.indices) {
+						val file = checkpoint.page(index)
+						output.manifest.record(chapter.value.branch.hashCode(), chapter.index + 1, index, checkpoint.crc(index))
+						output.addPage(chapter, file, index, getMediaType(pages[index].url, file))
+					}
 					if (output.flushChapter(chapter.value)) {
+						withContext(Dispatchers.IO) { checkpoint.discard() }
 						runCatchingCancellable {
 							localStorageChanges.emit(LocalMangaParser(output.rootFile).getManga(withDetails = false))
 						}.onFailure(Throwable::printStackTraceDebug)
+					} else {
+						pendingCommit.add(checkpoint)
 					}
-					publishState(currentState.copy(downloadedChapters = currentState.downloadedChapters + 1))
+					publishState(currentState.copy(downloadedChapters = currentState.downloadedChapters + 1,
+						isVerifying = false))
 				}
-				publishState(currentState.copy(isIndeterminate = true, eta = -1L, isStuck = false))
+				publishState(currentState.copy(isIndeterminate = true, isVerifying = true, eta = -1L,
+					isStuck = false, bytesPerSecond = 0L))
 				output.mergeWithExisting()
 				output.finish()
 				val localManga = LocalMangaParser(output.rootFile).getManga(withDetails = false)
+				withContext(Dispatchers.IO) { pendingCommit.forEach(PageCheckpoint::discard) }
 				localStorageChanges.emit(localManga)
-				publishState(currentState.copy(localManga = localManga, eta = -1L, isStuck = false))
+				publishState(currentState.completed(localManga))
 			} catch (e: Exception) {
 				if (e !is CancellationException) {
 					publishState(
@@ -314,20 +351,19 @@ class DownloadWorker @AssistedInject constructor(
 	}
 
 	private suspend fun <R> runFailsafe(
+		deferTransport: Boolean = false,
+		previousAttempts: Int = 0,
 		block: suspend () -> R,
 	): R? {
 		checkIsPaused()
-		var countDown = MAX_FAILSAFE_ATTEMPTS
+		var retries = previousAttempts
 		failsafe@ while (true) {
 			try {
 				return block()
 			} catch (e: IOException) {
-				val retryDelay = if (e is TooManyRequestExceptions) {
-					e.getRetryDelay()
-				} else {
-					DOWNLOAD_ERROR_DELAY
-				}
-				if (countDown <= 0 || retryDelay < 0 || retryDelay > MAX_RETRY_DELAY) {
+				if (deferTransport && PageRecovery.isTransient(e)) throw e
+				val retryDelay = DownloadPolicy.retryDelay(e, retries)
+				if (retryDelay == null) {
 					val pausingHandle = PausingHandle.current()
 					if (pausingHandle.skipAllErrors()) {
 						return null
@@ -341,19 +377,23 @@ class DownloadWorker @AssistedInject constructor(
 							isStuck = false,
 						),
 					)
-					countDown = MAX_FAILSAFE_ATTEMPTS
+					retries = 0
 					pausingHandle.pause()
-					try {
-						pausingHandle.awaitResumed()
-						if (pausingHandle.skipCurrentError()) {
-							return null
-						}
-					} finally {
-						publishState(currentState.copy(isPaused = false, error = null, errorMessage = null))
-					}
+					ticket.leave()
+					pausingHandle.awaitResumed()
+					val skip = pausingHandle.skipCurrentError()
+					publishState(currentState.copy(isPaused = false, isQueued = true, error = null, errorMessage = null))
+					checkIsPaused()
+					if (skip) return null
 				} else {
-					countDown--
-					delay(retryDelay)
+					retries++
+					if (e is org.koitharu.kotatsu.parsers.exception.TooManyRequestExceptions) {
+						ticket.deferFor(retryDelay)
+						publishState(currentState.copy(isQueued = true, bytesPerSecond = 0L, eta = -1L, isStuck = false))
+					} else {
+						delay(retryDelay)
+					}
+					checkIsPaused()
 				}
 			}
 		}
@@ -361,13 +401,20 @@ class DownloadWorker @AssistedInject constructor(
 
 	private suspend fun checkIsPaused() {
 		val pausingHandle = PausingHandle.current()
-		if (pausingHandle.isPaused) {
-			publishState(currentState.copy(isPaused = true, eta = -1L, isStuck = false))
-			try {
+		while (true) {
+			if (pausingHandle.isPaused) {
+				ticket.leave()
+				publishState(currentState.copy(isPaused = true, isQueued = false, eta = -1L, isStuck = false))
 				pausingHandle.awaitResumed()
-			} finally {
-				publishState(currentState.copy(isPaused = false))
+				publishState(currentState.copy(isPaused = false, isQueued = true, error = null, errorMessage = null))
 			}
+			ticket.awaitTurn()
+			if (pausingHandle.isPaused) continue
+			if (currentState.isQueued) {
+				speed.reset()
+				publishState(currentState.copy(isQueued = false, bytesPerSecond = 0L))
+			}
+			return
 		}
 	}
 
@@ -406,6 +453,19 @@ class DownloadWorker @AssistedInject constructor(
 			}
 			return file
 		}
+		return DownloadPolicy.transfer(source.name) {
+			fetchRemoteFile(url, destination, repo, tempFiles, page)
+		}
+	}
+
+	private suspend fun fetchRemoteFile(
+		url: String,
+		destination: File,
+		repo: MangaRepository,
+		tempFiles: MutableCollection<File>,
+		page: MangaPage?,
+	): File {
+		val source = repo.source
 		slowdownDispatcher.delay(source)
 		val response = (if (page != null) repo.getImageStream(url, page) else repo.getCoverStream(url))
 			?: run {
@@ -423,7 +483,16 @@ class DownloadWorker @AssistedInject constructor(
 							ext = MimeTypes.getExtension(body.contentType()?.toMimeType())
 						).also { tempFiles += it }
 						file.sink(append = false).buffer().use {
-							it.writeAllCancellable(body.source())
+							val written = it.writeAllCancellable(object : ForwardingSource(body.source()) {
+								override fun read(sink: Buffer, byteCount: Long): Long {
+									val n = super.read(sink, byteCount)
+									if (n > 0 && page != null) speed.record(n)
+									return n
+								}
+							})
+							if (body.contentLength() >= 0 && body.contentLength() != written) {
+								throw IOException("Incomplete image response")
+							}
 						}
 					}
 				} catch (e: Exception) {
@@ -520,6 +589,15 @@ class DownloadWorker @AssistedInject constructor(
 			return workManager.getWorkInputData(workId)?.let { DownloadTask(it) }
 		}
 
+		// Failed workers have no broadcast receiver. Recreate the task with its original
+		// chapter selection, network constraints and destination before dropping the old row.
+		suspend fun retry(id: UUID) {
+			if (workManager.awaitWorkInfoById(id)?.state != WorkInfo.State.FAILED) return
+			val task = getTask(id)?.copy(isPaused = false) ?: return
+			workManager.enqueueUniqueWork("retry-$id", ExistingWorkPolicy.KEEP, request(task)).await()
+			workManager.deleteWork(id)
+		}
+
 		suspend fun cancel(id: UUID) {
 			workManager.cancelWorkById(id).await()
 		}
@@ -566,7 +644,9 @@ class DownloadWorker @AssistedInject constructor(
 				if (work.state.isFinished) {
 					continue
 				}
+				val input = getTask(work.id) ?: continue
 				val request = OneTimeWorkRequestBuilder<DownloadWorker>()
+					.setInputData(input.toData())
 					.setConstraints(constraints)
 					.addTag(TAG)
 					.setId(work.id)
@@ -582,36 +662,26 @@ class DownloadWorker @AssistedInject constructor(
 			val updated = task.copy(priority = priority)
 			workManager.cancelWorkById(id).await()
 			workManager.deleteWork(id)
+			workManager.enqueue(request(updated)).await()
+		}
+
+		private fun request(task: DownloadTask): androidx.work.OneTimeWorkRequest {
 			val builder = OneTimeWorkRequestBuilder<DownloadWorker>()
-				.setConstraints(createConstraints(updated.allowMeteredNetwork))
+				.setConstraints(createConstraints(task.allowMeteredNetwork))
 				.addTag(TAG)
 				.keepResultsForAtLeast(30, TimeUnit.DAYS)
 				.setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS)
-				.setInputData(updated.toData())
+				.setInputData(task.toData())
 				.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-			if (priority > DownloadTask.PRIORITY_NORMAL) {
-				builder.addTag(TAG_HIGH_PRIORITY)
-			}
-			workManager.enqueue(builder.build()).await()
+			if (task.priority > DownloadTask.PRIORITY_NORMAL) builder.addTag(TAG_HIGH_PRIORITY)
+			return builder.build()
 		}
 
 		suspend fun schedule(tasks: Collection<Pair<Manga, DownloadTask>>) {
-			if (tasks.isEmpty()) {
-				return
-			}
+			if (tasks.isEmpty()) return
 			val requests = tasks.map { (manga, task) ->
 				mangaDataRepository.storeManga(manga, replaceExisting = true)
-				val builder = OneTimeWorkRequestBuilder<DownloadWorker>()
-					.setConstraints(createConstraints(task.allowMeteredNetwork))
-					.addTag(TAG)
-					.keepResultsForAtLeast(30, TimeUnit.DAYS)
-					.setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS)
-					.setInputData(task.toData())
-					.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-				if (task.priority > DownloadTask.PRIORITY_NORMAL) {
-					builder.addTag(TAG_HIGH_PRIORITY)
-				}
-				builder.build()
+				request(task)
 			}
 			workManager.enqueue(requests).await()
 		}
@@ -623,10 +693,7 @@ class DownloadWorker @AssistedInject constructor(
 
 	private companion object {
 
-		const val MAX_FAILSAFE_ATTEMPTS = 2
-		const val MAX_PAGES_PARALLELISM = 4
-		const val DOWNLOAD_ERROR_DELAY = 2_000L
-		const val MAX_RETRY_DELAY = 7_200_000L // 2 hours
+		val titleQueue = TitleQueue()
 		const val TAG = "download"
 		const val TAG_HIGH_PRIORITY = "download_high_priority"
 	}

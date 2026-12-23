@@ -63,6 +63,7 @@ class RestoreDialogFragment : ComposeAlertDialogFragment() {
 		val entries by viewModel.availableEntries.collectAsState()
 		val backupDate by viewModel.backupDate.collectAsState()
 		val colors = MaterialTheme.colorScheme
+		val skipped by viewModel.skipped.collectAsState()
 		val subtitle = when {
 			isLoading -> stringResource(R.string.processing_)
 			backupDate != null -> formatBackupDate(backupDate!!)
@@ -71,7 +72,8 @@ class RestoreDialogFragment : ComposeAlertDialogFragment() {
 		ExpressiveDialogCard(
 			icon = painterResource(R.drawable.ic_backup_restore),
 			title = stringResource(R.string.restore_backup),
-			message = subtitle,
+			message = listOfNotNull(subtitle, if (!isLoading) stringResource(R.string.tmk_backup_scope) else null,
+				if (skipped > 0) stringResource(R.string.tmk_backup_skipped, skipped) else null).joinToString("\n"),
 			cornerAction = DialogCornerAction(
 				icon = painterResource(R.drawable.ic_close),
 				label = stringResource(android.R.string.cancel),
@@ -120,7 +122,7 @@ class RestoreDialogFragment : ComposeAlertDialogFragment() {
 						)
 						Spacer(Modifier.width(12.dp))
 						Text(
-							text = stringResource(item.titleResId),
+							text = stringResource(R.string.tmk_backup_count, stringResource(item.titleResId), item.records),
 							style = MaterialTheme.typography.bodyLarge,
 							color = when {
 								!item.isEnabled -> colors.onSurfaceVariant.copy(alpha = 0.5f)
@@ -141,6 +143,7 @@ class RestoreDialogFragment : ComposeAlertDialogFragment() {
 			context ?: return false,
 			viewModel.uri ?: return false,
 			viewModel.getCheckedSections(),
+			viewModel.digest ?: return false,
 		)
 	}
 

@@ -87,6 +87,10 @@ class MainViewModel @Inject constructor(
 		}
 	}
 
+	var offlineMode: Boolean
+		get() = settings.offlineMode
+		set(value) { settings.offlineMode = value }
+
 	fun setIncognitoMode(isEnabled: Boolean) {
 		settings.isIncognitoModeEnabled = isEnabled
 	}

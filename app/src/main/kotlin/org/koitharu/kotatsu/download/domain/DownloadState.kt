@@ -19,15 +19,19 @@ data class DownloadState(
 	val currentPage: Int = 0,
 	val eta: Long = -1L,
 	val isStuck: Boolean = false,
+	val isQueued: Boolean = false,
+	val bytesPerSecond: Long = 0L,
 	val localManga: LocalManga? = null,
 	val downloadedChapters: Int = 0,
 	val timestamp: Long = System.currentTimeMillis(),
 	val priority: Int = 0,
+	val isVerifying: Boolean = false,
+	val restoredPages: Int = 0,
 ) {
 
 	val max: Int = totalChapters * totalPages
 
-	val progress: Int = totalPages * currentChapter + currentPage + 1
+	val progress: Int = if (max > 0) totalPages * currentChapter + currentPage + 1 else 0
 
 	val percent: Float = if (max > 0) progress.toFloat() / max else PROGRESS_NONE
 
@@ -37,12 +41,34 @@ data class DownloadState(
 	val isParticularProgress: Boolean
 		get() = localManga == null && error == null && !isPaused && !isStopped && max > 0 && !isIndeterminate
 
+	internal fun completed(local: LocalManga) = copy(
+		localManga = local,
+		error = null,
+		errorMessage = null,
+		isPaused = false,
+		isQueued = false,
+		isStopped = false,
+		isStuck = false,
+		isIndeterminate = false,
+		isVerifying = false,
+		bytesPerSecond = 0L,
+		eta = -1L,
+		currentChapter = (totalChapters - 1).coerceAtLeast(0),
+		currentPage = (totalPages - 1).coerceAtLeast(0),
+	)
+
 	fun toWorkData() = Data.Builder()
 		.putLong(DATA_MANGA_ID, manga.id)
 		.putInt(DATA_MAX, max)
 		.putInt(DATA_PROGRESS, progress)
 		.putLong(DATA_ETA, eta)
 		.putBoolean(DATA_STUCK, isStuck)
+		.putBoolean(DATA_QUEUED, isQueued)
+		.putLong(DATA_SPEED, bytesPerSecond)
+		.putBoolean("verifying", isVerifying)
+		.putInt("restored_pages", restoredPages)
+		.putInt("chapter_pages", totalPages)
+		.putInt("saved_pages", (currentPage + 1).coerceIn(0, totalPages))
 		.putLong(DATA_TIMESTAMP, timestamp)
 		.putString(DATA_ERROR, errorMessage)
 		.putInt(DATA_CHAPTERS, downloadedChapters)
@@ -58,6 +84,8 @@ data class DownloadState(
 		private const val DATA_PROGRESS = "progress"
 		private const val DATA_CHAPTERS = "chapter_cnt"
 		private const val DATA_ETA = "eta"
+		private const val DATA_QUEUED = "queued"
+		private const val DATA_SPEED = "bytes_per_second"
 		private const val DATA_STUCK = "stuck"
 		const val DATA_TIMESTAMP = "timestamp"
 		private const val DATA_ERROR = "error"
@@ -78,6 +106,14 @@ data class DownloadState(
 		fun getProgress(data: Data): Int = data.getInt(DATA_PROGRESS, 0)
 
 		fun getEta(data: Data): Long = data.getLong(DATA_ETA, -1L)
+
+		fun isQueued(data: Data): Boolean = data.getBoolean(DATA_QUEUED, false)
+
+		fun getSpeed(data: Data): Long = data.getLong(DATA_SPEED, 0L)
+		fun isVerifying(data: Data) = data.getBoolean("verifying", false)
+		fun restoredPages(data: Data) = data.getInt("restored_pages", 0)
+		fun chapterPages(data: Data) = data.getInt("chapter_pages", 0)
+		fun savedPages(data: Data) = data.getInt("saved_pages", 0)
 
 		fun isStuck(data: Data): Boolean = data.getBoolean(DATA_STUCK, false)
 

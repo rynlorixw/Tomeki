@@ -34,13 +34,12 @@ class FavoritesListQuickFilter @AssistedInject constructor(
 	override suspend fun getAvailableFilterOptions(): List<ListFilterOption> = buildList {
 		if (categoryId == ID_TRACKING || categoryId == NO_ID) {
 			add(ListFilterOption.All)
+			add(ListFilterOption.Downloaded)
 			add(ListFilterOption.TrackingStatus(ScrobblingStatus.READING))
 			add(ListFilterOption.TrackingStatus(ScrobblingStatus.PLANNED))
 			add(ListFilterOption.TrackingStatus(ScrobblingStatus.COMPLETED))
 			add(ListFilterOption.TrackingStatus(ScrobblingStatus.ON_HOLD))
-			if (categoryId == ID_TRACKING) {
-				add(ListFilterOption.TrackingStatus(ScrobblingStatus.RE_READING))
-			}
+			add(ListFilterOption.TrackingStatus(ScrobblingStatus.RE_READING))
 			add(ListFilterOption.TrackingStatus(ScrobblingStatus.DROPPED))
 			return@buildList
 		}

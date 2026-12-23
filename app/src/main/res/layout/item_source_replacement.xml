@@ -81,7 +81,7 @@
 				android:layout_marginStart="8dp"
 				android:contentDescription="@string/selected"
 				android:src="@drawable/ic_check"
-				android:tint="?attr/colorPrimary"
+				app:tint="?attr/colorPrimary"
 				android:visibility="gone"
 				tools:visibility="visible" />
 

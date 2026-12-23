@@ -1,5 +1,12 @@
 package org.koitharu.kotatsu.search.domain
 
+import org.koitharu.kotatsu.core.model.isNsfw
+import org.koitharu.kotatsu.favourites.ui.tools.galleryKey
+import org.koitharu.kotatsu.favourites.domain.observeLibraryVisibility
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.ensureActive
+import org.koitharu.kotatsu.parsers.util.runCatchingCancellable
+import org.koitharu.kotatsu.core.prefs.observeAsFlow
 import android.app.SearchManager
 import android.content.Context
 import android.provider.SearchRecentSuggestions
@@ -21,7 +28,6 @@ import org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel
 import org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel.Companion.ID_LOCAL
 import org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel.Companion.ID_TRACKING
 import org.koitharu.kotatsu.list.domain.ListFilterOption
-import org.koitharu.kotatsu.list.domain.ListSortOrder
 import org.koitharu.kotatsu.local.data.LocalMangaRepository
 import org.koitharu.kotatsu.parsers.model.ContentType
 import org.koitharu.kotatsu.parsers.model.Manga
@@ -142,100 +148,120 @@ class MangaSearchRepository @Inject constructor(
 	}
 
 	data class LibrarySearchSection(
-		val id: Long,
-		val title: String,
-		val items: List<Manga>,
+		val id: Long, val title: String, val items: List<Manga>, val total: Int = items.size,
 	)
 
-	suspend fun getLibrarySearchSections(
-		query: String,
-		selectedSectionIds: Set<Long>,
-		perSectionLimit: Int = 20,
-	): List<LibrarySearchSection> {
-		val trimmed = query.trim()
-		val tokens = if (trimmed.isEmpty()) emptyList() else trimmed.split(Regex("\\s+"))
-		val match: (Manga) -> Boolean = { manga ->
-			if (tokens.isEmpty()) {
-				true
-			} else {
-				val sourceTitle = runCatching { manga.source.getTitle(context) }.getOrDefault("")
-				tokens.all { token ->
-					manga.title.contains(token, ignoreCase = true) ||
-						manga.altTitles.any { it.contains(token, ignoreCase = true) } ||
-						manga.authors.any { it.contains(token, ignoreCase = true) } ||
-						manga.tags.any { it.title.contains(token, ignoreCase = true) } ||
-						sourceTitle.contains(token, ignoreCase = true)
+	class LibraryIndex(val books: Map<Long, Manga>, val sections: Map<Long,List<Long>>) {
+		internal val text = java.util.concurrent.ConcurrentHashMap<Long, LibraryText>()
+		internal val galleries = java.util.concurrent.ConcurrentHashMap<Long, String>()
+	}
+
+	fun observeIndex() = combine(
+		db.getMangaDao().observeSearchBooks(), settings.observeLibraryVisibility(),
+		settings.observeAsFlow(AppSettings.KEY_DISABLE_NSFW) { isNsfwContentDisabled },
+	) { rows, visibility, matureBlocked ->
+		val books = rows.asSequence().map { it.toManga() }
+			.filterNot { visibility.isHidden(it) || matureBlocked && it.isNsfw() }
+			.associateBy { it.id }
+		val sections = db.getFavouritesDao().activeMemberships().sortedByDescending { it.createdAt }
+			.groupBy({ it.categoryId }, { it.mangaId })
+		LibraryIndex(books, sections)
+	}
+
+	private suspend fun rank(books: Collection<Manga>, query: String, index: LibraryIndex? = null): List<Manga> {
+		if (query.isBlank()) return books.toList()
+		val lookup = LibraryMatch(query)
+		val labels = HashMap<String, String>()
+		val buckets = List(6) { ArrayList<Manga>() }
+		val near = ArrayList<Manga>()
+		val job = currentCoroutineContext()
+		for ((i, book) in books.withIndex()) {
+			if (i % 64 == 0) job.ensureActive()
+			if (lookup.usesGallery) {
+				val gallery = index?.galleries?.get(book.id) ?: (
+					galleryKey(book.publicUrl) ?: galleryKey(book.url, book.source.name).orEmpty()
+				).also { index?.galleries?.put(book.id, it) }
+				if (lookup.matchesGallery(gallery)) {
+					buckets[0].add(book)
+					continue
 				}
 			}
+			val fields = index?.text?.get(book.id) ?: LibraryText(
+				book.title, book.altTitles, book.authors.asSequence() + book.tags.asSequence().map { it.title } +
+					labels.getOrPut(book.source.name) { book.source.getTitle(context) },
+			).also { index?.text?.put(book.id, it) }
+			val score = lookup.score(fields)
+			if (score != null) buckets[score].add(book)
+			else if (near.size < 12 && lookup.near(fields.title)) near.add(book)
 		}
-		fun List<Manga>.filterAndRank(): List<Manga> {
-			val filtered = filter(match)
-			return if (trimmed.isEmpty()) {
-				filtered.take(perSectionLimit)
-			} else {
-				filtered.sortedBy { it.title.levenshteinDistance(trimmed) }.take(perSectionLimit)
-			}
-		}
+		return if (buckets.all { it.isEmpty() }) near else buckets.flatten()
+	}
 
-		val categories = getAllCategories().filter { it.isVisibleInLibrary }
+	private suspend fun loadBooks(list: List<Manga>): List<Manga> {
+		if (list.isEmpty()) return emptyList()
+		val loaded = list.map { it.id }.chunked(400).flatMap { db.getMangaDao().searchBooksById(it) }
+			.associate { it.manga.id to it.toManga() }
+		return list.mapNotNull { loaded[it.id] }
+	}
+
+	suspend fun suggestions(index: LibraryIndex, text: String): List<Manga> =
+		loadBooks(rank(index.books.values, text, index).take(3))
+
+	/** Batch visible rows once across categories, even if a title belongs to many. */
+	suspend fun getLibrarySearchSections(
+		query: String, selectedSectionIds: Set<Long>, index: LibraryIndex, perSectionLimit: Int,
+		categories: List<FavouriteCategory>,
+	): List<LibrarySearchSection> {
 		val includeAll = selectedSectionIds.isEmpty()
 		val sections = ArrayList<LibrarySearchSection>()
-		val seenInCategories = HashSet<Long>()
-
+		if (!includeAll && selectedSectionIds.all { it < 0L }) return emptyList()
+		val matches = if (query.isBlank()) null else rank(index.books.values, query, index)
+		fun section(id: Long, name: String, ids: List<Long>) {
+			val items = if (matches == null) ids.mapNotNull(index.books::get) else {
+				val allowed = ids.toHashSet()
+				matches.filter { it.id in allowed }
+			}
+			if (items.isNotEmpty()) sections.add(LibrarySearchSection(id, name, items.take(perSectionLimit), items.size))
+		}
 		for (cat in categories) {
-			if (!includeAll && cat.id !in selectedSectionIds) continue
-			val items = db.getFavouritesDao().findAll(cat.id)
-				.map { it.toManga() }
-				.filterAndRank()
-			if (items.isNotEmpty()) {
-				items.forEach { seenInCategories.add(it.id) }
-				sections.add(LibrarySearchSection(cat.id, cat.title, items))
-			}
+			currentCoroutineContext().ensureActive()
+			if (includeAll || cat.id in selectedSectionIds) section(cat.id, cat.title, index.sections[cat.id].orEmpty())
 		}
-
 		if (0L in selectedSectionIds) {
-			val allCustom = categories.flatMap { cat ->
-				db.getFavouritesDao().findAll(cat.id).map { it.toManga() }
-			}.distinctBy { it.id }.filterAndRank()
-			if (allCustom.isNotEmpty()) {
-				sections.add(LibrarySearchSection(0L, context.getString(R.string.all_favourites), allCustom))
-			}
+			section(0L, context.getString(R.string.all_favourites), categories.flatMap { index.sections[it.id].orEmpty() }.distinct())
 		}
+		val visible = loadBooks(sections.flatMap { it.items }.distinctBy { it.id }).associateBy { it.id }
+		return sections.map { section -> section.copy(items = section.items.mapNotNull { visible[it.id] }) }
+	}
 
-		if ((includeAll && settings.isTrackingTabVisible) || ID_TRACKING in selectedSectionIds) {
-			val items = runCatching {
-				db.getFavouritesDao()
-					.observeAll(ID_TRACKING, ListSortOrder.NEWEST, emptySet(), 500, "")
-					.first()
-					.map { it.toManga() }
-					.filterAndRank()
-			}.getOrDefault(emptyList())
-			if (items.isNotEmpty()) {
-				sections.add(LibrarySearchSection(ID_TRACKING, context.getString(R.string.tracking), items))
+	/** Optional slower collections must never hold up the first Library results. */
+	suspend fun additionalSearchSections(
+		query: String, selected: Set<Long>, limit: Int,
+		publish: suspend (LibrarySearchSection) -> Unit,
+	) {
+		val visibility = settings.libraryVisibility
+		val matureBlocked = settings.isNsfwContentDisabled
+		suspend fun section(id: Long, label: Int, enabled: Boolean, read: suspend () -> List<Manga>) {
+			if (!enabled || (selected.isNotEmpty() && id !in selected)) return
+			val name = context.getString(label)
+			val result = runCatchingCancellable {
+				val items = rank(read().filterNot { visibility.isHidden(it) || matureBlocked && it.isNsfw() }, query)
+				val page = items.take(limit)
+				LibrarySearchSection(id, name, if (id == ID_TRACKING) loadBooks(page) else page, items.size)
+			}.getOrElse {
+				LibrarySearchSection(id, context.getString(R.string.tmk_shelf_section_error, name), emptyList())
 			}
+			if (result.items.isNotEmpty() || result.title != name) publish(result)
 		}
-
-		if ((includeAll && settings.isLocalTabVisible) || ID_LOCAL in selectedSectionIds) {
-			val items = runCatching {
-				localMangaRepository.getList(0, null, null).filterAndRank()
-			}.getOrDefault(emptyList())
-			if (items.isNotEmpty()) {
-				sections.add(LibrarySearchSection(ID_LOCAL, context.getString(R.string.on_device), items))
-			}
+		section(ID_TRACKING, R.string.tracking, settings.isTrackingTabVisible) {
+			db.getMangaDao().observeTrackedSearchBooks().first().map { it.toManga() }
 		}
-
-		if ((includeAll && settings.isBookmarksTabVisible) || ID_BOOKMARKS in selectedSectionIds) {
-			val items = runCatching {
-				db.getBookmarksDao().observe().first().keys
-					.map { it.toManga() }
-					.filterAndRank()
-			}.getOrDefault(emptyList())
-			if (items.isNotEmpty()) {
-				sections.add(LibrarySearchSection(ID_BOOKMARKS, context.getString(R.string.bookmarks), items))
-			}
+		section(ID_LOCAL, R.string.on_device, settings.isLocalTabVisible) {
+			localMangaRepository.getList(0, null, null)
 		}
-
-		return sections
+		section(ID_BOOKMARKS, R.string.bookmarks, settings.isBookmarksTabVisible) {
+			db.getBookmarksDao().observe().first().keys.map { it.toManga() }
+		}
 	}
 
 	suspend fun getMangaSuggestion(query: String, limit: Int, source: MangaSource?): List<Manga> = when {
@@ -246,7 +272,7 @@ class MangaSearchRepository @Inject constructor(
 		if (settings.isNsfwContentDisabled) it.filterNot { x -> x.manga.isNsfw } else it
 	}.map {
 		it.toManga()
-	}.sortedBy { x ->
+	}.filterNot(settings.libraryVisibility::isHidden).sortedBy { x ->
 		x.title.levenshteinDistance(query)
 	}
 

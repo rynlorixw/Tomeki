@@ -26,24 +26,19 @@ import org.koitharu.kotatsu.main.ui.nav.composeColorSchemeFromTheme
  * Google Sans variable font with clean geometric letterforms across standard Material 3 weights.
  */
 @OptIn(ExperimentalTextApi::class)
-val GoogleSans: FontFamily
-	@Composable
-	get() = remember {
-		FontFamily(
-			Font(R.font.google_sans, weight = FontWeight.Normal, variationSettings = weightOf(400)),
-			Font(R.font.google_sans, weight = FontWeight(440), variationSettings = weightOf(440)),
-			Font(R.font.google_sans, weight = FontWeight.Medium, variationSettings = weightOf(500)),
-			Font(R.font.google_sans, weight = FontWeight.SemiBold, variationSettings = weightOf(600)),
-			Font(R.font.google_sans, weight = FontWeight.Bold, variationSettings = weightOf(700)),
-		)
-	}
+val GoogleSans: FontFamily = FontFamily(
+	Font(R.font.google_sans, weight = FontWeight.Normal, variationSettings = weightOf(400)),
+	Font(R.font.google_sans, weight = FontWeight(440), variationSettings = weightOf(440)),
+	Font(R.font.google_sans, weight = FontWeight.Medium, variationSettings = weightOf(500)),
+	Font(R.font.google_sans, weight = FontWeight.SemiBold, variationSettings = weightOf(600)),
+	Font(R.font.google_sans, weight = FontWeight.Bold, variationSettings = weightOf(700)),
+)
 
 private fun weightOf(weight: Int) = FontVariation.Settings(FontVariation.weight(weight))
 
-@Composable
-private fun kurohaTypography(family: FontFamily = GoogleSans): Typography = remember(family) {
+private fun kurohaTypography(family: FontFamily = GoogleSans): Typography {
 	val noPadding = PlatformTextStyle(includeFontPadding = false)
-	Typography(
+	return Typography(
 		displayLarge = TextStyle(
 			fontFamily = family, fontWeight = FontWeight.Bold,
 			fontSize = 57.sp, lineHeight = 64.sp, letterSpacing = (-0.02).sp,
@@ -122,6 +117,8 @@ private fun kurohaTypography(family: FontFamily = GoogleSans): Typography = reme
 	)
 }
 
+private val KurohaTypography = kurohaTypography(GoogleSans)
+
 /**
  * The app's corner scale, mirroring the Views side (`ShapeAppearance.Kotatsu.Corner*` in
  * styles.xml) so a Compose dialog and an XML bottom sheet round identically.
@@ -154,13 +151,11 @@ fun KurohaTheme(content: @Composable () -> Unit) {
 	val isDark = (LocalConfiguration.current.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
 		Configuration.UI_MODE_NIGHT_YES
 	val scheme = remember(ctx, isDark) { composeColorSchemeFromTheme(ctx, isDark) }
-	val family = GoogleSans
-	val typography = kurohaTypography(family)
 	MaterialExpressiveTheme(
 		colorScheme = scheme,
 		motionScheme = MotionScheme.expressive(),
 		shapes = KurohaShapes,
-		typography = typography,
+		typography = KurohaTypography,
 		content = content,
 	)
 }

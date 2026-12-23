@@ -23,6 +23,7 @@ import org.koitharu.kotatsu.parsers.util.parseJsonArray
 import org.koitharu.kotatsu.parsers.util.runCatchingCancellable
 import org.koitharu.kotatsu.parsers.util.suspendlazy.getOrNull
 import javax.inject.Inject
+import javax.inject.Provider
 import javax.inject.Singleton
 
 private const val CONTENT_TYPE_APK = "application/vnd.android.package-archive"
@@ -32,7 +33,7 @@ private const val BUILD_TYPE_RELEASE = "release"
 class AppUpdateRepository @Inject constructor(
 	private val appValidator: AppValidator,
 	private val settings: AppSettings,
-	@BaseHttpClient private val okHttp: OkHttpClient,
+	@BaseHttpClient private val okHttp: Provider<OkHttpClient>,
 	@ApplicationContext context: Context,
 ) {
 
@@ -51,7 +52,7 @@ class AppUpdateRepository @Inject constructor(
 		val request = Request.Builder()
 			.get()
 			.url(releasesUrl)
-		val jsonArray = okHttp.newCall(request.build()).await().parseJsonArray()
+		val jsonArray = okHttp.get().newCall(request.build()).await().parseJsonArray()
 		android.util.Log.d("UPDATE_DEBUG", "GitHub API returned ${jsonArray.length()} releases")
 
 		return jsonArray.mapJSONNotNull { json ->

@@ -22,6 +22,8 @@ interface SearchSuggestionListener : TextWatcher, TextView.OnEditorActionListene
 
 	fun onScopeChanged(isScoped: Boolean)
 
+	fun showMore() = Unit
+
 	fun onLibrarySectionChipClick(sectionId: Long) = Unit
 
 	fun onFavouriteCategoryClick(category: FavouriteCategory)

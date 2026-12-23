@@ -107,12 +107,13 @@ internal fun ReadFab(
 	val label = when {
 		isChaptersLoading -> stringResource(R.string.loading_)
 		historyInfo.isIncognitoMode -> stringResource(R.string.incognito)
+		historyInfo.hasDownload -> stringResource(R.string.smart_read_offline)
 		historyInfo.canContinue -> stringResource(R.string._continue)
 		else -> stringResource(R.string.read)
 	}
 	val canIncognito = !historyInfo.isIncognitoMode
 	val canForget = historyInfo.history != null
-	val hasMenu = enabled && (canIncognito || canForget)
+	val hasMenu = enabled && (canIncognito || canForget || historyInfo.canReadOnline)
 
 	val haptic = rememberHapticEffect()
 	var expanded by rememberSaveable { mutableStateOf(false) }
@@ -136,12 +137,11 @@ internal fun ReadFab(
 	) {
 		Box(modifier = Modifier.animateContentSize(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec())) {
 		Column(
-			modifier = Modifier.width(IntrinsicSize.Max),
+			// Only the expanded actions need to agree on a common width.
+			modifier = if (expanded) Modifier.width(IntrinsicSize.Max) else Modifier,
 		) {
 			Row(
-				modifier = Modifier
-					.fillMaxWidth()
-					.height(56.dp),
+				modifier = Modifier.height(56.dp),
 				verticalAlignment = Alignment.CenterVertically,
 			) {
 				Row(
@@ -152,7 +152,7 @@ internal fun ReadFab(
 							actions.onReadClick()
 						}
 						.fillMaxHeight()
-						.weight(1f)
+						.weight(1f, fill = expanded)
 						.padding(start = 22.dp, end = if (hasMenu) 14.dp else 24.dp),
 					verticalAlignment = Alignment.CenterVertically,
 					horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -205,6 +205,12 @@ internal fun ReadFab(
 						.height(1.dp)
 						.background(onColor.copy(alpha = 0.22f)),
 				)
+				if (historyInfo.canReadOnline) {
+					FabMenuRow(iconRes = R.drawable.ic_language, label = stringResource(R.string.smart_read_online), color = onColor) {
+						expanded = false
+						actions.onReadOnlineClick()
+					}
+				}
 				if (canIncognito) {
 					FabMenuRow(iconRes = R.drawable.ic_incognito, iconSize = 26.dp, label = stringResource(R.string.incognito_mode), color = onColor) {
 						expanded = false

@@ -8,6 +8,10 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.PendingIntentCompat
 import androidx.core.app.ShareCompat
 import org.koitharu.kotatsu.R
+import org.koitharu.kotatsu.backups.ui.restore.RestoreFeedback
+import org.koitharu.kotatsu.backups.ui.restore.RestoreNotice
+import org.koitharu.kotatsu.backups.ui.restore.RestoreReport
+import org.koitharu.kotatsu.backups.ui.restore.RestoreStatus
 import org.koitharu.kotatsu.core.ErrorReporterReceiver
 import org.koitharu.kotatsu.core.nav.AppRouter
 import org.koitharu.kotatsu.core.ui.CoroutineIntentService
@@ -32,7 +36,25 @@ abstract class BaseBackupRestoreService : CoroutineIntentService() {
 	}
 
 	override fun IntentJobContext.onError(error: Throwable) {
-		showResultNotification(null, CompositeResult.failure(error))
+		if (isRestoreService) showRestoreResult(RestoreReport().also { it.error = error })
+		else showResultNotification(null, CompositeResult.failure(error))
+	}
+
+	internal fun IntentJobContext.showRestoreResult(report: RestoreReport) {
+		val notice = RestoreNotice(getString(report.status.label), report.describe(resources))
+		RestoreFeedback.app.publish(notice, { checkNotificationPermission(CHANNEL_ID) }) {
+			val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+				.setSmallIcon(if (report.status == RestoreStatus.SUCCESS) R.drawable.ic_stat_done else android.R.drawable.stat_notify_error)
+				.setContentTitle(notice.title)
+				.setContentText(notice.message)
+				.setStyle(NotificationCompat.BigTextStyle().bigText(notice.message))
+				.setAutoCancel(true)
+				.setSilent(true)
+				.setContentIntent(PendingIntentCompat.getActivity(
+					applicationContext, 0, AppRouter.homeIntent(this@BaseBackupRestoreService), 0, false,
+				))
+			notificationManager.notify(notificationTag, startId, notification.build())
+		}
 	}
 
 	protected fun IntentJobContext.showResultNotification(
@@ -50,27 +72,20 @@ abstract class BaseBackupRestoreService : CoroutineIntentService() {
 			.setSubText(fileUri?.let { contentResolver.getFileDisplayName(it) })
 		when {
 			result.isAllSuccess -> {
-				if (isRestoreService) {
-					notification
-						.setContentTitle(getString(R.string.restoring_backup))
-						.setContentText(getString(R.string.data_restored_success))
-				} else {
-					notification
-						.setContentTitle(getString(R.string.backup_saved))
-						.setContentText(fileUri?.let { contentResolver.getFileDisplayName(it) })
-						.setSubText(null)
-
-				}
+				notification
+					.setContentTitle(getString(R.string.backup_saved))
+					.setContentText(fileUri?.let { contentResolver.getFileDisplayName(it) })
+					.setSubText(null)
 				notification.setSmallIcon(R.drawable.ic_stat_done)
 			}
 
-			result.isAllFailed || !isRestoreService -> {
-				val title = getString(if (isRestoreService) R.string.data_not_restored else R.string.error_occurred)
+			else -> {
+				val title = getString(R.string.error_occurred)
 				val message = result.failures.joinToString("\n") {
 					it.getDisplayMessage(applicationContext.resources)
 				}
 				notification
-					.setContentText(if (isRestoreService) getString(R.string.data_not_restored_text) else message)
+					.setContentText(message)
 					.setBigText(title, message)
 					.setSmallIcon(android.R.drawable.stat_notify_error)
 				result.failures.firstNotNullOfOrNull { error ->
@@ -80,12 +95,6 @@ abstract class BaseBackupRestoreService : CoroutineIntentService() {
 				}
 			}
 
-			else -> {
-				notification
-					.setContentTitle(getString(R.string.restoring_backup))
-					.setContentText(getString(R.string.data_restored_with_errors))
-					.setSmallIcon(R.drawable.ic_stat_done)
-			}
 		}
 		notification.setContentIntent(
 			PendingIntentCompat.getActivity(

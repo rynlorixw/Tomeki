@@ -359,7 +359,7 @@ private fun SetupPage(state: BulkTrackUiState, actions: BulkTrackActions) {
 			SourceSectionHeader(
 				title = stringResource(R.string.categories),
 				isChecked = state.categories.isNotEmpty() &&
-					state.selectedCategories.containsAll(state.categories.map { it.id }),
+					state.categories.all { it.id in state.selectedCategories },
 				onToggle = actions::toggleAllCategories,
 				topPadding = 16.dp,
 			)

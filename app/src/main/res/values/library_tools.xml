@@ -1,0 +1,32 @@
+<resources>
+    <string name="library_tools">Library tools</string>
+    <string name="tools_backup">Selective backup</string>
+    <string name="tools_duplicates">Duplicate galleries</string>
+    <string name="tools_covers">Missing covers</string>
+    <string name="tools_links">Check links</string>
+    <string name="tools_edit">Bulk replacements</string>
+    <string name="tools_filters">Filter titles</string>
+    <string name="tools_preview">Review changes</string>
+    <string name="tools_help">Select any combination. Titles must match each active filter.</string>
+    <string name="tools_backup_note">Includes your selected titles, category assignments, reading progress, bookmarks and reading status. Downloaded pages and app settings stay on this device.</string>
+    <string name="tools_link_note">Checks public URLs. A login, timeout or CAPTCHA leaves a link unverified. A reachable page can still point to the wrong title.</string>
+    <string name="tools_cover_note">Missing or invalid cover addresses appear automatically. Check online to look for removed images.</string>
+    <string name="tools_info">Filters apply to every tool. Hidden titles stay excluded.</string>
+    <string name="tools_gallery_note">Titles are grouped by website and gallery ID. No titles are merged or removed.</string>
+    <plurals name="tools_titles">
+        <item quantity="one">%1$d title</item>
+        <item quantity="other">%1$d titles</item>
+    </plurals>
+    <plurals name="tools_groups">
+        <item quantity="one">%1$d group</item>
+        <item quantity="other">%1$d groups</item>
+    </plurals>
+    <plurals name="tools_links_count">
+        <item quantity="one">%1$d link</item>
+        <item quantity="other">%1$d links</item>
+    </plurals>
+    <plurals name="tools_changes">
+        <item quantity="one">%1$d change</item>
+        <item quantity="other">%1$d changes</item>
+    </plurals>
+</resources>

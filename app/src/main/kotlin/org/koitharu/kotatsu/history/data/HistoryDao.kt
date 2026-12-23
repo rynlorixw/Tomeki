@@ -19,7 +19,6 @@ import org.koitharu.kotatsu.core.db.TABLE_HISTORY
 import org.koitharu.kotatsu.core.db.entity.MangaWithTags
 import org.koitharu.kotatsu.core.db.entity.TagEntity
 import org.koitharu.kotatsu.list.domain.ListFilterOption
-import org.koitharu.kotatsu.search.domain.ScreenFilterLog
 import org.koitharu.kotatsu.list.domain.ListSortOrder
 import org.koitharu.kotatsu.list.domain.ReadingProgress.Companion.PROGRESS_COMPLETED
 
@@ -257,7 +256,6 @@ abstract class HistoryDao : MangaQueryBuilder.ConditionCallback {
 	private fun searchCondition(query: String): String {
 		val pattern = sqlEscapeString("%$query%")
 		val sourceClause = sourceCondition(query)
-		ScreenFilterLog.condition("history", "LIKE $pattern $sourceClause")
 		return "(manga.title LIKE $pattern OR manga.alt_title LIKE $pattern $sourceClause" +
 			"OR EXISTS(SELECT 1 FROM favourites f LEFT JOIN favourite_categories c ON c.category_id = f.category_id " +
 			"WHERE f.manga_id = history.manga_id AND f.deleted_at = 0 AND c.title LIKE $pattern))"

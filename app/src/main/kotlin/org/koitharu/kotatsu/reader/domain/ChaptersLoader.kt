@@ -7,6 +7,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.koitharu.kotatsu.core.exceptions.resolve.CaptchaAutoResolveCoordinator
 import org.koitharu.kotatsu.core.parser.MangaRepository
+import org.koitharu.kotatsu.core.model.isLocal
 import org.koitharu.kotatsu.details.data.MangaDetails
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
@@ -180,13 +181,18 @@ class ChaptersLoader @Inject constructor(
 		mayStartVerification: Boolean,
 	): List<ReaderPage> {
 		val chapter = checkNotNull(chapters[chapterId]) { "Requested chapter not found" }
-		val repo = mangaRepositoryFactory.create(chapter.source)
-		val pages = captchaAutoResolveCoordinator.runWithVerification(
-			source = chapter.source,
-			mayStartVerification = mayStartVerification,
-		) {
-			manga?.let { repo.getPages(it, chapter) } ?: repo.getPages(chapter)
-		}
+		val pages = selectChapterPages(
+			downloaded = chapter.source.isLocal,
+			local = { mangaRepositoryFactory.create(chapter.source).getPages(chapter) },
+			online = {
+				captchaAutoResolveCoordinator.runWithVerification(
+					source = chapter.source, mayStartVerification = mayStartVerification,
+				) {
+					val repo = mangaRepositoryFactory.create(chapter.source)
+					manga?.let { repo.getPages(it, chapter) } ?: repo.getPages(chapter)
+				}
+			},
+		)
 		return pages.mapIndexed { index, page ->
 			ReaderPage(page, index, chapterId)
 		}

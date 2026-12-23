@@ -63,7 +63,7 @@ class WelcomeViewModel @Inject constructor(
 	val signedInEmail = MutableStateFlow(syncSettings.accountEmail)
 	val onBackupRestored = MutableEventFlow<RestoreBackupResult>()
 	val onGoogleSignInLaunch = MutableEventFlow<PendingIntent>()
-	val onGoogleSignInCompleted = MutableEventFlow<Boolean>()
+	val onGoogleSignInCompleted = MutableEventFlow<String?>()
 
 	val locales = MutableStateFlow(
 		FilterProperty<Locale>(
@@ -167,24 +167,22 @@ class WelcomeViewModel @Inject constructor(
 						onGoogleSignedIn()
 					}
 				}
-				.onFailure { onGoogleSignInCompleted.call(false) }
+				.onFailure { onGoogleSignInCompleted.call(it.message ?: "Google sign-in failed") }
 		}
 	}
 
-	fun handleGoogleSignInResult(data: Intent?) {
+	fun handleGoogleSignInResult(data: Intent?, approved: Boolean) {
 		launchLoadingJob(Dispatchers.Default) {
-			if (runCatchingCancellable { syncFeature.finishSignIn(data) }.isSuccess) {
-				onGoogleSignedIn()
-			} else {
-				onGoogleSignInCompleted.call(false)
-			}
+			runCatchingCancellable { syncFeature.finishSignIn(data, approved) }
+				.onSuccess { onGoogleSignedIn() }
+				.onFailure { onGoogleSignInCompleted.call(it.message ?: "Google sign-in failed") }
 		}
 	}
 
 	private suspend fun onGoogleSignedIn() {
 		syncFeature.onSignedIn()
 		signedInEmail.value = syncSettings.accountEmail
-		onGoogleSignInCompleted.call(true)
+		onGoogleSignInCompleted.call(null)
 	}
 
 	fun setLocaleChecked(locale: Locale, isChecked: Boolean) {

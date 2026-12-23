@@ -110,7 +110,11 @@ class PreviewSettingsFragment : BaseComposeSettingsFragment(R.string.details_app
 
 @Composable
 private fun DetailsAppearanceScreen() {
-	val ctx = LocalContext.current
+	val blurLabels = listOf(
+		stringResource(R.string.details_backdrop_blur_none),
+		stringResource(R.string.details_backdrop_blur_light),
+		stringResource(R.string.details_backdrop_blur_default),
+	)
 	var uiMode by rememberStringPref(AppSettings.KEY_DETAILS_UI, DetailsUiMode.COMPACT.name)
 	var backdrop by rememberBooleanPref(AppSettings.KEY_DETAILS_BACKDROP, false)
 	var backdropBlurAmount by rememberDetailsBackdropBlurPref(AppSettings.KEY_DETAILS_BACKDROP_BLUR_AMOUNT, 2)
@@ -150,9 +154,9 @@ private fun DetailsAppearanceScreen() {
 						enabled = backdrop,
 						valueLabel = { valVal ->
 							when (valVal) {
-								0 -> ctx.getString(R.string.details_backdrop_blur_none)
-								1 -> ctx.getString(R.string.details_backdrop_blur_light)
-								else -> ctx.getString(R.string.details_backdrop_blur_default)
+								0 -> blurLabels[0]
+								1 -> blurLabels[1]
+								else -> blurLabels[2]
 							}
 						}
 					)

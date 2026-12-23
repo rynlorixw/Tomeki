@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <Version>0.5.0</Version>
+    <ApplicationIcon>tomeki.ico</ApplicationIcon>
+    <DebugType>embedded</DebugType>
+    <RestorePackagesPath>$(MSBuildThisFileDirectory).packages</RestorePackagesPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../app/src/main/res/drawable-nodpi/site_*.png" LogicalName="Sites.%(Filename)%(Extension)" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.23" />
+    <PackageReference Include="SkiaSharp" Version="3.119.4" />
+    <Compile Remove="ChapterBrowser.cs;Interactions.cs;InteractionTests.cs;Transfers.cs" />
+  </ItemGroup>
+</Project>
+

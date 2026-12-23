@@ -1,5 +1,6 @@
 package org.koitharu.kotatsu.history.domain
 
+import org.koitharu.kotatsu.history.data.finishGallery
 import dagger.Reusable
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
@@ -11,11 +12,13 @@ import javax.inject.Inject
 
 @Reusable
 class MarkAsReadUseCase @Inject constructor(
+	private val db: org.koitharu.kotatsu.core.db.MangaDatabase,
 	private val historyRepository: HistoryRepository,
 	private val mangaRepositoryFactory: MangaRepository.Factory,
 ) {
 
 	suspend operator fun invoke(manga: Manga) {
+		if (db.finishGallery(manga)) return
 		val repo = mangaRepositoryFactory.create(manga.source)
 		val details = if (manga.chapters.isNullOrEmpty()) {
 			repo.getDetails(manga)

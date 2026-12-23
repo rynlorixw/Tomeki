@@ -1,5 +1,7 @@
 package org.koitharu.kotatsu.search.ui.suggestion
 
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -9,11 +11,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.flow.buffer
+import org.koitharu.kotatsu.core.model.FavouriteCategory
 import kotlinx.coroutines.plus
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.prefs.SearchSuggestionType
@@ -35,7 +39,6 @@ import javax.inject.Inject
 
 private const val DEBOUNCE_TIMEOUT = 80L
 private const val MAX_MANGA_ITEMS = 12
-private const val MAX_LIBRARY_MANGA_ITEMS = 60
 private const val MAX_QUERY_ITEMS = 16
 private const val MAX_HINTS_ITEMS = 3
 private const val MAX_AUTHORS_ITEMS = 2
@@ -51,6 +54,9 @@ class SearchSuggestionViewModel @Inject constructor(
 	private val sourcesRepository: MangaSourcesRepository,
 	private val screenSearchQuery: ScreenSearchQuery,
 ) : BaseViewModel() {
+
+	private val displayLimit = MutableStateFlow(20)
+	fun showMore() { displayLimit.value += 40 }
 
 	private val query = MutableStateFlow("")
 	private val invalidationTrigger = MutableStateFlow(0)
@@ -90,7 +96,7 @@ class SearchSuggestionViewModel @Inject constructor(
 	)
 
 	val suggestion: Flow<List<SearchSuggestionItem>> = combine(
-		query.debounce(DEBOUNCE_TIMEOUT),
+		query,
 		sourcesRepository.observeEnabledSources().map { it.mapToSet { x -> x.name } },
 		settings.observeAsFlow(AppSettings.KEY_SEARCH_SUGGESTION_TYPES) { searchSuggestionTypes },
 		invalidationTrigger,
@@ -98,6 +104,10 @@ class SearchSuggestionViewModel @Inject constructor(
 		isScoped,
 		areListsExpanded,
 		selectedLibrarySections,
+		screenScope.flatMapLatest {
+			if (it == SearchSuggestionScope.FAVOURITES) repository.observeIndex() else flowOf(null)
+		},
+		displayLimit,
 	) { values ->
 		@Suppress("UNCHECKED_CAST")
 		SuggestionInput(
@@ -108,14 +118,45 @@ class SearchSuggestionViewModel @Inject constructor(
 			isScoped = values[5] as Boolean,
 			areListsExpanded = values[6] as Boolean,
 			selectedLibrarySections = values[7] as Set<Long>,
+			index = values[8] as? MangaSearchRepository.LibraryIndex, limit = values[9] as Int,
 		)
-	}.mapLatest { input ->
-		buildSearchSuggestion(input)
-	}.distinctUntilChanged()
+	}.transformLatest { input ->
+		suspend fun publish(rows: List<SearchSuggestionItem>) {
+			if (input.query == query.value && input.screenScope == screenScope.value &&
+				input.selectedLibrarySections == selectedLibrarySections.value) emit(rows)
+		}
+		if (input.screenScope == SearchSuggestionScope.FAVOURITES) {
+			val index = input.index ?: return@transformLatest
+			val output = ArrayList<SearchSuggestionItem>()
+			val initial = runCatchingCancellable {
+				val categories = repository.getAllCategories().filter { it.isVisibleInLibrary }
+				val chips = scopeChips(input, categories)
+				if (chips.isNotEmpty()) output.add(SearchSuggestionItem.Scope(chips))
+				repository.getLibrarySearchSections(input.query, input.selectedLibrarySections, index, input.limit, categories)
+			}
+			initial.onFailure { output.add(SearchSuggestionItem.Text(0, it)) }
+			initial.getOrNull()?.forEach { output.appendSection(it) }
+			publish(output.toList())
+			// Coalesce slower device and tracker scans while the user is still typing.
+			if (input.query.isNotBlank()) delay(DEBOUNCE_TIMEOUT)
+			repository.additionalSearchSections(input.query, input.selectedLibrarySections, input.limit) { section ->
+				output.appendSection(section)
+				publish(output.toList())
+			}
+			if (input.query.isNotBlank() && output.none { it is SearchSuggestionItem.Text }) {
+				output.add(SearchSuggestionItem.Text(R.string.nothing_found, null))
+				publish(output)
+			}
+		} else {
+			if (input.query.isNotBlank()) delay(DEBOUNCE_TIMEOUT)
+			publish(buildSearchSuggestion(input))
+		}
+	}.buffer(0).distinctUntilChanged()
 		.withErrorHandling()
 		.flowOn(Dispatchers.Default)
 
 	fun onQueryChanged(newQuery: String) {
+		if (query.value != newQuery) displayLimit.value = 20
 		query.value = newQuery
 		// Typing again is a new intent; collapse back to the single entry.
 		areListsExpanded.value = false
@@ -214,10 +255,6 @@ class SearchSuggestionViewModel @Inject constructor(
 				val chips = scopeChips(input)
 				if (chips.isNotEmpty()) {
 					add(SearchSuggestionItem.Scope(chips))
-				}
-				if (input.screenScope == SearchSuggestionScope.FAVOURITES) {
-					addAll(getLibraryManga(searchQuery, input.selectedLibrarySections))
-					return@buildList
 				}
 				if (isFavouritesKeyword && !input.areListsExpanded) {
 					val all = repository.getAllCategories()
@@ -326,7 +363,7 @@ class SearchSuggestionViewModel @Inject constructor(
 		listOf(SearchSuggestionItem.Text(0, e))
 	}
 
-	private suspend fun scopeChips(input: SuggestionInput): List<ChipsView.ChipModel> {
+	private fun scopeChips(input: SuggestionInput, categories: List<FavouriteCategory> = emptyList()): List<ChipsView.ChipModel> {
 		if (input.screenScope == SearchSuggestionScope.FAVOURITES) {
 			val selected = input.selectedLibrarySections
 			return buildList {
@@ -339,9 +376,7 @@ class SearchSuggestionViewModel @Inject constructor(
 						),
 					)
 				}
-				repository.getAllCategories()
-					.filter { it.isVisibleInLibrary }
-					.forEach { cat ->
+				categories.forEach { cat ->
 						add(
 							ChipsView.ChipModel(
 								title = cat.title,
@@ -401,6 +436,7 @@ class SearchSuggestionViewModel @Inject constructor(
 		val isScoped: Boolean,
 		val areListsExpanded: Boolean,
 		val selectedLibrarySections: Set<Long>,
+		val index: MangaSearchRepository.LibraryIndex?, val limit: Int,
 	) {
 
 		/** The scope actually used for lookups: narrowing only applies once the user opts in. */
@@ -408,35 +444,12 @@ class SearchSuggestionViewModel @Inject constructor(
 			get() = if (isScoped) screenScope else SearchSuggestionScope.ALL
 	}
 
-	private suspend fun getLibraryManga(
-		searchQuery: String,
-		sectionIds: Set<Long>,
-	): List<SearchSuggestionItem> = runCatchingCancellable {
-		val sections = repository.getLibrarySearchSections(searchQuery, sectionIds)
-		if (sections.isEmpty()) {
-			if (searchQuery.isNotBlank()) {
-				listOf(SearchSuggestionItem.Text(R.string.nothing_found, null))
-			} else {
-				emptyList()
-			}
-		} else {
-			buildList<SearchSuggestionItem>(sections.size * 2) {
-				for (section in sections) {
-					add(
-						SearchSuggestionItem.Text(
-							textResId = 0,
-							error = null,
-							titleText = "${section.title} · ${section.items.size}",
-							sectionId = section.id,
-						),
-					)
-					add(SearchSuggestionItem.MangaList(section.items, sectionId = section.id))
-				}
-			}
-		}
-	}.getOrElse { e ->
-		e.printStackTraceDebug()
-		listOf(SearchSuggestionItem.Text(0, e))
+	private fun MutableList<SearchSuggestionItem>.appendSection(section: MangaSearchRepository.LibrarySearchSection) {
+		val more = section.total > section.items.size
+		val label = if (section.items.isEmpty()) section.title else
+			section.title + " · " + section.total + if (more) "  ·  Show more" else ""
+		add(SearchSuggestionItem.Text(0, null, titleText = label, canExpand = more, sectionId = section.id))
+		if (section.items.isNotEmpty()) add(SearchSuggestionItem.MangaList(section.items, sectionId = section.id))
 	}
 
 	private suspend fun getManga(

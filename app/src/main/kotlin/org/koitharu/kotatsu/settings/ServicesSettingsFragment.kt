@@ -43,7 +43,6 @@ import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koitharu.kotatsu.R
@@ -92,7 +91,7 @@ class ServicesSettingsFragment : BaseComposeSettingsFragment(R.string.services) 
 		setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
 		setContent {
 			KurohaTheme {
-				val summaries by scrobblerSummary.asStateFlow().collectAsState()
+				val summaries by scrobblerSummary.collectAsState()
 				val syncState by syncViewModel.uiState.collectAsState()
 				val isSyncing by syncViewModel.isSyncing.collectAsState(initial = false)
 				ServicesScreen(

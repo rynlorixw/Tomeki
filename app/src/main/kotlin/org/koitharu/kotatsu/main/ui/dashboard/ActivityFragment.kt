@@ -22,7 +22,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -40,6 +40,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
+import coil3.ImageLoader
+import javax.inject.Inject
 import dagger.hilt.android.AndroidEntryPoint
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.nav.router
@@ -51,21 +53,22 @@ import java.time.format.FormatStyle
 @AndroidEntryPoint
 class ActivityFragment : Fragment() {
 
+	@Inject lateinit var coil: ImageLoader
 	private val viewModel: DashboardViewModel by viewModels()
 
 	override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?) =
 		ComposeView(requireContext()).apply {
 			setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
 			setContent {
-				val activity by viewModel.activity.collectAsState()
-				val goal by viewModel.goal.collectAsState()
-				val finished by viewModel.recentlyFinished.collectAsState()
+				val activity by viewModel.activity.collectAsStateWithLifecycle(minActiveState = androidx.lifecycle.Lifecycle.State.RESUMED)
+				val goal by viewModel.goal.collectAsStateWithLifecycle(minActiveState = androidx.lifecycle.Lifecycle.State.RESUMED)
+				val finished by viewModel.recentlyFinished.collectAsStateWithLifecycle(minActiveState = androidx.lifecycle.Lifecycle.State.RESUMED)
 				var editGoal by rememberSaveable { mutableStateOf(false) }
 
 				KurohaTheme {
 					DashboardContent {
 						item("activity") {
-							DashboardHeading(R.string.statistics) {
+							DashboardHeading(R.string.stats_activity) {
 								FilledDashboardAction(R.drawable.ic_history, R.string.history) { router.openHistory() }
 							}
 						}
@@ -87,7 +90,7 @@ class ActivityFragment : Fragment() {
 								DashboardSection(R.string.tomeki_recently_finished, R.string.history) { router.openHistory() }
 							}
 							items(finished, key = { it.manga.id }) { item ->
-								DashboardTitleRow(item.manga, onClick = { router.openDetails(item.manga) })
+								DashboardTitleRow(item.manga, coil, onClick = { router.openDetails(item.manga) })
 							}
 						}
 						item("stats") {

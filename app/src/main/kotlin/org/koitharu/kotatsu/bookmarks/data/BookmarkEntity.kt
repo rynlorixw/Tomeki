@@ -5,6 +5,9 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import org.koitharu.kotatsu.core.db.entity.MangaEntity
 
+// Reserved for new title markers. Legacy zero IDs may be real first pages.
+internal const val TITLE_MARKER_CHAPTER = Long.MIN_VALUE
+
 @Entity(
 	tableName = "bookmarks",
 	primaryKeys = ["manga_id", "page_id"],

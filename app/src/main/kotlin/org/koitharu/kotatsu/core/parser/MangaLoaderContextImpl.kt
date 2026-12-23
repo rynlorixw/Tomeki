@@ -44,13 +44,14 @@ import kotlin.io.use
 
 @Singleton
 class MangaLoaderContextImpl @Inject constructor(
-    @MangaHttpClient override val httpClient: OkHttpClient,
+    @MangaHttpClient private val client: dagger.Lazy<OkHttpClient>,
     override val cookieJar: MutableCookieJar,
     @ApplicationContext private val androidContext: Context,
     private val webViewExecutor: WebViewExecutor,
     private val webViewRequestInterceptorExecutor: WebViewRequestInterceptorExecutor,
 ) : MangaLoaderContext() {
 
+    override val httpClient: OkHttpClient get() = client.get()
     private val webViewUserAgent by lazy { obtainWebViewUserAgent() }
 
     /** Whichever are in use at the moment: a parser asking for another gets one of the same age as the rest. */

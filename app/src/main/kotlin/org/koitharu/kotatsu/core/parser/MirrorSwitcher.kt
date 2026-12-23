@@ -15,7 +15,7 @@ import javax.inject.Inject
 
 class MirrorSwitcher @Inject constructor(
 	private val settings: AppSettings,
-	@MangaHttpClient private val okHttpClient: OkHttpClient,
+	@MangaHttpClient private val okHttpClient: dagger.Lazy<OkHttpClient>,
 ) {
 
 	private val blacklist = HashSet<ParserMangaSource>()
@@ -69,7 +69,7 @@ class MirrorSwitcher @Inject constructor(
 			return null
 		}
 		val currentHost = repository.domain
-		val newHost = okHttpClient.newCall(
+		val newHost = okHttpClient.get().newCall(
 			Request.Builder()
 				.url("https://$currentHost")
 				.head()

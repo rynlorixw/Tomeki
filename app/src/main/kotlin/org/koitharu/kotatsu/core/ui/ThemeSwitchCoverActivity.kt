@@ -1,5 +1,7 @@
 package org.koitharu.kotatsu.core.ui
 
+import androidx.activity.addCallback
+import androidx.activity.ComponentActivity
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
@@ -34,7 +36,7 @@ import kotlin.math.max
  * Covers the restart caused by a light/dark theme switch and reveals the rebuilt screen underneath
  * with an expanding circular wave originating from the tapped control.
  */
-class ThemeSwitchCoverActivity : Activity() {
+class ThemeSwitchCoverActivity : ComponentActivity() {
 
 	private var coverView: CircularRevealCoverView? = null
 	private var targetClass: Class<out Activity>? = null
@@ -56,6 +58,8 @@ class ThemeSwitchCoverActivity : Activity() {
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
+		// The short-lived cover must not pop the screen below it while switching themes.
+		onBackPressedDispatcher.addCallback(this) { }
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
 			overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
 			overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
@@ -110,9 +114,6 @@ class ThemeSwitchCoverActivity : Activity() {
 		isSwitching = false
 		super.onDestroy()
 	}
-
-	@Deprecated("Deprecated in Java")
-	override fun onBackPressed() = Unit
 
 	private fun reveal() {
 		val view = coverView ?: return

@@ -216,6 +216,7 @@ fun Context.ensureRamAtLeast(requiredSize: Long) {
 }
 
 fun WebView.configureForParser(userAgentOverride: String?) = with(settings) {
+	org.koitharu.kotatsu.core.network.OfflineMode.configure(this)
 	javaScriptEnabled = true
 	domStorageEnabled = true
 	useWideViewPort = true

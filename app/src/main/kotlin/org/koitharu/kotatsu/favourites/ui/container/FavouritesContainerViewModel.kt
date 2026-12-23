@@ -1,9 +1,11 @@
 package org.koitharu.kotatsu.favourites.ui.container
 
+import kotlinx.coroutines.flow.shareIn
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
@@ -34,6 +36,8 @@ class FavouritesContainerViewModel @Inject constructor(
 		.withErrorHandling()
 		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, null)
 
+	val selectedPage = MutableStateFlow(0)
+
 	val categories = combine(
 		categoriesStateFlow.filterNotNull(),
 		observeAllFavouritesVisibility(),
@@ -42,7 +46,18 @@ class FavouritesContainerViewModel @Inject constructor(
 		settings.observeAsFlow(AppSettings.KEY_BOOKMARKS_TAB_VISIBLE) { isBookmarksTabVisible },
 	) { list, showAll, showTracking, showLocal, showBookmarks ->
 		list.toUi(showAll, showTracking, showLocal, showBookmarks)
-	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, emptyList())
+	}.shareIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, replay = 1)
+
+	private val currentCategory = combine(selectedPage, categories, categoriesStateFlow) { page, tabs, entries ->
+		val id = tabs.getOrNull(page)?.id
+		entries?.firstOrNull { it.id == id }
+	}
+
+	val shelfSummary = combine(
+		settings.observeAsFlow(AppSettings.KEY_FAVORITES_ORDER) { allFavoritesSortOrder },
+		settings.observeAsFlow(AppSettings.KEY_LIBRARY_GENRE_FILTERS) { libraryGenreFilters.size },
+		settings.shelfSelection, currentCategory,
+	) { order, genres, lens, category -> (category?.order ?: order).titleResId to genres + lens.count }
 
 	val isEmpty = categories.map { it.isEmpty() }
 		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, false)

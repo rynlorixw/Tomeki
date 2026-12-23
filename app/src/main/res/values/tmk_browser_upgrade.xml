@@ -1,0 +1,34 @@
+<resources>
+    <string name="tmk_recent_queries">Recent searches</string>
+    <string name="tmk_web_search">Search web · DuckDuckGo</string>
+    <string name="tmk_open_page">Open website</string>
+    <string name="tmk_in_library">In Library</string>
+    <string name="tmk_read_first">Read First</string>
+    <string name="tmk_continue_reading">Continue Reading</string>
+    <string name="tmk_no_chapters">No readable chapters yet</string>
+    <string name="tmk_forward">Forward</string>
+    <string name="tmk_stop">Stop loading</string>
+    <string name="tmk_recognize">Check this title</string>
+    <string name="tmk_private_external">Your external browser may save this page in its history.</string>
+    <string name="tmk_cooldown">Too many requests</string>
+    <string name="tmk_wait">This site is limiting requests. Try again in %1$d s.</string>
+    <string name="tmk_ready">You can try this page again now.</string>
+    <string name="tmk_denied">Access denied by the website.</string>
+    <string name="tmk_missing_page">This page could not be found.</string>
+    <string name="tmk_timed_out">The website took too long to respond.</string>
+    <string name="tmk_connection">Couldn’t connect. Check your internet connection.</string>
+    <string name="tmk_server">The website is temporarily unavailable.</string>
+    <string name="tmk_save_failed">Couldn’t save this title. Try again.</string>
+    <string name="tmk_check_chapters">Check chapters</string>
+    <string name="tmk_private_profile">Private tabs are temporary. This device may share website cookies with normal tabs. Books you add will stay in your library.</string>
+    <string name="tmk_page_address">Page address</string>
+    <string name="tmk_verify">Verify now</string>
+    <string name="tmk_verify_title">Verification required</string>
+    <string name="tmk_verify_text">Complete the website’s check to continue browsing.</string>
+    <string name="tmk_title_conflict">More than one entry matches. Review the title in your library before saving.</string>
+    <string name="tmk_find">Find in page</string>
+    <string name="tmk_copy_link">Copy link</string>
+    <string name="tmk_paste">Paste</string>
+    <string name="tmk_paste_error">Copy a title or a shorter list of links first.</string>
+    <string name="tmk_page_link">Website link</string>
+</resources>

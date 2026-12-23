@@ -12,6 +12,8 @@ import coil3.fetch.SourceFetchResult
 import coil3.request.CachePolicy
 import coil3.request.ErrorResult
 import coil3.request.ImageRequest
+import coil3.size.Precision
+import coil3.request.crossfade
 import coil3.request.ImageResult
 import coil3.request.Options
 import coil3.request.SuccessResult
@@ -63,6 +65,15 @@ internal fun Manga.hasGalleryLink() = galleryLink.matches(publicUrl)
 internal fun galleryCoverData(url: String?, manga: Manga?): Any? =
 	if (url.isNullOrBlank() && manga?.hasGalleryLink() == true) manga else url
 
+internal fun thumbnailRequest(context: Context, manga: Manga, url: String?): ImageRequest =
+	ImageRequest.Builder(context)
+		.data(galleryCoverData(url, manga))
+		.mangaExtra(manga)
+		.precision(Precision.INEXACT)
+		.crossfade(false)
+		.stableMangaCoverKey(manga, url)
+		.build()
+
 fun ImageRequest.Builder.mangaExtra(manga: Manga?): ImageRequest.Builder = apply {
 	extras[mangaKey] = manga
 	mangaSourceExtra(manga?.source)
@@ -86,6 +97,11 @@ fun ImageRequest.Builder.mangaExtra(manga: Manga?): ImageRequest.Builder = apply
  * under `cover:$mangaId` and the override would never show in lists.
  */
 fun ImageRequest.Builder.stableMangaCoverKey(manga: Manga?, coverUrl: String?): ImageRequest.Builder = apply {
+	// Inline covers can be tens of kilobytes. Keep their encoded data out of memory-cache keys.
+	if (manga != null && coverUrl != null && coverUrl.startsWith("data:image/")) {
+		memoryCacheKey("inline-cover:${manga.id}:${coverUrl.length}:${coverUrl.hashCode()}")
+		crossfade(false)
+	}
 	if (manga != null && isRemoteCoverUrl(coverUrl) &&
 		(coverUrl == manga.coverUrl || coverUrl == manga.largeCoverUrl)
 	) {

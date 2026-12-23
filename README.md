@@ -1,34 +1,32 @@
-# Tomeki V2.3.0
+# Tomeki
 
-[![Download APK](https://img.shields.io/badge/Download-APK-2ECC71?style=for-the-badge&logo=android&logoColor=white&labelColor=555555)](https://github.com/rynlorixweb/tomeki/releases/download/v2.3.0/Tomeki-V2.3.0.apk)
+**Tomeki is a vibe-coded project by Rynlorix.** The Android app is based on [Kuroha](https://github.com/xrnix/Kuroha), originally developed by [xrnix](https://github.com/xrnix) and contributors. Kuroha builds on [Kotatsu](https://github.com/KotatsuApp/Kotatsu). Thank you to the original maintainers, translators and contributors.
 
-**Android 8.0+** · 72.7 MB · Debug build · [Release notes](https://github.com/rynlorixweb/tomeki/releases/tag/v2.3.0)
+## Downloads
 
-Tomeki is a personal manga reader for Android. Organize manga, manhwa, manhua, and doujinshi in your library, track reading progress, and pick up where you left off.
+[![Download Android APK](https://img.shields.io/badge/Download-Android_APK-259D68?style=for-the-badge&logo=android&logoColor=white)](https://github.com/rynlorixw/Tomeki/raw/refs/heads/tomeki-2.5.0-offline/packages/Tomeki-V2.5.0-debug.apk)
+[![Download Windows ZIP](https://img.shields.io/badge/Download-Windows_x64-3476B8?style=for-the-badge)](https://github.com/rynlorixw/Tomeki/raw/refs/heads/tomeki-2.5.0-offline/packages/Tomeki-Desktop-0.5.0-win-x64.zip)
 
-## Install on Android
+Sign in with access to this private repository to download the builds. [Verify the SHA-256 checksums](packages/SHA256SUMS.txt).
 
-1. Sign in to GitHub with an account that has access to this private repository.
-2. Tap **Download APK** above and open `Tomeki-V2.3.0.apk` on your phone.
-3. Choose **Install** or **Update**. If you use the older preview app, keep it installed until you’ve backed up your library. V2.3.0 uses a separate package, `com.tomeki.reader.debug`, and won’t automatically transfer your data.
+| Platform | Version | Installation |
+| --- | --- | --- |
+| Android 8.0+ | 2.5.0 debug | Open the APK. For an existing installation with the same signature, choose **Update**. If Android reports a signature conflict, keep the existing app installed and back up your data. |
+| Windows x64 | Desktop 0.5.0 | Install the .NET 9 Desktop Runtime. Extract the ZIP and keep both DLLs beside `Tomeki.exe`. See the [desktop guide](desktop/README.md). |
 
-## What’s new
+A fresh installation starts without a personal library, backup, downloaded chapters or pinned browser sites. The two apps manage their data separately.
 
-- Browse opens directly to the filters and feed. The sources catalog remains in Settings.
-- Library and Browse use lighter cover animations. Search checks online sources alongside your library and downloads.
+## Android
 
-- The Tomeki **T** now appears across themed icons and startup animations.
-- Settings, backup prompts, and error messages use the Tomeki name.
-- Background checks send fewer repeated CAPTCHA alerts. You can still complete verification in the app.
+- Tap **Downloaded** in Library to find saved titles. A badge on each saved cover marks it for offline reading.
+- Choose **Library → ⋮ → Offline library** to browse files on the device. Turn on **Offline mode** to read saved chapters without fetching online pages.
+- Find **Hidden titles** in the Library menu. **Types** controls which kinds of books appear.
+- Open **Settings → About** for the project link, local privacy notice, credits and licenses.
 
-## Credits and source code
+## Windows
 
-Tomeki V2.3.0 was vibe-coded using the [Kuroha codebase](https://github.com/xrnix/Kuroha). Thanks to the Kuroha contributors for the original reader.
+The desktop companion organizes your local library, favorites, tags and collections. Search, edit and back up titles on the PC, then open links in your preferred browser. This branch includes the existing Windows companion alongside the Android update.
 
-
-## Android source
-
-This branch contains the Kotlin and Jetpack Compose app, the Rust source engine, and the tests for Tomeki V2.3.0. Download **Source code (zip)** from the release to get the Android project.
 ## Build
 
 Install a full JDK 21, Android SDK Platform 37.0, Android Build Tools 36.0.0, and an Android NDK. Set `JAVA_HOME`, `ANDROID_HOME`, and `ANDROID_NDK_HOME`, or set the SDK path with `sdk.dir` in `local.properties`. The app supports Android 8.0 and later.

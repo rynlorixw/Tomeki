@@ -254,9 +254,7 @@ private fun SourcesScreen(
 	onApplyFilters: (Set<ContentType>, Set<Locale>) -> Unit,
 ) {
 	val ctx = LocalContext.current
-	val sortEntries = remember {
-		SourcesSortOrder.entries.map { ctx.getString(it.titleResId) }
-	}
+	val sortEntries = SourcesSortOrder.entries.map { stringResource(it.titleResId) }
 	val sortValues = remember { SourcesSortOrder.entries.names().toList() }
 	var sortOrder by rememberStringPref(AppSettings.KEY_SOURCES_ORDER, SourcesSortOrder.ALPHABETIC.name)
 	var sourcesGrid by rememberBooleanPref(AppSettings.KEY_SOURCES_GRID, true)
@@ -267,22 +265,18 @@ private fun SourcesScreen(
 	var autoUpdateParsers by rememberBooleanPref(AppSettings.KEY_PARSERS_AUTO_UPDATE, true)
 	var disableNsfw by rememberBooleanPref(AppSettings.KEY_DISABLE_NSFW, false)
 	var incognitoNsfw by rememberStringPref(AppSettings.KEY_INCOGNITO_NSFW, TriStateOption.ASK.name)
-	val incognitoEntries = remember {
-		listOf(
-			ctx.getString(R.string.enabled),
-			"Ask",
-			ctx.getString(R.string.disabled),
-		)
-	}
+	val incognitoEntries = listOf(
+		stringResource(R.string.enabled),
+		"Ask",
+		stringResource(R.string.disabled),
+	)
 	val incognitoValues = remember {
 		listOf(TriStateOption.ENABLED.name, TriStateOption.ASK.name, TriStateOption.DISABLED.name)
 	}
 
 	var browseSortName by rememberStringPref(AppSettings.KEY_DEFAULT_BROWSE_SORT, SortOrder.POPULARITY.name)
 	val browseSortOptions = remember { listOf(SortOrder.POPULARITY, SortOrder.UPDATED) }
-	val browseSortLabels = remember {
-		listOf(ctx.getString(R.string.popular), ctx.getString(R.string.latest))
-	}
+	val browseSortLabels = listOf(stringResource(R.string.popular), stringResource(R.string.latest))
 	val browseSort = SortOrder.entries.find { it.name == browseSortName } ?: SortOrder.POPULARITY
 
 	var privateEnabled by rememberBooleanPref(AppSettings.KEY_PRIVATE_INSTALLER, false)
@@ -307,7 +301,7 @@ private fun SourcesScreen(
 	val typesSummary = if (selectedTypes.isEmpty()) {
 		stringResource(R.string.none)
 	} else {
-		availableTypes.filter { it in selectedTypes }.joinToString(", ") { ctx.getString(it.titleResId) }
+		availableTypes.filter { it in selectedTypes }.map { stringResource(it.titleResId) }.joinToString(", ")
 	}
 
 	val localesSummary = when {
@@ -317,7 +311,7 @@ private fun SourcesScreen(
 	}
 
 	if (showTypesDialog) {
-		val typeEntries = availableTypes.map { ctx.getString(it.titleResId) }
+		val typeEntries = availableTypes.map { stringResource(it.titleResId) }
 		val selectedIndices = availableTypes.indices.filter { availableTypes[it] in selectedTypes }.toSet()
 		MultiChoiceDialog(
 			title = stringResource(R.string.categories),

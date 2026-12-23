@@ -1,5 +1,7 @@
 package org.koitharu.kotatsu.settings.backup
 
+import org.koitharu.kotatsu.backups.domain.RecoverySnapshots
+import kotlinx.coroutines.runBlocking
 import android.content.res.AssetManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -67,6 +69,11 @@ class AppBackupAgentTest {
 			force = false,
 		)
 		val history = checkNotNull(historyRepository.getOne(SampleData.manga))
+		// Compare the same repository projection on both sides of the round trip.
+		// JSON fixtures and persisted models can use different collection implementations.
+		val saved = favouritesRepository.getManga(category.id)
+		assertEquals(SampleData.manga.id, saved.single().id)
+		assertEquals(SampleData.manga.title, saved.single().title)
 
 		val agent = AppBackupAgent()
 		val backup = agent.createBackupFile(
@@ -84,10 +91,45 @@ class AppBackupAgentTest {
 
 		assertEquals(category, favouritesRepository.getCategory(category.id))
 		assertEquals(history, historyRepository.getOne(SampleData.manga))
-		assertEquals(listOf(SampleData.manga), favouritesRepository.getManga(category.id))
+		assertEquals(saved, favouritesRepository.getManga(category.id))
 
 		val allTags = database.getTagsDao().findTags(SampleData.tag.source.name).toMangaTags()
 		assertTrue(SampleData.tag in allTags)
+	}
+
+	@Test
+	fun interruptedRestoreLeavesAUsableRecoveryArchive() = runBlocking {
+		val context = InstrumentationRegistry.getInstrumentation().targetContext
+		val snapshots = RecoverySnapshots(context, backupRepository)
+		val previous = snapshots.list().map { it.uri }
+		val category = favouritesRepository.createCategory(
+			title = SampleData.favouriteCategory.title,
+			sortOrder = SampleData.favouriteCategory.order,
+			isTrackerEnabled = false,
+			isVisibleOnShelf = true,
+		)
+		favouritesRepository.addToCategory(category.id, listOf(SampleData.manga))
+		historyRepository.addOrUpdate(manga = SampleData.mangaDetails, chapterId = SampleData.chapter.id,
+			page = 3, scroll = 40, percent = 0.2f, force = false)
+		val progress = checkNotNull(historyRepository.getOne(SampleData.manga))
+		val interrupted = runCatching {
+			snapshots.beforeRestore {
+				database.clearAllTables()
+				throw java.io.IOException("Test interruption")
+			}
+		}.exceptionOrNull()
+		assertTrue(interrupted is java.io.IOException)
+		val snapshot = snapshots.list().single { it.uri !in previous }
+		val archive = File(requireNotNull(snapshot.uri.path))
+		try {
+			archive.inputStream().use {
+				AppBackupAgent().restoreBackupFile(it.fd, archive.length(), backupRepository)
+			}
+			assertEquals(SampleData.manga.id, favouritesRepository.getManga(category.id).single().id)
+			assertEquals(progress, historyRepository.getOne(SampleData.manga))
+		} finally {
+			archive.delete()
+		}
 	}
 
 	@Test

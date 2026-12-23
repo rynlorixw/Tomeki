@@ -10,6 +10,7 @@ import coil3.request.CachePolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -28,6 +29,7 @@ import org.koitharu.kotatsu.core.util.ext.sanitize
 import org.koitharu.kotatsu.details.data.MangaDetails
 import org.koitharu.kotatsu.explore.domain.RecoverMangaUseCase
 import org.koitharu.kotatsu.local.data.LocalMangaRepository
+import org.koitharu.kotatsu.local.data.index.LocalMangaIndex
 import org.koitharu.kotatsu.local.domain.model.LocalManga
 import org.koitharu.kotatsu.parsers.exception.NotFoundException
 import org.koitharu.kotatsu.parsers.model.Manga
@@ -39,17 +41,62 @@ import javax.inject.Inject
 class DetailsLoadUseCase @Inject constructor(
     private val mangaDataRepository: MangaDataRepository,
     private val localMangaRepository: LocalMangaRepository,
+    private val localIndex: LocalMangaIndex,
     private val mangaRepositoryFactory: MangaRepository.Factory,
     private val recoverUseCase: RecoverMangaUseCase,
     private val imageGetter: Html.ImageGetter,
     private val networkState: NetworkState,
 ) {
 
-    operator fun invoke(intent: MangaIntent, force: Boolean): Flow<MangaDetails> = flow {
+    operator fun invoke(
+        intent: MangaIntent,
+        force: Boolean,
+        onlineOnly: Boolean = false,
+        readerChapter: (suspend (Manga) -> Long?)? = null,
+    ): Flow<MangaDetails> = flow {
         val manga = requireNotNull(mangaDataRepository.resolveIntent(intent, withChapters = true)) {
             "Cannot resolve intent $intent"
         }
         val override = mangaDataRepository.getOverride(manga.id)
+        if (org.koitharu.kotatsu.core.network.OfflineMode.enabled) {
+            val local = if (manga.isLocal) localMangaRepository.getDetails(manga)
+                else localMangaRepository.findSavedManga(manga, withDetails = true)?.manga
+            if (local == null) throw java.io.IOException("No downloaded chapters available in offline mode")
+            emit(MangaDetails(local, null, override, local.description, true))
+            return@flow
+        }
+        if (onlineOnly) {
+            val remote = if (manga.isLocal) requireNotNull(localMangaRepository.getRemoteManga(manga)) else manga
+            val fresh = getDetails(remote.copy(chapters = null), force = true).getOrThrow()
+            emit(MangaDetails(fresh, null, override, fresh.description?.parseAsHtml(withImages = false), true))
+            return@flow
+        }
+        // The reader commits to the first usable chapter list. Merge the archive before
+        // emitting cached web chapters, even when the source is reachable.
+        if (!force && manga.isLocal && readerChapter != null) {
+            val local = localMangaRepository.getDetails(manga)
+            emit(MangaDetails(local, null, override, local.description, true))
+            return@flow
+        }
+        if (!force && !manga.isLocal) {
+            val offline = networkState.isOfflineOrRestricted()
+            val gallery = manga.source.name == "ny_nhentai_net_all"
+            val saved = when {
+                offline -> localMangaRepository.findSavedManga(manga, withDetails = true)
+                readerChapter != null || gallery -> localIndex.get(manga.id, withDetails = true)
+                else -> null
+            }
+            if (!saved?.manga?.chapters.isNullOrEmpty()) {
+                val details = MangaDetails(manga, saved, override, manga.description?.parseAsHtml(withImages = false), true)
+                val requested = readerChapter?.invoke(details.toManga())
+                if (offline || (gallery && readerChapter == null) ||
+                    saved?.manga?.chapters?.any { it.id == requested } == true
+                ) {
+                    emit(details)
+                    return@flow
+                }
+            }
+        }
         emit(
             MangaDetails(
                 manga = manga,
@@ -59,10 +106,20 @@ class DetailsLoadUseCase @Inject constructor(
                 isLoaded = false,
             ),
         )
+        if (!force && !manga.isLocal && !manga.chapters.isNullOrEmpty()) {
+            // The cached chapter list is already on screen. Don't start a request for a
+            // title the user immediately leaves, or refresh in parallel with the reader.
+            if (networkState.isOfflineOrRestricted()) return@flow
+            if (readerChapter != null && readerChapter(manga) != null &&
+                manga.source.name == "ny_nhentai_net_all" && manga.chapters.orEmpty().none { it.source.isLocal }
+            ) return@flow
+            if (readerChapter == null) delay(350)
+        }
         if (manga.isLocal) {
             loadLocal(manga, override, force)
         } else {
-            loadRemote(manga, override, force)
+            // Render the stored list right away, then bypass the details cache on title opens.
+            loadRemote(manga, override, force || (readerChapter == null && !networkState.isOfflineOrRestricted()))
         }
     }.distinctUntilChanged()
         .flowOn(Dispatchers.Default)
@@ -124,7 +181,7 @@ class DetailsLoadUseCase @Inject constructor(
         force: Boolean
     ) = coroutineScope {
         val remoteDeferred = async {
-            getDetails(manga, force)
+            getDetails(if (force) manga.copy(chapters = null) else manga, force)
         }
         val localDeferred = async(Dispatchers.IO) {
             localMangaRepository.findSavedManga(manga, withDetails = true)

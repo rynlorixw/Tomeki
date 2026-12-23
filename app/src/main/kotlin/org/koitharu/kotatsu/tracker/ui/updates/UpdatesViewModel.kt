@@ -60,10 +60,10 @@ class UpdatesViewModel @Inject constructor(
 			mangaList.isEmpty() -> listOfNotNull(
 				quickFilter.filterItem(filters),
 				EmptyState(
-					icon = R.drawable.ic_empty_history,
-					textPrimary = R.string.text_history_holder_primary,
-					textSecondary = R.string.text_history_holder_secondary,
-					actionStringRes = 0,
+					icon = R.drawable.ic_updated,
+					textPrimary = if (filters.isEmpty()) R.string.tmk_no_updates else R.string.tmk_no_updates_filtered,
+					textSecondary = if (filters.isEmpty()) R.string.tmk_no_updates_body else 0,
+					actionStringRes = if (filters.isEmpty()) R.string.tmk_chapter_checks else R.string.tmk_clear_filters,
 				),
 			)
 

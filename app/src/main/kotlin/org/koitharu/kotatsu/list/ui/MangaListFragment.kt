@@ -1,6 +1,9 @@
 package org.koitharu.kotatsu.list.ui
 
+import org.koitharu.kotatsu.core.ui.motion.CoverOrigin
+
 import android.os.Bundle
+import org.koitharu.kotatsu.list.ui.adapter.LibraryGridHost
 import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuInflater
@@ -74,11 +77,13 @@ abstract class MangaListFragment :
 	@Inject
 	lateinit var settings: AppSettings
 
+	private var libraryGrid: LibraryGridHost? = null
 	private var listAdapter: MangaListAdapter? = null
 	private var paginationListener: PaginationScrollListener? = null
 	private var selectionController: ListSelectionController? = null
 	private var spanResolver: GridSpanResolver? = null
 	private val spanSizeLookup = SpanSizeLookup()
+	protected open val isLibraryShelf = false
 	open val isSwipeRefreshEnabled = true
 
 	protected abstract val viewModel: MangaListViewModel
@@ -124,9 +129,17 @@ abstract class MangaListFragment :
 		addMenuProvider(MangaListMenuProvider(this))
 
 		viewModel.listMode.observe(viewLifecycleOwner, ::onListModeChanged)
-		viewModel.gridScale.observe(viewLifecycleOwner, ::onGridScaleChanged)
+		if (isLibraryShelf) {
+			libraryGrid = LibraryGridHost(binding, coil, this, ::onScrolledToEnd, ::openShelfItem)
+		} else {
+			viewModel.gridScale.observe(viewLifecycleOwner, ::onGridScaleChanged)
+		}
 		viewModel.isLoading.observe(viewLifecycleOwner, ::onLoadingStateChanged)
-		viewModel.content.observe(viewLifecycleOwner, ::onListChanged)
+		if (libraryGrid != null) {
+			viewModel.content.observe(viewLifecycleOwner, androidx.lifecycle.Lifecycle.State.RESUMED, ::onListChanged)
+		} else {
+			viewModel.content.observe(viewLifecycleOwner, ::onListChanged)
+		}
 		viewModel.onError.observeEvent(viewLifecycleOwner, SnackbarErrorObserver(binding.recyclerView, this))
 		viewModel.onActionDone.observeEvent(viewLifecycleOwner, ReversibleActionObserver(binding.recyclerView))
 	}
@@ -134,6 +147,11 @@ abstract class MangaListFragment :
 	override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
 		val typeMask = WindowInsetsCompat.Type.systemBars()
 		val barsInsets = insets.getInsets(typeMask)
+		// This parent consumes the bars before the Compose shelf can see them.
+		libraryGrid?.let { grid ->
+			val safeArea = insets.getInsets(typeMask or WindowInsetsCompat.Type.displayCutout())
+			grid.setSideInsets(safeArea.left, safeArea.right)
+		}
 		val basePadding = v.resources.getDimensionPixelOffset(R.dimen.list_spacing_normal)
 		val left = barsInsets.left + basePadding
 		val right = barsInsets.right + basePadding
@@ -147,6 +165,7 @@ abstract class MangaListFragment :
 	}
 
 	override fun onDestroyView() {
+		libraryGrid = null
 		listAdapter = null
 		paginationListener = null
 		selectionController = null
@@ -155,11 +174,13 @@ abstract class MangaListFragment :
 		super.onDestroyView()
 	}
 
-	override fun onItemClick(item: MangaListModel, view: View) {
+	override fun onItemClick(item: MangaListModel, view: View) = openShelfItem(item, null)
+
+	private fun openShelfItem(item: MangaListModel, origin: CoverOrigin?) {
 		if (selectionController?.onItemClick(item.id) != true) {
 			val manga = item.toMangaWithOverride()
 			if ((activity as? MangaListActivity)?.showPreview(manga) != true) {
-				router.openDetails(manga)
+				router.openDetails(manga, origin)
 			}
 		}
 	}
@@ -191,6 +212,8 @@ abstract class MangaListFragment :
 	}
 
 	private suspend fun onListChanged(list: List<ListModel>) {
+		// Keep the shared loading, error and empty states in the existing adapter.
+		if (libraryGrid?.render(list) == true) return
 		listAdapter?.emit(list)
 		spanSizeLookup.invalidateCache()
 		viewBinding?.recyclerView?.let {
@@ -289,6 +312,10 @@ abstract class MangaListFragment :
 
 	@CallSuper
 	override fun onPrepareActionMode(controller: ListSelectionController, mode: ActionMode?, menu: Menu): Boolean {
+		libraryGrid?.items?.let { loaded ->
+			val count = loaded.count { it is MangaListModel }
+			menu.findItem(R.id.action_select_all)?.title = getString(R.string.tmk_shelf_loaded, count)
+		}
 		val hasNoLocal = selectedItems.none { it.isLocal }
 		val hasSingleSource = selectedItems.map { it.source }.distinct().size == 1
 		val isSingleSelection = controller.count == 1
@@ -309,7 +336,7 @@ abstract class MangaListFragment :
 	override fun onActionItemClicked(controller: ListSelectionController, mode: ActionMode?, item: MenuItem): Boolean {
 		return when (item.itemId) {
 			R.id.action_select_all -> {
-				val ids = listAdapter?.items?.mapNotNull {
+				val ids = (libraryGrid?.items ?: listAdapter?.items)?.mapNotNull {
 					(it as? MangaListModel)?.id
 				} ?: return false
 				selectionController?.addAll(ids)
@@ -351,7 +378,12 @@ abstract class MangaListFragment :
 	}
 
 	override fun onSelectionChanged(controller: ListSelectionController, count: Int) {
+		libraryGrid?.selected?.value = controller.snapshot()
 		viewBinding?.recyclerView?.invalidateItemDecorations()
+	}
+
+	internal fun resetShelf(animated: Boolean) {
+		libraryGrid?.toTop(animated)
 	}
 
 	override fun onFastScrollStart(fastScroller: FastScroller) {
@@ -365,7 +397,7 @@ abstract class MangaListFragment :
 
 	private fun collectSelectedItems(): Set<Manga> {
 		val checkedIds = selectionController?.peekCheckedIds() ?: return emptySet()
-		val items = listAdapter?.items ?: return emptySet()
+		val items = libraryGrid?.items ?: listAdapter?.items ?: return emptySet()
 		val result = ArraySet<Manga>(checkedIds.size)
 		for (item in items) {
 			if (item is MangaListModel && item.id in checkedIds) {

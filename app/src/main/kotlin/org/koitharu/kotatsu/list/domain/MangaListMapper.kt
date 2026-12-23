@@ -258,7 +258,7 @@ class MangaListMapper @Inject constructor(
 		return options
 	}
 
-	@IntDef(DEFAULTS, NO_SAVED, NO_PROGRESS, NO_FAVORITE, NO_BADGES, flag = true)
+	@IntDef(DEFAULTS, NO_SAVED, NO_PROGRESS, NO_FAVORITE, SHELF_BADGES, NO_BADGES, flag = true)
 	@Retention(AnnotationRetention.SOURCE)
 	annotation class Flags
 
@@ -278,6 +278,8 @@ class MangaListMapper @Inject constructor(
 		const val NO_SAVED = SAVED
 		const val NO_PROGRESS = PROGRESS
 		const val NO_FAVORITE = FAVORITE
+        // Chapter state is projected by the library DAO. Only the download badge needs a lookup.
+        const val SHELF_BADGES = FAVORITE or PROGRESS or COUNTER
 
 		/** For a list of what is not in the library: no badge could apply, so none of them gets looked up. */
 		const val NO_BADGES = SAVED or PROGRESS or FAVORITE or COUNTER

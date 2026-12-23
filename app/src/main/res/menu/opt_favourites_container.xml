@@ -18,4 +18,16 @@
 		android:titleCondensed="@string/categories"
 		app:showAsAction="never" />
 
+	<item
+		android:id="@+id/action_library_tools"
+		android:icon="@drawable/ic_library_tools"
+		android:orderInCategory="49"
+		android:title="@string/library_tools"
+		app:showAsAction="never" />
+	<item
+		android:id="@+id/action_hidden_titles"
+		android:icon="@drawable/ic_visibility_off"
+		android:orderInCategory="50"
+		android:title="@string/tomeki_hidden_titles"
+		app:showAsAction="never" />
 </menu>

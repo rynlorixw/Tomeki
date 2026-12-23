@@ -42,6 +42,9 @@ class FaviconView @JvmOverloads constructor(
 	}
 
 	fun setImageAsync(mangaSource: MangaSource): Disposable {
+		org.koitharu.kotatsu.core.parser.favicon.bundledSiteIcon(mangaSource.name)?.let {
+			return setImageAsync(it)
+		}
 		val uri = mangaSource.faviconUri()
 		reuseCurrentRequestIfSame(uri)?.let { return it }
 		val fallbackFactory: (ImageRequest) -> Image? = {

@@ -1,5 +1,7 @@
 package org.koitharu.kotatsu.core.nav
 
+import org.koitharu.kotatsu.core.ui.motion.CoverOrigin
+
 import android.accounts.Account
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -146,8 +148,12 @@ class AppRouter private constructor(
 
     fun openSearch(source: MangaSource, query: String) = openList(source, MangaListFilter(query = query), null)
 
-    fun openDetails(manga: Manga) {
-        startActivity(detailsIntent(contextOrNull() ?: return, manga))
+    fun openDetails(manga: Manga) = openDetails(manga, null)
+
+    internal fun openDetails(manga: Manga, origin: CoverOrigin?) {
+        val intent = detailsIntent(contextOrNull() ?: return, manga)
+        if (origin != null) intent.putExtra(CoverOrigin.EXTRA, origin)
+        startActivity(intent)
     }
 
     fun openDetails(mangaId: Long) {
@@ -172,7 +178,7 @@ class AppRouter private constructor(
 
     fun openReader(intent: ReaderIntent, anchor: View? = null) {
         val activityIntent = intent.intent
-        if (settings.isReaderMultiTaskEnabled && activityIntent.data != null) {
+        if (!privateBrowser && settings.isReaderMultiTaskEnabled && activityIntent.data != null) {
             activityIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
         }
         val options = anchor?.let { view -> scaleUpActivityOptionsOf(view) }
@@ -231,6 +237,13 @@ class AppRouter private constructor(
     fun openDownloads() = startActivity(DownloadsActivity::class.java)
 
     fun openDirectoriesSettings() = startActivity(MangaDirectoriesActivity::class.java)
+
+    fun openSmartPage(url: String) {
+        val page = org.koitharu.kotatsu.browser.BrowserRules.page(url) ?: return
+        startActivity(Intent(contextOrNull() ?: return, BrowserActivity::class.java)
+            .setData(page.toString().toUri())
+            .putExtra(BrowserActivity.SMART, true))
+    }
 
     fun openBrowser(url: String, source: MangaSource?, title: String?) {
         startActivity(browserIntent(contextOrNull() ?: return, url, source, title))
@@ -676,7 +689,19 @@ class AppRouter private constructor(
 
     /** Private utils **/
 
+    private val privateBrowser: Boolean
+        get() = (activity ?: fragment?.activity)?.intent?.getBooleanExtra(BrowserActivity.PRIVATE, false) == true
+
     private fun startActivity(intent: Intent, options: Bundle? = null) {
+        // Preserve explicit launch animations (e.g. reader anchors) and external browsers.
+        val component = intent.component
+        if (component != null && component.packageName == contextOrNull()?.packageName && privateBrowser) {
+            intent.putExtra(BrowserActivity.PRIVATE, true)
+            if (intent.action == ReaderIntent.ACTION_MANGA_READ) intent.putExtra(ReaderIntent.EXTRA_INCOGNITO, true)
+        }
+        if (options == null && component != null && component.packageName == contextOrNull()?.packageName) {
+            intent.putExtra(KEY_SCREEN_MOTION, true)
+        }
         fragment?.also {
             if (it.host != null) {
                 it.startActivity(intent, options)
@@ -688,6 +713,8 @@ class AppRouter private constructor(
         startActivity(intent)
         true
     } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: SecurityException) {
         false
     }
 
@@ -900,6 +927,7 @@ class AppRouter private constructor(
         const val KEY_EXCLUDE = "exclude"
         const val KEY_FILE = "file"
         const val KEY_FILTER = "filter"
+        internal const val KEY_SCREEN_MOTION = "tomeki.screen.motion"
         const val KEY_ID = "id"
         const val KEY_BULK_PICK = "bulk_pick"
         const val KEY_INDEX = "index"

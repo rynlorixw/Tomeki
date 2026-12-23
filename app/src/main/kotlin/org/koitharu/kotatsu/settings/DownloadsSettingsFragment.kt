@@ -34,7 +34,6 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koitharu.kotatsu.R
@@ -134,10 +133,10 @@ class DownloadsSettingsFragment :
 		setContent {
 			KurohaTheme {
 				DownloadsScreen(
-					storageSummary = storageSummary.asStateFlow(),
-					directoryCount = directoryCount.asStateFlow(),
-					pagesDirSummary = pagesDirSummary.asStateFlow(),
-					dozeAvailable = dozeAvailable.asStateFlow(),
+					storageSummary = storageSummary,
+					directoryCount = directoryCount,
+					pagesDirSummary = pagesDirSummary,
+					dozeAvailable = dozeAvailable,
 					onPickLocalManga = { router.openDirectoriesSettings() },
 					onPickLocalStorage = { router.showDirectorySelectDialog() },
 					onMeteredChanged = { updateDownloadsConstraints() },

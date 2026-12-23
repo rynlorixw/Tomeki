@@ -35,7 +35,7 @@ class SettingsGroupScope {
 
 /**
  * Visual container for a stack of settings rows. Children render via [SettingsGroupScope.item]
- * and receive their position so they can pick the right shape. 2dp gaps between items keep the
+ * and receive their position so they can pick the right shape. 6dp gaps between items keep the
  * grouped feel without breaking the visual block.
  */
 @Composable
@@ -60,7 +60,7 @@ fun SettingsGroup(
 		val total = scope.items.size
 		scope.items.forEachIndexed { i, render ->
 			render(GroupItemPosition(index = i, total = total))
-			if (i < total - 1) Spacer(Modifier.height(2.dp))
+			if (i < total - 1) Spacer(Modifier.height(6.dp))
 		}
 	}
 }

@@ -90,7 +90,7 @@ open class CloudFlareActivity : BaseBrowserActivity(), CloudFlareCallback {
 			setDisplayHomeAsUp(isEnabled = true, showUpAsClose = true)
 		}
 		val url = intent?.dataString
-		if (url.isNullOrEmpty()) {
+		if (url.isNullOrEmpty() || org.koitharu.kotatsu.browser.BrowserRules.page(url) == null) {
 			finishAfterTransition()
 			return
 		}
@@ -130,7 +130,7 @@ open class CloudFlareActivity : BaseBrowserActivity(), CloudFlareCallback {
 				// coroutine, so anchoring the deadlines on onCreate2 spent the whole allowance before the
 				// challenge had even started loading.
 				challengeStartedAt = System.currentTimeMillis()
-				viewBinding.webView.loadUrl(url)
+				if (allowedPage(url)) viewBinding.webView.loadUrl(url)
 			} else {
 				// Restored after a configuration change: the WebView kept its page, so the challenge is
 				// already in flight.
@@ -379,6 +379,13 @@ open class CloudFlareActivity : BaseBrowserActivity(), CloudFlareCallback {
 		supportActionBar?.subtitle = subtitle?.toString()?.toHttpUrlOrNull()?.host.ifNullOrEmpty { subtitle }
 	}
 
+	internal override fun rateLimited(url: String) {
+		resolveJob?.cancel()
+		if (isHiddenPresentation) finish() else super.rateLimited(url)
+	}
+
+	override fun retryLimitedPage(url: String) = restartCheck()
+
 	private fun restartCheck() {
 		lifecycleScope.launch {
 			resolveJob?.cancel()
@@ -386,7 +393,7 @@ open class CloudFlareActivity : BaseBrowserActivity(), CloudFlareCallback {
 			yield()
 			cfClient.reset()
 			val targetUrl = intent?.dataString?.toHttpUrlOrNull()
-			if (targetUrl != null) {
+			if (targetUrl != null && allowedPage(targetUrl.toString())) {
 				clearCfCookies(targetUrl)
 				clearanceUpdateObservedAt = 0L
 				challengeStartedAt = System.currentTimeMillis()

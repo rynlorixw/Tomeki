@@ -47,9 +47,9 @@ class RequestInterceptorWebViewClient(
         return parentResponse
     }
 
-    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
         // Capture navigation events (like window.location.href = "...")
-        if (isCapturing.get() && request != null && !isTimeoutReached()) {
+        if (isCapturing.get() && !isTimeoutReached()) {
             if (captureRequestIfMatches(request)) {
                 return true // Stop the WebView from loading the intercepted URL
             }

@@ -65,6 +65,7 @@ class FaviconFetcher(
 
 	override suspend fun fetch(): FetchResult? {
 		val ssp = uri.schemeSpecificPart
+		bundledSiteIcon(ssp)?.let { return imageLoader.fetch(it, options) }
 		if (ssp.startsWith(FAVICON_PACKAGE_PREFIX)) {
 			return fetchPackageIcon(ssp.removePrefix(FAVICON_PACKAGE_PREFIX))
 		}

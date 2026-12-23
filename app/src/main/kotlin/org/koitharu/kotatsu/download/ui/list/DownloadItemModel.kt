@@ -28,11 +28,16 @@ data class DownloadItemModel(
 	val progress: Int,
 	val eta: Long,
 	val isStuck: Boolean,
+	val bytesPerSecond: Long,
 	val timestamp: Instant,
 	val chaptersDownloaded: Int,
 	val isExpanded: Boolean,
 	val chapters: StateFlow<List<DownloadChapter>?>,
 	val priority: Int = 0,
+	val isVerifying: Boolean = false,
+	val restoredPages: Int = 0,
+	val chapterPages: Int = 0,
+	val savedPages: Int = 0,
 ) : ListModel, Comparable<DownloadItemModel> {
 
 	val isHighPriority: Boolean
@@ -48,7 +53,7 @@ data class DownloadItemModel(
 		get() = workState == WorkInfo.State.RUNNING && !isPaused && eta > 0L
 
 	val canPause: Boolean
-		get() = workState == WorkInfo.State.RUNNING && !isPaused && error == null
+		get() = workState == WorkInfo.State.RUNNING && !isPaused && !isVerifying && error == null
 
 	val canResume: Boolean
 		get() = workState == WorkInfo.State.RUNNING && isPaused

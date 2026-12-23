@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="smart_saved_pages">%1$d of %2$d pages saved</string>
+    <string name="smart_reused_pages">%1$d reused</string>
+    <string name="smart_time_left">About %1$s left</string>
+    <string name="smart_verifying">Verifying files…</string>
+    <string name="smart_verified">Verified · Ready offline</string>
+    <string name="smart_retry">Retry missing</string>
+    <string name="smart_read_online">Read online</string>
+    <string name="smart_read_offline">Read offline</string>
+</resources>

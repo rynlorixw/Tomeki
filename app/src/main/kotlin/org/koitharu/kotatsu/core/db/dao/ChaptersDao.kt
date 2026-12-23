@@ -35,8 +35,8 @@ abstract class ChaptersDao {
 	@Query("DELETE FROM chapters WHERE manga_id = :mangaId")
 	abstract suspend fun deleteAll(mangaId: Long)
 
-	@Query("DELETE FROM chapters WHERE manga_id NOT IN (SELECT manga_id FROM history WHERE deleted_at = 0) AND manga_id NOT IN (SELECT manga_id FROM favourites WHERE deleted_at = 0)")
-	abstract suspend fun gc()
+	@Query("DELETE FROM chapters WHERE manga_id NOT IN (SELECT manga_id FROM history WHERE deleted_at = 0) AND manga_id NOT IN (SELECT manga_id FROM favourites WHERE deleted_at = 0 OR deleted_at >= :undoCutoff)")
+	abstract suspend fun gc(undoCutoff: Long = System.currentTimeMillis() - 60_000L)
 
 	@Transaction
 	open suspend fun replaceAll(mangaId: Long, entities: Collection<ChapterEntity>) {

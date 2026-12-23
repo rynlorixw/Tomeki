@@ -15,7 +15,7 @@ enum class ListSortOrder(
 	UNREAD(R.string.unread),
 	ALPHABETIC(R.string.by_name),
 	ALPHABETIC_REVERSE(R.string.by_name_reverse),
-	RATING(R.string.by_rating),
+	RATING(R.string.tmk_shelf_source_score),
 	RELEVANCE(R.string.by_relevance),
 	NEW_CHAPTERS(R.string.new_chapters),
 	LAST_READ(R.string.last_read),
@@ -26,6 +26,8 @@ enum class ListSortOrder(
 	REMAINING_CHAPTERS(R.string.remaining_chapters),
 	REMAINING_CHAPTERS_ASC(R.string.remaining_chapters_asc),
 	TRACKING_STATUS(R.string.tracking_status),
+	RECENT_ACTIVITY(R.string.tomeki_recent_activity),
+	PERSONAL_RATING(R.string.tmk_shelf_my_score),
 	;
 
 	fun isGroupingSupported() = this == LAST_READ || this == NEWEST || this == PROGRESS
@@ -45,11 +47,13 @@ enum class ListSortOrder(
 			UPDATED,
 		)
 		val FAVORITES: Set<ListSortOrder> = EnumSet.of(
+			RECENT_ACTIVITY,
 			ALPHABETIC,
 			ALPHABETIC_REVERSE,
 			NEWEST,
 			OLDEST,
 			RATING,
+			PERSONAL_RATING,
 			NEW_CHAPTERS,
 			PROGRESS,
 			UNREAD,

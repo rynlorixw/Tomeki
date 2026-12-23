@@ -17,9 +17,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -57,7 +54,7 @@ class LibraryVisibilityDialog : ComposeAlertDialogFragment() {
 	@Composable
 	override fun Content() {
 		val visibility by viewModel.visibility.collectAsState()
-		var showHidden by rememberSaveable { mutableStateOf(false) }
+		val showHidden = arguments?.getBoolean(HIDDEN) == true
 		val title = if (showHidden) R.string.tomeki_hidden_titles else R.string.tomeki_library_types
 
 		Surface(
@@ -83,18 +80,13 @@ class LibraryVisibilityDialog : ComposeAlertDialogFragment() {
 								Switch(checked = enabled, onCheckedChange = null)
 							}
 						}
-						item {
-							TextButton(onClick = { showHidden = true }) {
-								Text(stringResource(R.string.tomeki_hidden_titles))
-							}
-						}
 					}
 				}
 				TextButton(
-					onClick = { if (showHidden) showHidden = false else dismiss() },
+					onClick = ::dismiss,
 					modifier = Modifier.align(Alignment.End),
 				) {
-					Text(stringResource(if (showHidden) R.string.tomeki_library_types else R.string.close))
+					Text(stringResource(R.string.close))
 				}
 			}
 		}
@@ -133,6 +125,7 @@ class LibraryVisibilityDialog : ComposeAlertDialogFragment() {
 
 	companion object {
 		const val TAG = "library_visibility"
+		const val HIDDEN = "hidden"
 	}
 }
 

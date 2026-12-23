@@ -1,5 +1,7 @@
 package org.koitharu.kotatsu.core.ui.dialog
 
+import org.koitharu.kotatsu.core.ui.motion.pressFeedback
+
 import android.app.Dialog
 import android.content.Context
 import android.graphics.Color as AndroidColor
@@ -586,6 +588,7 @@ fun ExpressiveOptionGroupItem(
 			.padding(top = if (index > 0) 2.dp else 0.dp)
 			.fillMaxWidth()
 			.heightIn(min = 52.dp)
+			.pressFeedback(enabled && onClick != null)
 			.clip(shape)
 			.then(if (isSingle) Modifier else Modifier.background(colors.background))
 			.then(

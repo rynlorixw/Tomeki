@@ -1,5 +1,7 @@
 package org.koitharu.kotatsu.search.ui.multi
 
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.delay
 import androidx.collection.ArraySet
 import androidx.collection.LongSet
 import androidx.lifecycle.SavedStateHandle
@@ -26,13 +28,14 @@ import org.koitharu.kotatsu.core.model.isNsfw
 import org.koitharu.kotatsu.core.nav.AppRouter
 import org.koitharu.kotatsu.core.prefs.ListMode
 import org.koitharu.kotatsu.core.ui.BaseViewModel
-import org.koitharu.kotatsu.core.util.ext.append
+import kotlinx.coroutines.flow.update
 import org.koitharu.kotatsu.core.util.ext.printStackTraceDebug
 import org.koitharu.kotatsu.core.util.ext.toLocale
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.explore.data.MangaSourcesRepository
 import org.koitharu.kotatsu.explore.data.SourcePresetsRepository
 import org.koitharu.kotatsu.favourites.domain.FavouritesRepository
+import org.koitharu.kotatsu.favourites.domain.LibraryVisibility
 import org.koitharu.kotatsu.history.data.HistoryRepository
 import org.koitharu.kotatsu.list.domain.MangaListMapper
 import org.koitharu.kotatsu.list.ui.model.ButtonFooter
@@ -85,6 +88,20 @@ class SearchViewModel @Inject constructor(
 	 */
 	private val displayRanks = java.util.concurrent.ConcurrentHashMap<String, DisplayRank>()
 
+	private val galleryNumber = org.koitharu.kotatsu.browser.BrowserRules.explicitGallery(query) != null
+	private fun restricted(source: MangaSource) =
+		(settings.isNsfwContentDisabled && source.isNsfw()) || (galleryNumber && source.name.equals("ny_nhentai_net_all", true))
+
+	val sourcePicker = MutableStateFlow<List<ParserMangaSource>?>(null)
+	fun chooseSource() {
+		sourcePicker.value = sourcesRepository.allMangaSources.asSequence()
+			.filterNot { it.isBroken || restricted(it) }
+			.sortedByDescending { it.locale.toLocale().language == Locale.getDefault().language }
+			.take(4).toList()
+	}
+
+	private val offerSourcePicker = MutableStateFlow(false)
+	val needsSources get() = offerSourcePicker.value
 	private var searchJob: Job? = null
 
 	val list: StateFlow<List<ListModel>> = combine(
@@ -92,32 +109,34 @@ class SearchViewModel @Inject constructor(
 		isLoading,
 		includeDisabledSources,
 		hideEmpty,
-		remainingSources,
-	) { list, loading, includeDisabled, hideEmptyVal, remaining ->
+		combine(remainingSources, offerSourcePicker) { remaining, offer -> remaining to offer },
+	) { list, loading, includeDisabled, hideEmptyVal, (remaining, offer) ->
+		val errorsOnly = list.isNotEmpty() && list.all { it.list.isEmpty() } && list.any { it.error != null }
 		val nextAction = when {
+			offer -> R.string.choose_source
 			remaining.isNotEmpty() -> R.string.tomeki_search_more_sources
 			includeDisabled || pinnedOnly.value -> 0
 			else -> R.string.search_disabled_sources
 		}
-		val filteredList = if (hideEmptyVal) {
-			list.filter { it.list.isNotEmpty() }
+		val filteredList = if (hideEmptyVal && !errorsOnly) {
+			list.filter { it.list.isNotEmpty() || it.error is org.koitharu.kotatsu.core.exceptions.InteractiveActionRequiredException }
 		} else {
 			list
 		}.sortedForDisplay()
 		when {
 			filteredList.isEmpty() -> listOf(
 				when {
-					loading -> LoadingState()
+					loading && !offer -> LoadingState()
 					else -> EmptyState(
 						icon = R.drawable.ic_empty_common,
-						textPrimary = R.string.nothing_found,
-						textSecondary = R.string.text_search_holder_secondary,
+						textPrimary = if (offer) R.string.choose_source_first else R.string.nothing_found,
+						textSecondary = if (offer) R.string.source_setup_hint else R.string.text_search_holder_secondary,
 						actionStringRes = nextAction,
 					)
 				},
 			)
 
-			loading -> filteredList + LoadingFooter()
+			loading && !offer -> filteredList + LoadingFooter()
 			nextAction == 0 -> filteredList
 			else -> filteredList + ButtonFooter(nextAction)
 		}
@@ -166,23 +185,38 @@ class SearchViewModel @Inject constructor(
 			val sources = remainingSources.value.ifEmpty {
 				if (includeDisabledSources.value || pinnedOnly.value) return@launchLoadingJob
 				includeDisabledSources.value = true
-				sourcesRepository.getDisabledSources().toList().rankedForSweep(batch = 1)
+				sourcesRepository.getDisabledSources().filterNot(::restricted).rankedForSweep(batch = 1)
 			}
 			searchBatch(sources)
 		}
 	}
 
 	private fun doSearch() {
+		offerSourcePicker.value = false
 		val prevJob = searchJob
 		searchJob = launchLoadingJob(Dispatchers.Default) {
 			prevJob?.cancelAndJoin()
+			// Retire any late results from the previous source selection before launching this one.
+			results.value = emptyList()
+			remainingSources.value = emptyList()
 			// Start the source sweep without waiting for a scan of local downloads.
 			// Keep the loading indicator active until all four searches finish.
 			coroutineScope {
 				launch { appendResult(searchHistory()) }
 				launch { appendResult(searchFavorites()) }
 				launch(Dispatchers.IO) { appendResult(searchLocal()) }
-				searchBatch(getPresetSourcesOrDefault().rankedForSweep(batch = 0))
+				// A slow extension scan or local index must not strand the user on a spinner.
+				val offerWhileWaiting = launch {
+					delay(2_500)
+					if (!pinnedOnly.value) offerSourcePicker.value = true
+				}
+				val sources = try {
+					getPresetSourcesOrDefault().filterNot(::restricted)
+				} finally {
+					offerWhileWaiting.cancelAndJoin()
+				}
+				offerSourcePicker.value = sources.isEmpty() && !pinnedOnly.value
+				searchBatch(sources.rankedForSweep(batch = 0))
 			}
 		}
 	}
@@ -199,25 +233,25 @@ class SearchViewModel @Inject constructor(
 
 	private suspend fun searchSource(source: MangaSource): SearchResultsListModel? = runCatchingCancellable {
 		val searchHelper = searchHelperFactory.create(source)
-		searchHelper(query, kind)
+		// Null is a valid empty response. Only a timed-out source should show a retry.
+		val response = withTimeoutOrNull(15_000L) { Result.success(searchHelper(query, kind)) }
+			?: throw java.net.SocketTimeoutException()
+		response.getOrNull()
 	}.fold(
 		onSuccess = { result ->
 			if (result == null || result.manga.isEmpty()) {
 				null
 			} else {
-				val list = mangaListMapper.toListModelList(
-					manga = result.manga,
-					mode = ListMode.GRID,
-				)
-				SearchResultsListModel(
+				val row = SearchResultsListModel(
 					titleResId = 0,
 					source = source,
-					list = list,
+					list = emptyList(),
 					error = null,
 					listFilter = result.listFilter,
 					sortOrder = result.sortOrder,
 					isHot = displayRanks[source.name]?.isHot == true,
 				)
+				mapProgressively(row, result.manga)
 			}
 		},
 		onFailure = { error ->
@@ -239,7 +273,7 @@ class SearchViewModel @Inject constructor(
 	)
 
 	private suspend fun searchHistory(): SearchResultsListModel? = runCatchingCancellable {
-		historyRepository.search(query, kind, Int.MAX_VALUE)
+		historyRepository.search(query, kind, Int.MAX_VALUE).visibleInGlobalSearch(settings.libraryVisibility, settings.isNsfwContentDisabled)
 	}.fold(
 		onSuccess = { result ->
 			if (result.isNotEmpty()) {
@@ -268,22 +302,19 @@ class SearchViewModel @Inject constructor(
 	)
 
 	private suspend fun searchFavorites(): SearchResultsListModel? = runCatchingCancellable {
-		favouritesRepository.search(query, kind, Int.MAX_VALUE)
+		favouritesRepository.search(query, kind, Int.MAX_VALUE).visibleInGlobalSearch(settings.libraryVisibility, settings.isNsfwContentDisabled)
 	}.fold(
 		onSuccess = { result ->
 			if (result.isNotEmpty()) {
-				SearchResultsListModel(
+				val row = SearchResultsListModel(
 					titleResId = R.string.favourites,
 					source = UnknownMangaSource,
-					list = mangaListMapper.toListModelList(
-						manga = result,
-						mode = ListMode.GRID,
-						flags = MangaListMapper.NO_FAVORITE,
-					),
+					list = emptyList(),
 					error = null,
 					listFilter = null,
 					sortOrder = null,
 				)
+				mapProgressively(row, result.toList(), MangaListMapper.NO_FAVORITE)
 			} else {
 				null
 			}
@@ -333,16 +364,32 @@ class SearchViewModel @Inject constructor(
 		},
 	)
 
+	private suspend fun mapProgressively(
+		row: SearchResultsListModel,
+		items: List<Manga>,
+		flags: Int = MangaListMapper.DEFAULTS,
+	): SearchResultsListModel {
+		// Show the first screen while Room maps badges and progress for the rest.
+		val limit = if (items.size > 12) 6 else items.size
+		val first = mangaListMapper.toListModelList(items.take(limit), ListMode.GRID, flags)
+		if (limit == items.size) return row.copy(list = first)
+		appendResult(row.copy(list = first))
+		val rest = mangaListMapper.toListModelList(items.drop(limit), ListMode.GRID, flags)
+		return row.copy(list = first + rest)
+	}
+
 	private fun appendResult(item: SearchResultsListModel?) {
-		if (item != null) {
-			results.append(item)
+		if (item == null) return
+		results.update { rows ->
+			val index = rows.indexOfFirst { it.areItemsTheSame(item) }
+			if (index < 0) rows + item else rows.toMutableList().apply { set(index, item) }
 		}
 	}
 
 	private fun MangaSource.priority(): Int {
 		var res = 0
 		if (this is ParserMangaSource) {
-			if (locale.toLocale() == Locale.getDefault()) res += 2
+			if (locale.toLocale().language == Locale.getDefault().language) res += 2
 		}
 		return res
 	}
@@ -368,7 +415,8 @@ class SearchViewModel @Inject constructor(
 			affinityOf = { source -> source.priority() / MAX_LOCALE_PRIORITY },
 		)
 		ranked.forEach { displayRanks[it.source.name] = DisplayRank(batch, it.isHot, it.composite) }
-		return ranked.map { it.source }
+		val pins = sourcesRepository.getPinnedSources().mapTo(hashSetOf()) { it.name }
+		return ranked.map { it.source }.sortedByDescending { it.name in pins }
 	}
 
 	/**
@@ -405,9 +453,11 @@ class SearchViewModel @Inject constructor(
 			val preset = presetsRepository.getById(presetId)
 			if (preset != null) {
 				if (preset.sources.isEmpty()) return emptyList()
-				val skipNsfw = settings.isNsfwContentDisabled
+				val pins = if (pinnedOnly.value) {
+					sourcesRepository.getPinnedSources().mapTo(hashSetOf()) { it.name }
+				} else null
 				return sourcesRepository.allMangaSources.filter { source ->
-					source.name in preset.sources && (!skipNsfw || !source.isNsfw())
+					inSearchPreset(source.name, preset.sources, pins)
 				}
 			}
 		}
@@ -418,3 +468,9 @@ class SearchViewModel @Inject constructor(
 		}
 	}
 }
+
+internal fun inSearchPreset(name: String, preset: Set<String>, pins: Set<String>?): Boolean =
+	name in preset && (pins == null || name in pins)
+
+internal fun List<Manga>.visibleInGlobalSearch(visibility: LibraryVisibility, hideAdult: Boolean): List<Manga> =
+	filterNot { visibility.isHidden(it) || hideAdult && it.isNsfw() }

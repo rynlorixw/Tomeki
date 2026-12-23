@@ -1,0 +1,7 @@
+<resources>
+    <string name="tmk_offline_library">Offline library</string>
+    <string name="tmk_offline_mode">Offline mode</string>
+    <string name="tmk_offline_enabled">Offline mode on. Open Offline library to read saved chapters.</string>
+    <string name="tmk_offline_disabled">Offline mode off</string>
+    <string name="tmk_offline_unavailable">Offline mode is on. Turn it off in the main menu to go online.</string>
+</resources>

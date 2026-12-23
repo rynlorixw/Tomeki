@@ -41,6 +41,47 @@ class DownloadSlotsTest {
 	}
 
 	@Test
+	fun `a visible page skips the remaining background delay`() = runBlocking {
+		val slots = DownloadSlots()
+		val waiting = launch(start = CoroutineStart.UNDISPATCHED) {
+			slots.waitWhileOffScreen(7, 60_000)
+		}
+		slots.setOnScreen(8, true)
+		assertTrue(waiting.isActive)
+		slots.setOnScreen(7, true)
+		withTimeout(2000) {
+			waiting.join()
+			slots.waitWhileOffScreen(7, 60_000)
+		}
+	}
+
+	@Test
+	fun `the new lookahead order takes priority over old bound views`() = runBlocking {
+		val slots = DownloadSlots(maxAhead = 1)
+		listOf(6L, 5L, 9L, 8L).forEach { download(slots, it) }
+		slots.setAhead(listOf(8L, 9L))
+		finish(6)
+		await(8)
+		assertEquals(listOf(6L, 8L), started.toList())
+		finish(8)
+		await(9)
+		finish(9)
+		await(5)
+		finish(5)
+	}
+
+	@Test
+	fun `the reader keeps capacity for a visible page with three downloads ahead`() = runBlocking {
+		val slots = DownloadSlots(maxOnScreen = 4, maxAhead = 3)
+		(1L..5L).forEach { download(slots, it) }
+		assertEquals(listOf(1L, 2L, 3L), started.toList())
+		slots.setOnScreen(5, true)
+		await(5)
+		assertFalse(4L in started)
+		(1L..5L).forEach(::finish)
+	}
+
+	@Test
 	fun `the page on screen starts straight away, with others already running`() = runBlocking {
 		val slots = DownloadSlots()
 		download(slots, 10)

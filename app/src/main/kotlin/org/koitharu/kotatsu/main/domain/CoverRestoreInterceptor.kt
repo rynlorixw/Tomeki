@@ -41,6 +41,7 @@ class CoverRestoreInterceptor @Inject constructor(
 
 	override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
 		val request = chain.request
+		if (org.koitharu.kotatsu.core.network.OfflineMode.enabled) return chain.proceed()
 		val gallery = request.data as? Manga
 		if (gallery != null && gallery.hasGalleryLink()) {
 			return loadGalleryCover(chain, gallery)

@@ -10,10 +10,36 @@
 		android:id="@+id/webView"
 		android:layout_width="0dp"
 		android:layout_height="0dp"
-		app:layout_constraintBottom_toBottomOf="parent"
+		app:layout_constraintBottom_toTopOf="@id/browserActions"
 		app:layout_constraintEnd_toEndOf="parent"
 		app:layout_constraintStart_toStartOf="parent"
 		app:layout_constraintTop_toBottomOf="@id/appbar" />
+
+	<androidx.compose.ui.platform.ComposeView
+		android:id="@+id/browserActions"
+		android:layout_width="0dp"
+		android:layout_height="wrap_content"
+		android:visibility="gone"
+		app:layout_constraintBottom_toBottomOf="parent"
+		app:layout_constraintStart_toStartOf="parent"
+		app:layout_constraintEnd_toEndOf="parent" />
+
+	<androidx.compose.ui.platform.ComposeView
+		android:id="@+id/browserHome"
+		android:layout_width="0dp"
+		android:layout_height="0dp"
+		android:visibility="gone"
+		app:layout_constraintTop_toBottomOf="@id/appbar"
+		app:layout_constraintBottom_toBottomOf="parent"
+		app:layout_constraintStart_toStartOf="parent"
+		app:layout_constraintEnd_toEndOf="parent" />
+
+	<androidx.compose.ui.platform.ComposeView
+		android:id="@+id/browserMessages"
+		android:layout_width="wrap_content"
+		android:layout_height="wrap_content"
+		app:layout_constraintTop_toTopOf="parent"
+		app:layout_constraintStart_toStartOf="parent" />
 
 	<com.google.android.material.progressindicator.LinearProgressIndicator
 		android:id="@+id/progressBar"
@@ -42,6 +68,11 @@
 			android:layout_height="wrap_content"
 			app:layout_scrollFlags="scroll|enterAlways" />
 
-	</com.google.android.material.appbar.AppBarLayout>
+		<androidx.compose.ui.platform.ComposeView
+			android:id="@+id/browserControls"
+			android:layout_width="match_parent"
+			android:layout_height="wrap_content"
+			android:visibility="gone" />
 
+	</com.google.android.material.appbar.AppBarLayout>
 </androidx.constraintlayout.widget.ConstraintLayout>

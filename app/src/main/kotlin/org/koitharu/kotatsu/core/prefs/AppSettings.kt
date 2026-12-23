@@ -60,6 +60,11 @@ import org.koitharu.kotatsu.settings.sources.catalog.ExtensionStoreRegistryState
 @Singleton
 class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 
+	val shelfSelection = kotlinx.coroutines.flow.MutableStateFlow(org.koitharu.kotatsu.favourites.domain.ShelfSelection())
+	var completeSingleGalleries: Boolean
+		get() = prefs.getBoolean("complete_galleries", false)
+		set(value) = prefs.edit { putBoolean("complete_galleries", value) }
+
 	private val prefs = PreferenceManager.getDefaultSharedPreferences(context)
 	private val json = Json { ignoreUnknownKeys = true }
 	private val connectivityManager = context.connectivityManager
@@ -90,6 +95,10 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 	fun setAmoledTheme(enabled: Boolean) {
 		prefs.edit { putBoolean(KEY_THEME_AMOLED, enabled) }
 	}
+
+	var isSourceSetupDeferred: Boolean
+		get() = prefs.getBoolean(KEY_SOURCE_SETUP_DEFERRED, false)
+		set(value) = prefs.edit { putBoolean(KEY_SOURCE_SETUP_DEFERRED, value) }
 
 	var isOnboardingCompleted: Boolean
 		get() = prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false)
@@ -227,6 +236,19 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		get() = prefs.getEnumValue(KEY_LIST_MODE_SUGGESTIONS, listMode)
 		set(value) = prefs.edit { putEnumValue(KEY_LIST_MODE_SUGGESTIONS, value) }
 
+	var allLibraryAlerts: Boolean
+		get() = prefs.getBoolean("tomeki_all_chapters", false)
+		set(value) = prefs.edit { putBoolean("tomeki_all_chapters", value) }
+
+	var libraryLayout: LibraryLayout
+		get() = prefs.getEnumValue(KEY_SHELF, when (favoritesListMode) {
+			ListMode.DETAILED_LIST -> LibraryLayout.LIST
+			ListMode.LIST -> LibraryLayout.COMPACT
+			ListMode.COVER_ONLY -> LibraryLayout.ICONS
+			else -> LibraryLayout.GRID
+		})
+		set(value) = prefs.edit { putEnumValue(KEY_SHELF, value) }
+
 	var favoritesListMode: ListMode
 		get() = prefs.getEnumValue(KEY_LIST_MODE_FAVORITES, listMode)
 		set(value) = prefs.edit { putEnumValue(KEY_LIST_MODE_FAVORITES, value) }
@@ -338,6 +360,10 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		set(value) = prefs.edit {
 			putString(KEY_READER_CONTROLS_ORDERED, value.joinToString(",") { (c, isShown) -> if (isShown) c.name else "-${c.name}" })
 		}
+
+	var offlineMode: Boolean
+		get() = prefs.getBoolean(KEY_OFFLINE_MODE, false)
+		set(value) = prefs.edit { putBoolean(KEY_OFFLINE_MODE, value) }
 
 	val isOfflineCheckDisabled: Boolean
 		get() = prefs.getBoolean(KEY_OFFLINE_DISABLED, false)
@@ -731,7 +757,13 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		set(value) = prefs.edit { putEnumValue(KEY_HISTORY_ORDER, value) }
 
 	var allFavoritesSortOrder: ListSortOrder
-		get() = prefs.getEnumValue(KEY_FAVORITES_ORDER, ListSortOrder.NEWEST)
+		get() {
+			// Adopt the new default for existing Added grids. An explicit choice of Added
+			// in this version must still persist across restarts.
+			prefs.getEnumValue(KEY_FAVORITES_ORDER, ListSortOrder::class.java)?.let { return it }
+			val old = prefs.getEnumValue("fav_order", ListSortOrder.NEWEST)
+			return if (old == ListSortOrder.NEWEST) ListSortOrder.RECENT_ACTIVITY else old
+		}
 		set(value) = prefs.edit { putEnumValue(KEY_FAVORITES_ORDER, value) }
 
 	val isRelatedMangaEnabled: Boolean
@@ -798,7 +830,7 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 				prefs.getString(KEY_PAGES_PRELOAD, null),
 				NetworkPolicy.NON_METERED,
 			)
-			return policy.isNetworkAllowed(connectivityManager)
+			return policy.isReaderPreloadAllowed(connectivityManager)
 		}
 
 	val is32BitColorsEnabled: Boolean
@@ -1197,11 +1229,13 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		const val KEY_DEFAULT_FAVOURITE_CATEGORY = "default_favourite_category"
 		const val TIP_QUICK_ADD = "quick_add"
 		const val KEY_LIST_MODE_HISTORY = "list_mode_history"
+		const val KEY_SHELF = "tomeki_shelf_layout"
 		const val KEY_LIST_MODE_FAVORITES = "list_mode_favorites"
 		const val KEY_LIST_MODE_SUGGESTIONS = "list_mode_suggestions"
 		const val KEY_THEME = "theme"
 		const val KEY_COLOR_THEME = "color_theme"
 		const val KEY_THEME_AMOLED = "amoled_theme"
+		private const val KEY_SOURCE_SETUP_DEFERRED = "source_setup_deferred"
 		const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
 		const val KEY_APP_ICON = "app_icon"
 		const val KEY_APP_ICON_STYLE = "app_icon_style"
@@ -1228,6 +1262,7 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		const val KEY_EYE_REMINDER = "eye_reminder"
 		const val KEY_EYE_REMINDER_INTERVAL = "eye_reminder_interval"
 		const val EYE_REMINDER_DEFAULT_INTERVAL = 1200
+		const val KEY_OFFLINE_MODE = "tomeki_offline_mode"
 		const val KEY_OFFLINE_DISABLED = "no_offline"
 		const val KEY_PAGES_CACHE_CLEAR = "pages_cache_clear"
 		const val KEY_HTTP_CACHE_CLEAR = "http_cache_clear"
@@ -1318,6 +1353,7 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		const val KEY_LIBRARY_GENRE_FILTERS = "library_genre_filters"
 
 		val DEFAULT_LIBRARY_SORT_CHIPS: Set<String> = setOf(
+			ListSortOrder.RECENT_ACTIVITY.name,
 			ListSortOrder.NEWEST.name,
 			ListSortOrder.ALPHABETIC.name,
 			ListSortOrder.LAST_READ.name,
@@ -1347,7 +1383,7 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		const val KEY_EINK_FLASH_COLOR = "eink_flash_color"
 		const val KEY_LOCAL_LIST_ORDER = "local_order"
 		const val KEY_HISTORY_ORDER = "history_order"
-		const val KEY_FAVORITES_ORDER = "fav_order"
+		const val KEY_FAVORITES_ORDER = "fav_order_v2"
 		const val KEY_WEBTOON_GAPS = "webtoon_gaps"
 		const val KEY_WEBTOON_ZOOM = "webtoon_zoom"
 		const val KEY_WEBTOON_ZOOM_OUT = "webtoon_zoom_out"

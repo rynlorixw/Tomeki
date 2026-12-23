@@ -35,7 +35,7 @@ import org.koitharu.kotatsu.reader.domain.PageLoader
 import javax.inject.Inject
 
 class MangaPageFetcher(
-	private val okHttpClient: OkHttpClient,
+	private val okHttpClient: dagger.Lazy<OkHttpClient>,
 	private val pagesCache: LocalStorageCache,
 	private val options: Options,
 	private val page: MangaPage,
@@ -81,7 +81,7 @@ class MangaPageFetcher(
 	private suspend fun fetchPage(pageUrl: String, imageHeaders: Headers?): FetchResult {
 		val response = imageProxyInterceptor.interceptPageRequest(
 			PageLoader.createPageRequest(pageUrl, page.source, imageHeaders),
-			okHttpClient,
+			okHttpClient.get(),
 		)
 		return consumeResponse(response, pageUrl)
 	}
@@ -121,7 +121,7 @@ class MangaPageFetcher(
 	}
 
 	class Factory @Inject constructor(
-		@MangaHttpClient private val okHttpClient: OkHttpClient,
+		@MangaHttpClient private val okHttpClient: dagger.Lazy<OkHttpClient>,
 		@PageCache private val pagesCache: LocalStorageCache,
 		private val mangaRepositoryFactory: MangaRepository.Factory,
 		private val imageProxyInterceptor: ImageProxyInterceptor,

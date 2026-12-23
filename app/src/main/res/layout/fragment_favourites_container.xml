@@ -7,25 +7,61 @@
 	android:orientation="vertical">
 
 	<LinearLayout
+		android:id="@+id/library_header"
 		android:layout_width="match_parent"
 		android:layout_height="wrap_content"
 		android:gravity="center_vertical"
 		android:orientation="horizontal"
-		android:paddingHorizontal="18dp">
+		android:paddingStart="10dp"
+		android:paddingEnd="18dp">
 
-		<TextView
+		<!-- The sort label mirrors focus and press states with its own rounded ripple. -->
+		<LinearLayout
+			android:id="@+id/shelf_info"
+			android:defaultFocusHighlightEnabled="false"
+			android:orientation="vertical"
 			android:layout_width="0dp"
-			android:layout_height="wrap_content"
 			android:layout_weight="1"
-			android:paddingVertical="8dp"
-			android:text="@string/tomeki_my_library"
-			android:textAppearance="?attr/textAppearanceHeadlineLarge"
-			android:textColor="?attr/colorOnSurface"
-			android:textStyle="bold" />
+			android:layout_height="wrap_content"
+			android:minHeight="52dp"
+			android:gravity="center_vertical">
+			<TextView
+				android:layout_width="match_parent"
+				android:layout_height="wrap_content"
+				android:paddingStart="8dp"
+				android:paddingEnd="8dp"
+				android:text="@string/tomeki_my_library"
+				android:textAppearance="?attr/textAppearanceTitleLarge"
+				android:textColor="?attr/colorOnSurface"
+				android:textStyle="bold" />
+			<TextView
+				android:id="@+id/shelf_order"
+				android:layout_width="wrap_content"
+				android:layout_height="wrap_content"
+				android:background="@drawable/shelf_order_feedback"
+				android:duplicateParentState="true"
+				android:paddingHorizontal="8dp"
+				android:paddingVertical="2dp"
+				android:drawableEnd="@drawable/ic_expand_more"
+				android:drawableTint="?attr/colorOnSurfaceVariant"
+				android:gravity="center_vertical"
+				android:textAppearance="?attr/textAppearanceLabelMedium"
+				android:textColor="?attr/colorOnSurfaceVariant" />
+		</LinearLayout>
+
+		<androidx.appcompat.widget.AppCompatImageButton
+			android:id="@+id/button_library_layout"
+			android:layout_width="48dp"
+			android:layout_height="48dp"
+			android:layout_marginEnd="8dp"
+			android:contentDescription="Library layout"
+			android:src="@drawable/ic_grid"
+			android:tint="?attr/colorOnSurface"
+			android:background="?attr/selectableItemBackgroundBorderless" />
 
 		<com.google.android.material.button.MaterialButton
 			android:id="@+id/button_library_types"
-			style="?attr/materialButtonOutlinedStyle"
+			style="@style/Widget.Material3.Button.TextButton"
 			android:layout_width="wrap_content"
 			android:layout_height="wrap_content"
 			android:minHeight="48dp"

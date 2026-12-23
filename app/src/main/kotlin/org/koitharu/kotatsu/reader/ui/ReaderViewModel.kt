@@ -87,7 +87,19 @@ import java.time.Instant
 import javax.inject.Inject
 
 private const val BOUNDS_PAGE_OFFSET = 2
-private const val PREFETCH_LIMIT = 10
+private const val PREFETCH_LIMIT = 5
+
+internal fun <T> List<T>.pagesAhead(upperPos: Int): List<T> {
+    if (upperPos !in indices) return emptyList()
+    val start = upperPos + 1
+    return subList(start, minOf(size, start + PREFETCH_LIMIT))
+}
+
+internal fun <T> List<T>.pagesBehind(lowerPos: Int): List<T> {
+    if (lowerPos !in indices) return emptyList()
+    return subList((lowerPos - PREFETCH_LIMIT).coerceAtLeast(0), lowerPos).asReversed()
+}
+
 private const val MAX_DETAILS_VERIFICATION_RETRIES = 2L
 private const val NEIGHBOUR_WAIT_MS = 1500L
 
@@ -128,6 +140,9 @@ class ReaderViewModel @Inject constructor(
     private var pageSaveJob: Job? = null
     private var bookmarkJob: Job? = null
     private var stateChangeJob: Job? = null
+    private var previousFirstPage: ReaderPage? = null
+    private var previousLastId: Long? = null
+    private var goingBack = false
 
     init {
         mangaDetails.value = intent.manga?.let { MangaDetails(it) }
@@ -396,14 +411,29 @@ class ReaderViewModel @Inject constructor(
     @MainThread
     fun onCurrentPageChanged(lowerPos: Int, upperPos: Int) {
         val prevJob = stateChangeJob
-        val pages = content.value.pages // capture immediately
+        val pages = content.value.pages
+        if (lowerPos !in 0..upperPos || upperPos !in pages.indices) return
+        val first = pages[lowerPos]
+        val previous = previousFirstPage
+        if (first === previous && pages[upperPos].id == previousLastId && prevJob?.isActive == true) return
+        // Chapter insertions can shift every adapter position. Compare page indices within a chapter.
+        goingBack = when {
+            previous == null || previous.chapterId != first.chapterId -> false
+            first.index == previous.index -> goingBack
+            else -> first.index < previous.index
+        }
+        val backwards = goingBack
+        previousFirstPage = first
+        previousLastId = pages[upperPos].id
         stateChangeJob = launchJob(Dispatchers.Default) {
             prevJob?.cancelAndJoin()
+            ensureActive()
+            if (pages !== content.value.pages) return@launchJob
+            val upcoming = if (backwards) pages.pagesBehind(lowerPos) else pages.pagesAhead(upperPos)
+            pageLoader.prefetch(upcoming, pages.subList(lowerPos, upperPos + 1))
             loadingJob?.join()
-            if (pages.size != content.value.pages.size) {
-                return@launchJob // TODO
-            }
             val centerPos = (lowerPos + upperPos) / 2
+            if (content.value.pages.getOrNull(centerPos)?.id != pages[centerPos].id) return@launchJob
             pages.getOrNull(centerPos)?.let { page ->
                 readingState.update { cs ->
                     cs?.copy(chapterId = page.chapterId, page = page.index)
@@ -422,9 +452,6 @@ class ReaderViewModel @Inject constructor(
                 if (lowerPos <= BOUNDS_PAGE_OFFSET) {
                     loadPrevNextChapter(pages.first().chapterId, isNext = false)
                 }
-            }
-            if (pageLoader.isPrefetchApplicable()) {
-                pageLoader.prefetch(pages.trySublist(upperPos + 1, upperPos + PREFETCH_LIMIT))
             }
         }
     }
@@ -470,8 +497,9 @@ class ReaderViewModel @Inject constructor(
             var exception: Exception? = null
             var loadedDetails: MangaDetails? = null
             try {
-                intent.manga?.source?.let { captchaAutoResolveCoordinator.awaitActiveResolve(it) }
-                detailsLoadUseCase(intent, force = false)
+                detailsLoadUseCase(
+                    intent, force = false, onlineOnly = savedStateHandle.get<Boolean>(ReaderIntent.EXTRA_ONLINE) == true,
+                ) { getStateFromIntent(it)?.chapterId }
                     .retryWhen { cause, attempt ->
                         val cf = cause.findCloudFlareException()
                         attempt < MAX_DETAILS_VERIFICATION_RETRIES && cf is CloudFlareProtectedException &&
@@ -491,12 +519,8 @@ class ReaderViewModel @Inject constructor(
                                 return@collect // manga not loaded yet if cannot get state
                             }
                             readingState.value = newState
-                            val mode = runCatchingCancellable {
-                                detectReaderModeUseCase(manga, newState)
-                            }.getOrDefault(settings.defaultReaderMode)
                             val branch = chaptersLoader.peekChapter(newState.chapterId)?.branch
                             selectedBranch.value = branch
-                            readerMode.value = mode
                             try {
                                 chaptersLoader.loadSingleChapter(newState.chapterId)
                             } catch (e: Exception) {
@@ -504,6 +528,9 @@ class ReaderViewModel @Inject constructor(
                                 exception = e.mergeWith(exception)
                                 return@collect
                             }
+                            readerMode.value = runCatchingCancellable {
+                                detectReaderModeUseCase(manga, newState)
+                            }.getOrDefault(settings.defaultReaderMode)
                         }
                         mangaDetails.value = details.filterChapters(selectedBranch.value)
                         notifyStateChanged()
@@ -573,16 +600,6 @@ class ReaderViewModel @Inject constructor(
                 readingChapterId = readingState.value?.chapterId,
             )
             publishPages(null)
-        }
-    }
-
-    private fun <T> List<T>.trySublist(fromIndex: Int, toIndex: Int): List<T> {
-        val fromIndexBounded = fromIndex.coerceAtMost(lastIndex)
-        val toIndexBounded = toIndex.coerceIn(fromIndexBounded, lastIndex)
-        return if (fromIndexBounded == toIndexBounded) {
-            emptyList()
-        } else {
-            subList(fromIndexBounded, toIndexBounded)
         }
     }
 

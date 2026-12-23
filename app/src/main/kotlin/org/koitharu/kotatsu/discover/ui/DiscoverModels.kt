@@ -14,6 +14,18 @@ enum class DiscoverTab(@StringRes val titleRes: Int) {
 	TOP(R.string.top_charts),
 }
 
+/** One committed value keeps period, type and genre in the same request. */
+data class DiscoverSelection(
+	val filter: DiscoverFilter = DiscoverFilter(),
+	val window: DiscoverWindow = DiscoverWindow.WEEK,
+) {
+	fun reset(tab: DiscoverTab) = if (tab == DiscoverTab.TOP) DiscoverSelection() else copy(filter = DiscoverFilter())
+
+	fun withType(type: ContentType) = copy(filter = filter.copy(type = type.takeUnless { it == filter.type }))
+
+	fun withGenre(genre: String) = copy(filter = filter.copy(genre = genre.takeUnless { it == filter.genre }))
+}
+
 /** Everything the single row of tags above the screens shows. */
 data class DiscoverChips(
 	val tab: DiscoverTab,

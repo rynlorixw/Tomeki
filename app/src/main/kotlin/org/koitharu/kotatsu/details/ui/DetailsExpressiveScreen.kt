@@ -11,14 +11,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -31,6 +35,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -41,7 +46,10 @@ import coil3.request.crossfade
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.prefs.DetailsUiMode
 import org.koitharu.kotatsu.core.ui.widgets.ChipsView
+import org.koitharu.kotatsu.core.util.ext.HapticEffect
+import org.koitharu.kotatsu.core.util.ext.hapticFeedback
 import org.koitharu.kotatsu.core.util.ext.mangaSourceExtra
+import org.koitharu.kotatsu.core.util.ext.stableMangaCoverKey
 import org.koitharu.kotatsu.details.data.MangaDetails
 import org.koitharu.kotatsu.details.ui.model.HistoryInfo
 import org.koitharu.kotatsu.list.ui.model.MangaListModel
@@ -57,6 +65,7 @@ import org.koitharu.kotatsu.scrobbling.common.domain.model.ScrobblingInfo
 class DetailsExpressiveActions(
 	val onCoverClick: (Manga) -> Unit,
 	val onTitleClick: (String) -> Unit,
+	val onAlternatives: (Manga) -> Unit,
 	val onSourceClick: (Manga) -> Unit,
 	val onLocalClick: (Manga) -> Unit,
 	val onFavoriteClick: (Manga) -> Unit,
@@ -68,6 +77,7 @@ class DetailsExpressiveActions(
 	val onRelatedMore: (Manga) -> Unit,
 	val onRelatedClick: (Manga) -> Unit,
 	val onReadClick: () -> Unit,
+	val onReadOnlineClick: () -> Unit,
 	val onIncognitoClick: () -> Unit,
 	val onForgetHistoryClick: () -> Unit,
 	/** Null when the chapters are always on screen (two-pane layout), which hides the chapters pill. */
@@ -76,18 +86,20 @@ class DetailsExpressiveActions(
 	val onChaptersSheetAnchorMoved: (Float) -> Unit,
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DetailsExpressiveScreen(
+	readingLog: ReadingLogViewModel,
 	details: MangaDetails?,
 	tags: List<ChipsView.ChipModel>,
 	historyInfo: HistoryInfo,
 	isLoading: Boolean,
+	sourceFailed: Boolean,
 	favouriteCount: Int,
 	favouriteLabel: String?,
 	scrobblings: List<ScrobblingInfo>,
 	related: List<MangaListModel>,
 	localSize: Long,
-	sourceTitle: String?,
 	imageLoader: ImageLoader,
 	coverUrl: String?,
 	coverRefreshes: Int,
@@ -97,21 +109,35 @@ fun DetailsExpressiveScreen(
 	style: DetailsUiMode,
 	topInset: Dp,
 	bottomContentPadding: Dp,
-	onScroll: (Int) -> Unit,
+	onRefresh: () -> Unit,
 	actions: DetailsExpressiveActions,
 ) {
 	val manga = details?.toManga()
 
 	val scheme = MaterialTheme.colorScheme
 	val accentColor = scheme.primary
-	val scrollState = rememberScrollState()
 	val centered = style != DetailsUiMode.COMPACT
-
-	LaunchedEffect(scrollState) {
-		snapshotFlow { scrollState.value }.collect(onScroll)
-	}
-
-	Box(
+	val view = LocalView.current
+	val pull = rememberPullToRefreshState()
+	val pulling by remember(pull) { derivedStateOf { pull.distanceFraction > 0f } }
+	// Automatic loading is already reflected in the progress card and Read button.
+	val refreshing = isLoading && coverRefreshes > 0
+	PullToRefreshBox(
+		state = pull,
+		isRefreshing = refreshing,
+		onRefresh = {
+			view.hapticFeedback(HapticEffect.GESTURE_END)
+			onRefresh()
+		},
+		indicator = {
+			if (pulling || refreshing) {
+				PullToRefreshDefaults.Indicator(
+					state = pull,
+					isRefreshing = refreshing,
+					modifier = Modifier.align(Alignment.TopCenter).padding(top = topInset),
+				)
+			}
+		},
 		modifier = Modifier
 			.fillMaxSize()
 			.background(scheme.surface),
@@ -120,116 +146,119 @@ fun DetailsExpressiveScreen(
 			ExpressiveBackdrop(
 				url = backdropUrl,
 				coverRefreshes = coverRefreshes,
-				manga = manga,
+				manga = details?.sourceManga,
 				imageLoader = imageLoader,
 				surface = scheme.surface,
 				blurAmount = backdropBlurAmount,
 			)
 		}
 
-		Column(
-			modifier = Modifier
-				.fillMaxSize()
-				.verticalScroll(scrollState)
-				.padding(bottom = bottomContentPadding + DETAIL_DOCK_RESERVE),
+		LazyColumn(
+			modifier = Modifier.fillMaxSize(),
+			contentPadding = PaddingValues(
+				top = topInset + if (centered) 84.dp else 72.dp,
+				bottom = bottomContentPadding + DETAIL_DOCK_RESERVE + 28.dp,
+			),
 			horizontalAlignment = Alignment.CenterHorizontally,
 		) {
-			// Push the hero clear of the translucent top bar / back button.
-		Spacer(Modifier.height(topInset + if (centered) 84.dp else 72.dp))
-
-		if (manga == null) {
-			LoadingHero()
-		} else {
-			val favLabel = favouriteLabel ?: stringResource(R.string.add_to_category)
+			if (manga == null) {
+				item(key = "hero") {
+					if (sourceFailed) RecoveryActions(onRefresh, null) else LoadingHero()
+				}
+				return@LazyColumn
+			}
 			val isFavourite = favouriteCount > 0
-			HeroSection(
-				centered = centered,
-				manga = manga,
-				details = details,
-				sourceTitle = sourceTitle,
-				accent = accentColor,
-				imageLoader = imageLoader,
-				coverUrl = coverUrl,
-				coverRefreshes = coverRefreshes,
-				favouriteLabel = favLabel,
-				isFavourite = isFavourite,
-				onFavouriteClick = { actions.onFavoriteClick(manga) },
-				actions = actions,
-			)
-
-			if (centered) {
-				Spacer(Modifier.height(20.dp))
-				FavouriteButton(
-					label = favLabel,
-					isFavourite = isFavourite,
+			item(key = "hero", contentType = "hero") {
+				val favLabel = favouriteLabel ?: stringResource(R.string.add_to_category)
+				Column(horizontalAlignment = Alignment.CenterHorizontally) {
+					HeroSection(
+						centered = centered,
+						manga = manga,
+						details = details,
+						accent = accentColor,
+						imageLoader = imageLoader,
+						coverUrl = coverUrl,
+						coverRefreshes = coverRefreshes,
+						favouriteLabel = favLabel,
+						isFavourite = isFavourite,
+						onFavouriteClick = { actions.onFavoriteClick(manga) },
+						actions = actions,
+					)
+					if (centered) {
+						Spacer(Modifier.height(20.dp))
+						FavouriteButton(
+							label = favLabel,
+							isFavourite = isFavourite,
+							accent = accentColor,
+							onClick = { actions.onFavoriteClick(manga) },
+							onQuickClick = actions.onQuickFavoriteClick,
+						)
+					}
+					Spacer(Modifier.height(8.dp))
+				}
+			}
+			if (sourceFailed || (details.isLoaded && !isLoading && details.allChapters.isEmpty())) {
+				item(key = "recover") { RecoveryActions(onRefresh) { actions.onAlternatives(manga) } }
+			}
+			if (!sourceFailed || details.allChapters.isNotEmpty()) item(key = "progress", contentType = "progress") {
+				ProgressCard(
+					historyInfo = historyInfo,
+					isLoading = isLoading,
 					accent = accentColor,
-					onClick = { actions.onFavoriteClick(manga) },
-					onQuickClick = actions.onQuickFavoriteClick,
+					modifier = if (centered) Modifier else Modifier.onGloballyPositioned {
+						actions.onChaptersSheetAnchorMoved(it.positionOnScreen().y)
+					},
 				)
 			}
-
-			Spacer(Modifier.height(8.dp))
-			ProgressCard(
-				historyInfo = historyInfo,
-				isLoading = isLoading,
-				accent = accentColor,
-				modifier = if (centered) {
-					Modifier
-				} else {
-					Modifier.onGloballyPositioned { actions.onChaptersSheetAnchorMoved(it.positionOnScreen().y) }
-				},
-			)
-
-			DescriptionCard(
-				description = details.description,
-				manga = manga,
-				details = details,
-				accent = accentColor,
-			)
-
-			TagsSection(tags = tags, accent = accentColor, onTagClick = actions.onTagClick)
-
+			if (isFavourite) {
+				item(key = "log", contentType = "log") { ReadingLogCard(manga.id, readingLog) }
+			}
+			if (!details.description.isNullOrBlank() || manga.hasRating) item(key = "description", contentType = "description") {
+				DescriptionCard(details.description, manga, details, accentColor)
+			}
+			if (tags.isNotEmpty()) {
+				item(key = "tags", contentType = "tags") {
+					TagsSection(tags = tags, accent = accentColor, onTagClick = actions.onTagClick)
+				}
+			}
 			if (scrobblings.isNotEmpty()) {
-				ScrobblingSection(
-					items = scrobblings,
-					imageLoader = imageLoader,
-					accent = accentColor,
-					onMore = actions.onScrobblingMore,
-					onCardClick = actions.onScrobblingCardClick,
-				)
+				item(key = "tracking", contentType = "tracking") {
+					ScrobblingSection(
+						items = scrobblings,
+						imageLoader = imageLoader,
+						accent = accentColor,
+						onMore = actions.onScrobblingMore,
+						onCardClick = actions.onScrobblingCardClick,
+					)
+				}
 			}
-
 			if (related.isNotEmpty()) {
-				RelatedSection(
-					items = related,
-					accent = accentColor,
-					onMore = { actions.onRelatedMore(manga) },
-					onItemClick = actions.onRelatedClick,
-				)
+				item(key = "related", contentType = "related") {
+					RelatedSection(
+						items = related,
+						accent = accentColor,
+						onMore = { actions.onRelatedMore(manga) },
+						onItemClick = actions.onRelatedClick,
+					)
+				}
 			}
-
 			if (localSize > 0L) {
-				LocalSizeRow(size = localSize, manga = manga, onClick = actions.onLocalClick)
-			}
-
-				Spacer(Modifier.height(28.dp))
+				item(key = "local", contentType = "local") {
+					LocalSizeRow(size = localSize, manga = manga, onClick = actions.onLocalClick)
+				}
 			}
 		}
 
-			// Floating action dock: a "N chapters" pill stacked above the read FAB. Both pin to the
-			// bottom-end and stay clear of the navigation bar; the modal chapters sheet draws its own
-			// scrim over them, so they read as "behind" the sheet without any extra hide/show logic.
-			ActionDock(
-				historyInfo = historyInfo,
-				isLoading = isLoading,
-				accent = accentColor,
-				actions = actions,
-				modifier = Modifier
-					.align(Alignment.BottomEnd)
-					.padding(end = SCREEN_PADDING, bottom = bottomContentPadding + 16.dp)
-					.dockGlow(scheme.surface),
-			)
-
+		ActionDock(
+			historyInfo = historyInfo,
+			isLoading = isLoading,
+			accent = accentColor,
+			actions = actions,
+			modifier = Modifier
+				.align(Alignment.BottomEnd)
+				.padding(end = SCREEN_PADDING, bottom = bottomContentPadding + 16.dp)
+				.dockGlow(scheme.surface),
+		)
 	}
 }
 
@@ -273,11 +302,26 @@ private fun ExpressiveBackdrop(
 	blurAmount: Int,
 ) {
 	val ctx = LocalContext.current
-	val request = remember(url, manga?.source, coverRefreshes) {
+	// Keep the second image request and its state changes local to this layer.
+	val ready by androidx.compose.runtime.produceState(false, manga?.id) {
+		androidx.compose.runtime.withFrameNanos { }
+		androidx.compose.runtime.withFrameNanos { }
+		value = true
+	}
+	if (!ready) return
+	val request = remember(url, manga?.id, manga?.source, coverRefreshes, blurAmount, ctx) {
 		ImageRequest.Builder(ctx)
 			.data(url)
-			.crossfade(true)
+			.apply {
+				// A blurred backdrop needs far fewer pixels than the readable cover.
+				if (blurAmount > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+					size(480, 640)
+					.precision(coil3.size.Precision.INEXACT)
+				}
+			}
+			.crossfade(false)
 			.mangaSourceExtra(manga?.source)
+			.stableMangaCoverKey(manga, url)
 			.build()
 	}
 	Box(
@@ -287,8 +331,8 @@ private fun ExpressiveBackdrop(
 	) {
 		val blurDp = when (blurAmount) {
 			0 -> 0.dp
-			1 -> 20.dp
-			else -> 40.dp
+			1 -> 16.dp
+			else -> 28.dp
 		}
 		val blurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurDp > 0.dp) {
 			Modifier.blur(blurDp)
@@ -317,5 +361,20 @@ private fun ExpressiveBackdrop(
 				.fillMaxSize()
 				.background(scrimBrush),
 		)
+	}
+}
+
+@Composable
+private fun RecoveryActions(retry: () -> Unit, alternatives: (() -> Unit)?) {
+	Column(Modifier.padding(16.dp)) {
+		androidx.compose.material3.Text(stringResource(R.string.source_retry_hint), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
+		androidx.compose.foundation.layout.Row {
+			androidx.compose.material3.TextButton(onClick = retry) {
+				androidx.compose.material3.Text(stringResource(R.string.try_again))
+			}
+			if (alternatives != null) androidx.compose.material3.TextButton(onClick = alternatives) {
+				androidx.compose.material3.Text(stringResource(R.string.alternatives))
+			}
+		}
 	}
 }

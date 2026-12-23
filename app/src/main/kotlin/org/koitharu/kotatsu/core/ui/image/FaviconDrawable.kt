@@ -39,11 +39,9 @@ open class FaviconDrawable(
 	protected var currentStrokeColor = Color.LTGRAY
 		private set
 	private var colorStroke: ColorStateList = ColorStateList.valueOf(currentStrokeColor)
-	private val letter = name.take(1).uppercase()
 	private var cornerSize = 0f
 	private var intrinsicSize = -1
-	private val textBounds = Rect()
-	private val tempRect = Rect()
+	private val book = Path()
 	private val boundsF = RectF()
 	private val clipPath = Path()
 
@@ -78,8 +76,19 @@ open class FaviconDrawable(
 		super.onBoundsChange(bounds)
 		boundsF.set(bounds)
 		val side = minOf(bounds.width(), bounds.height()).toFloat().coerceAtLeast(1f)
-		paint.textSize = side * 0.46f
-		paint.getTextBounds(letter, 0, letter.length, textBounds)
+		book.reset()
+		val x = boundsF.centerX()
+		val y = boundsF.centerY()
+		for (direction in listOf(-1f, 1f)) {
+			val edge = x + direction * side * 0.30f
+			book.moveTo(x, y - side * 0.15f)
+			book.lineTo(edge, y - side * 0.23f)
+			book.lineTo(edge, y + side * 0.16f)
+			book.lineTo(x, y + side * 0.24f)
+			book.close()
+		}
+		paint.strokeWidth = side * 0.05f
+		paint.strokeJoin = Paint.Join.ROUND
 		clipPath.reset()
 		clipPath.addRoundRect(boundsF, cornerSize, cornerSize, Path.Direction.CW)
 		clipPath.close()
@@ -113,11 +122,10 @@ open class FaviconDrawable(
 		paint.color = currentBackgroundColor
 		paint.style = Paint.Style.FILL
 		canvas.drawPaint(paint)
-		// centered monogram letter
+		// A consistent book mark for sources with no usable icon.
 		paint.color = currentForegroundColor
-		val cx = boundsF.centerX()
-		val ty = boundsF.centerY() - textBounds.exactCenterY()
-		canvas.drawText(letter, cx, ty, paint)
+		paint.style = Paint.Style.STROKE
+		canvas.drawPath(book, paint)
 	}
 
 	companion object {

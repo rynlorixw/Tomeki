@@ -1,0 +1,33 @@
+<resources>
+    <string name="smart_browser">Smart Browser</string>
+    <string name="smart_address">Search titles or paste a link</string>
+    <string name="smart_error">Enter keywords, a valid website or a gallery code.</string>
+    <string name="smart_home">Browser home</string>
+    <string name="smart_pin">Bookmark page</string>
+    <string name="smart_unpin">Remove page bookmark</string>
+    <string name="smart_recent">Recently visited</string>
+    <string name="smart_open_tabs">Open tabs</string>
+    <string name="smart_no_tabs">Open a site to keep it here.</string>
+    <string name="smart_no_recent">Pages you visit will appear here.</string>
+    <string name="smart_no_sites">Use Add to favorites in the page menu to save a shortcut.</string>
+    <string name="smart_private_hint">These tabs close when you leave Incognito. Tomeki won’t save recent pages or reading progress.</string>
+    <string name="smart_exit_private">Exit Incognito</string>
+    <string name="smart_search_hint">Web searches use DuckDuckGo</string>
+    <string name="smart_private_cookie_hint">This WebView may share website cookies with normal tabs.</string>
+    <string name="smart_clear_recent">Clear recent pages?</string>
+    <string name="smart_go">Go</string>
+    <string name="smart_reader">Open in reader</string>
+    <string name="smart_add">Add to library</string>
+    <string name="smart_auto">Automatic reader</string>
+    <string name="smart_ads">Block ads and pop-ups</string>
+    <string name="smart_reload">Reload</string>
+    <string name="smart_unavailable">Tomeki couldn’t recognize this page. Try a series or chapter link.</string>
+    <string name="smart_tabs">Tabs and address</string>
+    <plurals name="smart_tab_count">
+        <item quantity="one">%1$d open tab</item>
+        <item quantity="other">%1$d open tabs</item>
+    </plurals>
+    <string name="smart_new">New tab</string>
+    <string name="smart_close_tab">Close tab</string>
+    <string name="smart_resolving">Looking up this page…</string>
+</resources>

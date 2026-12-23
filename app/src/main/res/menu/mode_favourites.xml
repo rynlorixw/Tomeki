@@ -4,9 +4,9 @@
 	xmlns:app="http://schemas.android.com/apk/res-auto">
 
 	<item
-		android:id="@+id/action_share"
-		android:icon="?actionModeShareDrawable"
-		android:title="@string/share"
+		android:id="@+id/action_favourite"
+		android:icon="@drawable/ic_heart"
+		android:title="@string/book_status_action"
 		app:showAsAction="ifRoom|withText" />
 
 	<item
@@ -17,32 +17,8 @@
 
 	<item
 		android:id="@+id/action_unpin"
-		android:icon="@drawable/ic_pin"
+		android:icon="@drawable/ic_tmk_unpin"
 		android:title="@string/unpin"
-		app:showAsAction="ifRoom|withText" />
-
-	<item
-		android:id="@+id/action_remove"
-		android:icon="@drawable/ic_delete"
-		android:title="@string/remove"
-		app:showAsAction="ifRoom|withText" />
-
-	<item
-		android:id="@+id/action_save"
-		android:icon="@drawable/ic_save"
-		android:title="@string/save"
-		app:showAsAction="ifRoom|withText" />
-
-	<item
-		android:id="@+id/action_replace_source"
-		android:icon="@drawable/ic_replace"
-		android:title="@string/replace_source"
-		app:showAsAction="ifRoom|withText" />
-
-	<item
-		android:id="@+id/action_favourite"
-		android:icon="@drawable/ic_heart"
-		android:title="@string/categories"
 		app:showAsAction="ifRoom|withText" />
 
 	<item
@@ -52,20 +28,48 @@
 		app:showAsAction="ifRoom|withText" />
 
 	<item
-		android:id="@+id/action_mark_current"
-		android:icon="@drawable/ic_eye_check"
-		android:title="@string/mark_as_completed"
-		app:showAsAction="ifRoom|withText" />
-
-	<item
 		android:id="@+id/action_select_all"
 		android:icon="?actionModeSelectAllDrawable"
 		android:title="@android:string/selectAll"
 		app:showAsAction="ifRoom|withText" />
 
-	<item
-		android:id="@+id/action_tomeki_hide"
-		android:title="@string/tomeki_hide_from_library"
-		app:showAsAction="never" />
+	<group android:id="@+id/tmk_group_content">
+		<item
+			android:id="@+id/action_save"
+			android:icon="@drawable/ic_download"
+			android:title="@string/download"
+			app:showAsAction="ifRoom|withText" />
 
+		<item
+			android:id="@+id/action_share"
+			android:icon="?actionModeShareDrawable"
+			android:title="@string/share"
+			app:showAsAction="never" />
+
+		<item
+			android:id="@+id/action_replace_source"
+			android:icon="@drawable/ic_replace"
+			android:title="@string/replace_source"
+			app:showAsAction="ifRoom|withText" />
+
+		<item
+			android:id="@+id/action_mark_current"
+			android:icon="@drawable/ic_eye_check"
+			android:title="@string/tmk_mark_read"
+			app:showAsAction="never" />
+
+		<item
+			android:id="@+id/action_tomeki_hide"
+			android:icon="@drawable/ic_visibility_off"
+			android:title="@string/tomeki_hide_from_library"
+			app:showAsAction="never" />
+	</group>
+
+	<group android:id="@+id/tmk_group_remove">
+		<item
+			android:id="@+id/action_remove"
+			android:icon="@drawable/ic_delete"
+			android:title="@string/tmk_remove_library"
+			app:showAsAction="never" />
+	</group>
 </menu>

@@ -43,7 +43,7 @@ class LocalMangaZipOutput(
 
 	override suspend fun addCover(file: File, type: MimeType?) = mutex.withLock {
 		val name = buildString {
-			append(FILENAME_PATTERN.format(0, 0, 0))
+			append(PageManifest.pageName(0, 0, 0))
 			MimeTypes.getExtension(type)?.let { ext ->
 				append('.')
 				append(ext)
@@ -58,7 +58,7 @@ class LocalMangaZipOutput(
 	override suspend fun addPage(chapter: IndexedValue<MangaChapter>, file: File, pageNumber: Int, type: MimeType?) =
 		mutex.withLock {
 			val name = buildString {
-				append(FILENAME_PATTERN.format(chapter.value.branch.hashCode(), chapter.index + 1, pageNumber))
+				append(PageManifest.pageName(chapter.value.branch.hashCode(), chapter.index + 1, pageNumber))
 				MimeTypes.getExtension(type)?.let { ext ->
 					append('.')
 					append(ext)
@@ -79,8 +79,7 @@ class LocalMangaZipOutput(
 				output.finish()
 			}
 		}
-		rootFile.deleteAwait()
-		output.file.renameTo(rootFile)
+		runInterruptible(Dispatchers.IO) { manifest.verifyAndCommit(output.file, rootFile) }
 		Unit
 	}
 
@@ -118,7 +117,6 @@ class LocalMangaZipOutput(
 
 	companion object {
 
-		private const val FILENAME_PATTERN = "%08d_%04d%04d"
 
 		suspend fun filterChapters(file: File, manga: Manga, idsToRemove: Set<Long>) =
 			runInterruptible(Dispatchers.IO) {

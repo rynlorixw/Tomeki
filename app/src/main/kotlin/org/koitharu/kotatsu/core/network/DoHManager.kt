@@ -15,7 +15,7 @@ class DoHManager(
 	private val settings: AppSettings,
 ) : Dns {
 
-	private val bootstrapClient = OkHttpClient.Builder().cache(cache).build()
+	private val bootstrapClient = OkHttpClient.Builder().addInterceptor(org.koitharu.kotatsu.core.network.OfflineMode).cache(cache).build()
 
 	private var cachedDelegate: Dns? = null
 	private var cachedProvider: DoHProvider? = null

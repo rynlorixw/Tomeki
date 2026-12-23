@@ -1,5 +1,7 @@
 package org.koitharu.kotatsu.main.ui.dashboard
 
+import org.koitharu.kotatsu.core.ui.motion.pressFeedback
+
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -30,11 +32,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
+import coil3.ImageLoader
 import org.koitharu.kotatsu.R
-import org.koitharu.kotatsu.core.util.ext.galleryCoverData
-import org.koitharu.kotatsu.core.util.ext.mangaSourceExtra
-import org.koitharu.kotatsu.core.util.ext.stableMangaCoverKey
+import org.koitharu.kotatsu.core.util.ext.thumbnailRequest
 import org.koitharu.kotatsu.parsers.model.Manga
 
 @Composable
@@ -60,22 +60,21 @@ internal fun DashboardSection(@StringRes title: Int, @StringRes action: Int, onA
 
 @Composable
 internal fun FilledDashboardAction(@DrawableRes icon: Int, @StringRes description: Int, onClick: () -> Unit) {
-	FilledIconButton(onClick = onClick) {
+	FilledIconButton(modifier = Modifier.pressFeedback(), onClick = onClick) {
 		Icon(painterResource(icon), stringResource(description))
 	}
 }
 
 @Composable
-internal fun DashboardCover(manga: Manga, width: Dp) {
+internal fun DashboardCover(manga: Manga, width: Dp, loader: ImageLoader) {
 	val context = LocalContext.current
-	val request = remember(context, manga) {
-		ImageRequest.Builder(context).data(galleryCoverData(manga.coverUrl, manga))
-			.mangaSourceExtra(manga.source)
-			.stableMangaCoverKey(manga, manga.coverUrl)
-			.build()
+	val request = remember(context, manga.id, manga.source, manga.coverUrl, manga.largeCoverUrl) {
+		thumbnailRequest(context, manga, manga.coverUrl?.takeIf { it.isNotBlank() } ?: manga.largeCoverUrl)
 	}
 	AsyncImage(
 		model = request,
+		imageLoader = loader,
+		error = painterResource(R.drawable.ic_images),
 		contentDescription = null,
 		contentScale = ContentScale.Crop,
 		modifier = Modifier.width(width).aspectRatio(0.72f).clip(MaterialTheme.shapes.small)
@@ -84,14 +83,14 @@ internal fun DashboardCover(manga: Manga, width: Dp) {
 }
 
 @Composable
-internal fun DashboardTitleRow(manga: Manga, onClick: () -> Unit) {
+internal fun DashboardTitleRow(manga: Manga, loader: ImageLoader, onClick: () -> Unit) {
 	Surface(color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium) {
 		Row(
-			modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(8.dp),
+			modifier = Modifier.fillMaxWidth().pressFeedback().clickable(onClick = onClick).padding(8.dp),
 			horizontalArrangement = Arrangement.spacedBy(10.dp),
 			verticalAlignment = Alignment.CenterVertically,
 		) {
-			DashboardCover(manga, width = 38.dp)
+			DashboardCover(manga, width = 38.dp, loader = loader)
 			Text(
 				manga.title,
 				style = MaterialTheme.typography.bodyLarge,

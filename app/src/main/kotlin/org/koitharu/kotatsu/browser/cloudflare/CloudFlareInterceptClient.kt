@@ -48,7 +48,7 @@ class CloudFlareInterceptClient(
 
 			Log.d(TAG, "Intercepting request: ${request.url}")
 
-			val client = OkHttpClient.Builder()
+			val client = OkHttpClient.Builder().addInterceptor(org.koitharu.kotatsu.core.network.OfflineMode)
 				.cookieJar(cookieJar)
 				.connectTimeout(15, TimeUnit.SECONDS)
 				.readTimeout(15, TimeUnit.SECONDS)

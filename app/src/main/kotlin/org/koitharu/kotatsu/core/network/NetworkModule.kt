@@ -12,6 +12,7 @@ import okhttp3.CookieJar
 import okhttp3.OkHttpClient
 import org.koitharu.kotatsu.BuildConfig
 import org.koitharu.kotatsu.core.network.cookies.AndroidCookieJar
+import org.koitharu.kotatsu.core.network.cookies.DeferredCookieJar
 import org.koitharu.kotatsu.core.network.cookies.MutableCookieJar
 import org.koitharu.kotatsu.core.network.cookies.PreferencesCookieJar
 import org.koitharu.kotatsu.core.network.imageproxy.ImageProxyInterceptor
@@ -41,12 +42,12 @@ interface NetworkModule {
 		@Singleton
 		fun provideCookieJar(
 			@ApplicationContext context: Context
-		): MutableCookieJar = runCatching {
-			AndroidCookieJar()
-		}.getOrElse { e ->
-			e.printStackTraceDebug()
-			// WebView is not available
-			PreferencesCookieJar(context)
+		): MutableCookieJar = DeferredCookieJar {
+			runCatching { AndroidCookieJar() }.getOrElse { e ->
+				e.printStackTraceDebug()
+				// WebView is not available
+				PreferencesCookieJar(context)
+			}
 		}
 
 		@Provides
@@ -64,7 +65,7 @@ interface NetworkModule {
 			cookieJar: CookieJar,
 			settings: AppSettings,
 			proxyProvider: ProxyProvider,
-		): OkHttpClient = OkHttpClient.Builder().apply {
+		): OkHttpClient = OkHttpClient.Builder().addInterceptor(org.koitharu.kotatsu.core.network.OfflineMode).apply {
 			assertNotInMainThread()
 			connectTimeout(20, TimeUnit.SECONDS)
 			readTimeout(60, TimeUnit.SECONDS)

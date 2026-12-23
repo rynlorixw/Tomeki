@@ -155,6 +155,10 @@ class AllBookmarksFragment :
 
 	override fun onItemClick(item: Bookmark, view: View) {
 		if (selectionController?.onItemClick(item.pageId) != true) {
+			if (item.chapterId == org.koitharu.kotatsu.bookmarks.data.TITLE_MARKER_CHAPTER) {
+				router.openDetails(item.manga)
+				return
+			}
 			val intent = ReaderIntent.Builder(view.context)
 				.bookmark(item)
 				.incognito()

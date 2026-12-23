@@ -85,7 +85,12 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -291,7 +296,7 @@ private class MenuGeometry(
 private val CardCorner = 24.dp
 // The press highlight sits CardPadding in from every card edge; content is 16dp from the sides.
 private val CardPadding = 4.dp
-private val ItemHeight = 44.dp
+private val ItemHeight = 48.dp
 private val ItemPadding = 12.dp
 private val ScreenMargin = 8.dp
 private val SmallAnchor = 64.dp
@@ -601,14 +606,25 @@ private fun MenuRow(
 				cardCoordinates()?.let { rowTop = it.localPositionOf(coords, Offset.Zero).y }
 			}
 			.fillMaxWidth()
-			.height(ItemHeight)
+			.heightIn(min = ItemHeight)
+			.semantics {
+				when (entry.check) {
+					CheckMark.BOX -> toggleableState = ToggleableState(entry.isChecked)
+					CheckMark.RADIO -> selected = entry.isChecked
+					CheckMark.NONE -> Unit
+				}
+			}
 			.clip(RoundedCornerShape(ItemHeight / 2))
 			.background(if (isFocused) colors.highlight else Color.Transparent)
 			.clickable(
 				interactionSource = interactionSource,
 				indication = LocalIndication.current,
 				enabled = entry.isEnabled,
-				role = Role.Button,
+				role = when (entry.check) {
+					CheckMark.NONE -> Role.Button
+					CheckMark.BOX -> Role.Checkbox
+					CheckMark.RADIO -> Role.RadioButton
+				},
 				onClick = onClick,
 			)
 			.padding(horizontal = ItemPadding),
@@ -617,7 +633,7 @@ private fun MenuRow(
 		if (entry.icon != null || entry.reservesIconSpace) {
 			Box(
 				Modifier
-					.size(22.dp)
+					.size(24.dp)
 					.graphicsLayer {
 						val p = iconProgress.value
 						alpha = p.coerceIn(0f, 1f)
@@ -625,7 +641,14 @@ private fun MenuRow(
 						scaleY = scaleX
 					},
 			) {
-				entry.icon?.let { Image(painter = it, contentDescription = null, contentScale = ContentScale.Inside) }
+				entry.icon?.let {
+					Image(
+						painter = it, contentDescription = null, contentScale = ContentScale.Inside,
+						colorFilter = if (entry.item.groupId == R.id.tmk_group_remove) {
+							androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.error)
+						} else null,
+					)
+				}
 			}
 			Spacer(Modifier.width(ItemPadding))
 		}
@@ -642,8 +665,8 @@ private fun MenuRow(
 			Text(
 				text = entry.title,
 				style = textStyle,
-				color = colors.content,
-				maxLines = 1,
+				color = if (entry.item.groupId == R.id.tmk_group_remove) MaterialTheme.colorScheme.error else colors.content,
+				maxLines = 3,
 				overflow = TextOverflow.Ellipsis,
 				modifier = Modifier.weight(1f),
 			)

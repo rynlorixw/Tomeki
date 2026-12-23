@@ -1,5 +1,6 @@
 package org.koitharu.kotatsu.core.ui
 
+import org.koitharu.kotatsu.backups.ui.restore.RestoreFeedback
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -8,7 +9,6 @@ import org.koitharu.kotatsu.core.prefs.AppSettings
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
-import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
@@ -19,7 +19,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.view.ActionMode
 import androidx.appcompat.widget.Toolbar
-import androidx.core.app.ActivityCompat
 import androidx.core.view.OnApplyWindowInsetsListener
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -30,7 +29,6 @@ import dagger.hilt.android.EntryPointAccessors
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
-import org.koitharu.kotatsu.BuildConfig
 import androidx.core.view.children
 import com.google.android.material.appbar.AppBarLayout
 import org.koitharu.kotatsu.R
@@ -100,9 +98,28 @@ abstract class BaseActivity<B : ViewBinding> :
 			enableEdgeToEdge()
 		}
 		super.onCreate(savedInstanceState)
+		RestoreFeedback.app.observe(this)
+		if (intent.getBooleanExtra(AppRouter.KEY_SCREEN_MOTION, false) && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+			if (Build.VERSION.SDK_INT >= 34) {
+				overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, R.anim.tomeki_enter, R.anim.tomeki_behind)
+				overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, R.anim.tomeki_reveal, R.anim.tomeki_leave)
+			} else if (savedInstanceState == null) {
+				@Suppress("DEPRECATION")
+				overridePendingTransition(R.anim.tomeki_enter, R.anim.tomeki_behind)
+			}
+		}
 		maybePlayRecreateFadeIn()
 		settings.subscribe(statusBarPrefListener)
 		applyStatusBarVisibility(settings.isStatusBarHidden)
+	}
+
+	override fun finish() {
+		super.finish()
+		if (Build.VERSION.SDK_INT < 34 && intent.getBooleanExtra(AppRouter.KEY_SCREEN_MOTION, false) &&
+			android.animation.ValueAnimator.areAnimatorsEnabled()) {
+			@Suppress("DEPRECATION")
+			overridePendingTransition(R.anim.tomeki_reveal, R.anim.tomeki_leave)
+		}
 	}
 
 	override fun onDestroy() {
@@ -277,18 +294,6 @@ abstract class BaseActivity<B : ViewBinding> :
 			dispatchNavigateUp()
 		}
 		return true
-	}
-
-	override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-		if (BuildConfig.DEBUG) {
-			if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
-				ActivityCompat.recreate(this)
-				return true
-			} else if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-				throw RuntimeException("Test crash")
-			}
-		}
-		return super.onKeyDown(keyCode, event)
 	}
 
 	override fun onPreparePanel(featureId: Int, view: View?, menu: Menu): Boolean {

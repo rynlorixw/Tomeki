@@ -1,5 +1,8 @@
 package org.koitharu.kotatsu.favourites.ui.list
 
+import org.koitharu.kotatsu.core.ui.util.ReversibleHandle
+import org.koitharu.kotatsu.favourites.domain.ShelfSelection
+import org.koitharu.kotatsu.favourites.ui.tools.galleryKey
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -9,6 +12,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import org.koitharu.kotatsu.list.ui.model.MangaGridModel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
@@ -52,11 +57,17 @@ import kotlinx.coroutines.flow.SharedFlow
 
 private const val PAGE_SIZE = 32
 
+// Each query returns a prefix (including pinned titles). Grow it geometrically
+// so traversing a big library doesn't remap every previous row every 32 books.
+internal fun nextShelfLimit(loaded: Int): Int =
+    (loaded.toLong() + loaded.coerceIn(PAGE_SIZE, 512)).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+
 @HiltViewModel
 class FavouritesListViewModel @Inject constructor(
 	savedStateHandle: SavedStateHandle,
 	private val repository: FavouritesRepository,
 	private val mangaListMapper: MangaListMapper,
+	db: org.koitharu.kotatsu.core.db.MangaDatabase,
 	private val markAsReadUseCase: MarkAsReadUseCase,
 	quickFilterFactory: FavoritesListQuickFilter.Factory,
 	private val screenSearchQuery: ScreenSearchQuery,
@@ -68,7 +79,7 @@ class FavouritesListViewModel @Inject constructor(
 	val categoryId: Long = savedStateHandle[AppRouter.KEY_ID] ?: NO_ID
 	private val quickFilter = quickFilterFactory.create(categoryId)
 	private val refreshTrigger = MutableStateFlow(Any())
-	private val limit = MutableStateFlow(PAGE_SIZE)
+	private val limit = savedStateHandle.getMutableStateFlow("shelfLimit", PAGE_SIZE)
 	private val isPaginationReady = AtomicBoolean(false)
 
 	val appliedFilterOptions: StateFlow<Set<ListFilterOption>> = quickFilter.appliedOptions
@@ -117,14 +128,60 @@ class FavouritesListViewModel @Inject constructor(
 		appSettings.libraryGenreFilters.mapTo(HashSet()) { ListFilterOption.TagTitle(it) },
 	)
 
-	override val content = combine(
-		observeFavorites(),
-		quickFilter.appliedOptions,
-		observeListModeWithTriggers(),
-		refreshTrigger,
-	) { list, filters, mode, _ ->
-		list.mapList(mode, filters)
-	}.distinctUntilChanged().onEach {
+	// Group once per list change. Chapter updates do not change gallery membership.
+	private val baseRows = combine(
+		observeFavorites(), quickFilter.appliedOptions, observeListModeWithTriggers(), refreshTrigger,
+	) { list, filters, _, _ -> list.mapList(filters) }.distinctUntilChanged()
+
+	private val orderedRows = combine(
+		baseRows, appSettings.shelfSelection.map { it.group }.distinctUntilChanged(),
+	) { cells, groupGalleries ->
+		if (!groupGalleries) return@combine cells
+		val groups = linkedMapOf<String, MutableList<ListModel>>()
+		cells.forEachIndexed { i, cell ->
+			val m = (cell as? MangaGridModel)?.manga
+			val group = if (m != null && (galleryKey(m.publicUrl) ?: galleryKey(m.url, m.source.name)) != null) {
+				m.source.name + "/" + m.title.trim().lowercase().substringBefore(" · ch. ").trim()
+			} else "row:$i"
+			groups.getOrPut(group) { mutableListOf() }.add(cell)
+		}
+		groups.values.flatten()
+	}
+
+	// Retain unchanged cell instances across prefix growth as well as badge updates.
+	// This state belongs to the single upstream collector created by stateIn.
+	private var previousCells: List<ListModel> = emptyList()
+
+	override val content = orderedRows.map { cells ->
+		val ids = cells.mapNotNull { (it as? MangaGridModel)?.id }
+		if (ids.isEmpty()) {
+			previousCells = emptyList()
+			return@map flowOf(cells)
+		}
+		val chunks = ids.chunked(500).map { page ->
+			db.getFavouritesDao().observeShelf(page).distinctUntilChanged().map { rows -> rows.associateBy { it.mangaId } }
+		}
+		// The page index is stable for this exact prefix. Never reuse a row across a sort/filter change.
+		var rendered: List<ListModel> = emptyList()
+		combine(
+			combine(chunks) { it.toList() },
+			appSettings.observeAsFlow(AppSettings.KEY_SHELF) { libraryLayout }.distinctUntilChanged(),
+		) { pages, layout ->
+			var bookIndex = 0
+			cells.mapIndexed { position, cell ->
+				if (cell !is MangaGridModel) return@mapIndexed cell
+				val chapter = pages[bookIndex++ / 500][cell.id]
+				val prior = rendered.getOrNull(position) as? MangaGridModel
+				if (prior != null && prior.layout == layout && prior.shelf == chapter) prior
+				else {
+					val next = cell.copy(shelf = chapter, layout = layout, isSaved = chapter?.downloaded ?: cell.isSaved)
+					val previous = previousCells.getOrNull(position)
+					if (previous is MangaGridModel && previous.id == next.id && previous == next) previous else next
+				}
+			}.also { rendered = it }
+		}
+	}.flattenLatest().distinctUntilChanged().onEach {
+		previousCells = it
 		isPaginationReady.set(true)
 	}.catch {
 		emit(listOf(it.toErrorState(canRetry = false)))
@@ -142,7 +199,7 @@ class FavouritesListViewModel @Inject constructor(
 	override fun toggleFilterOption(option: ListFilterOption) {
 		when {
 			option is ListFilterOption.All -> quickFilter.clearFilter()
-			(categoryId == ID_TRACKING || categoryId == NO_ID) && option is ListFilterOption.TrackingStatus -> {
+			(categoryId == ID_TRACKING || categoryId == NO_ID) && (option is ListFilterOption.TrackingStatus || option == ListFilterOption.Downloaded) -> {
 				if (option in quickFilter.appliedOptions.value) {
 					quickFilter.clearFilter()
 				} else {
@@ -157,6 +214,7 @@ class FavouritesListViewModel @Inject constructor(
 
 	override fun clearFilter() {
 		screenSearchQuery.clear(SearchSuggestionScope.FAVOURITES)
+		appSettings.shelfSelection.value = ShelfSelection()
 		appSettings.libraryGenreFilters = emptySet()
 		quickFilter.clearFilter()
 	}
@@ -214,23 +272,31 @@ class FavouritesListViewModel @Inject constructor(
 
 	fun requestMoreItems() {
 		if (isPaginationReady.compareAndSet(true, false)) {
-			limit.value += PAGE_SIZE
+			limit.value = nextShelfLimit(limit.value)
 		}
 	}
 
 	private suspend fun List<Manga>.mapList(
-		mode: ListMode,
 		filters: Set<ListFilterOption>,
 	): List<ListModel> {
 		val headerChipBar = if (categoryId == ID_TRACKING || categoryId == NO_ID) {
-			quickFilter.filterItem(filters)
+			quickFilter.filterItem(filters)?.let { row ->
+				row.copy(items = row.items.map { chip ->
+					when (chip.data) {
+						is ListFilterOption.All -> chip.copy(titleResId = R.string.tmk_shelf_all_statuses)
+						ListFilterOption.Downloaded -> chip.copy(titleResId = R.string.downloaded)
+						else -> chip
+					}
+				})
+			}
 		} else {
 			null
 		}
 		if (isEmpty()) {
 			// A text filter counts as a filter: the "no favourites yet" copy would otherwise suggest the
 			// list is empty rather than that nothing matched.
-			val hasFilters = filters.isNotEmpty() || screenSearchQuery.query(SearchSuggestionScope.FAVOURITES).value.isNotEmpty()
+			val hasFilters = filters.isNotEmpty() || appSettings.libraryGenreFilters.isNotEmpty() ||
+				appSettings.shelfSelection.value.count > 0 || screenSearchQuery.query(SearchSuggestionScope.FAVOURITES).value.isNotEmpty()
 			return if (!hasFilters) {
 				listOfNotNull(headerChipBar, getEmptyState(hasFilters = false))
 			} else {
@@ -240,8 +306,8 @@ class FavouritesListViewModel @Inject constructor(
 		val pinnedIds = repository.getPinnedIds(categoryId)
 		val result = ArrayList<ListModel>(size + 1)
 		headerChipBar?.let(result::add)
-		mangaListMapper.toListModelList(result, this, mode, MangaListMapper.NO_FAVORITE, pinnedIds)
-		return result
+		mangaListMapper.toListModelList(result, this, ListMode.GRID, MangaListMapper.NO_BADGES, pinnedIds)
+        return result
 	}
 
 	private val libraryFilters
@@ -250,12 +316,18 @@ class FavouritesListViewModel @Inject constructor(
 			persistedGenreFilters,
 			appSettings.observeLibraryVisibility(),
 			ActiveParsers.observe(),
-		) { filters, genres, visibility, _ ->
-			filters + genres + ListFilterOption.Visibility(visibility)
+			appSettings.shelfSelection,
+		) { filters, genres, visibility, _, lens ->
+			filters + genres + ListFilterOption.Visibility(lens.applyTo(visibility)) +
+				listOfNotNull(lens.source?.let { ListFilterOption.Source(it) })
 		}
 
 	fun hideTitles(ids: Set<Long>) {
-		appSettings.hiddenLibraryTitles = appSettings.hiddenLibraryTitles + ids
+		val added = ids - appSettings.hiddenLibraryTitles
+		appSettings.hiddenLibraryTitles = appSettings.hiddenLibraryTitles + added
+		onActionDone.call(ReversibleAction(R.string.hidden_from_shelf, ReversibleHandle {
+			appSettings.hiddenLibraryTitles = appSettings.hiddenLibraryTitles - added
+		}))
 	}
 
 	private fun observeFavorites() = if (categoryId == NO_ID || categoryId == ID_TRACKING) {
@@ -265,7 +337,6 @@ class FavouritesListViewModel @Inject constructor(
 			limit,
 			screenSearchQuery.query(SearchSuggestionScope.FAVOURITES),
 		) { order, filters, limit, searchQuery ->
-			isPaginationReady.set(false)
 			repository.observeAll(categoryId, order, filters, limit, searchQuery)
 		}.flattenLatest()
 	} else {
@@ -282,19 +353,19 @@ class FavouritesListViewModel @Inject constructor(
 		EmptyState(
 			icon = R.drawable.ic_empty_favourites,
 			textPrimary = R.string.nothing_found,
-			textSecondary = R.string.text_empty_holder_secondary_filtered,
+			textSecondary = R.string.no_matches_filter,
 			actionStringRes = R.string.reset_filter,
 		)
 	} else {
 		EmptyState(
 			icon = R.drawable.ic_empty_favourites,
-			textPrimary = R.string.text_empty_holder_primary,
+			textPrimary = R.string.empty_shelf_title,
 			textSecondary = when (categoryId) {
-				NO_ID -> R.string.you_have_not_favourites_yet
+				NO_ID -> R.string.empty_shelf_body
 				ID_TRACKING -> R.string.scrobbling_empty_hint
 				else -> R.string.favourites_category_empty
 			},
-			actionStringRes = 0,
+			actionStringRes = R.string.find_title,
 		)
 	}
 }

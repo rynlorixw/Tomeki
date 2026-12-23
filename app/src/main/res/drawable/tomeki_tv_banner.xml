@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <size android:width="160dp" android:height="90dp" />
+            <solid android:color="#1B1721" />
+        </shape>
+    </item>
+    <item android:width="90dp" android:height="90dp" android:gravity="center"
+        android:drawable="@drawable/tomeki_logo_adaptive" />
+</layer-list>

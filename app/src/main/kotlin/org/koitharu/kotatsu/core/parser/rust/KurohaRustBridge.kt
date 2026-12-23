@@ -7,7 +7,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.Headers
 import org.koitharu.kotatsu.core.exceptions.CloudFlareProtectedException
 import org.koitharu.kotatsu.parsers.exception.NotFoundException
-import org.koitharu.kotatsu.parsers.exception.TooManyRequestExceptions
+import org.koitharu.kotatsu.core.network.HostCooldown
 import org.koitharu.kotatsu.parsers.model.MangaSource
 import java.io.IOException
 
@@ -114,7 +114,9 @@ object KurohaRustBridge {
 		headers: Headers,
 		fallbackUrl: String = "",
 	): List<RustManga> {
+		org.koitharu.kotatsu.core.network.OfflineMode.requireOnline()
 		requireLoaded()
+		HostCooldown.checkUrl(fallbackUrl)
 		val raw = nativePopular(sourceId, page.coerceAtLeast(1))
 		return decodeEnvelope(raw, source, headers, fallbackUrl)
 	}
@@ -128,8 +130,10 @@ object KurohaRustBridge {
 		headers: Headers,
 		fallbackUrl: String = "",
 	): List<RustManga> {
+		org.koitharu.kotatsu.core.network.OfflineMode.requireOnline()
 		requireLoaded()
 		val filtersJson = json.encodeToString(filters)
+		HostCooldown.checkUrl(fallbackUrl)
 		val raw = nativeSearch(sourceId, query, page.coerceAtLeast(1), filtersJson)
 		return decodeEnvelope(raw, source, headers, fallbackUrl)
 	}
@@ -141,7 +145,10 @@ object KurohaRustBridge {
 		headers: Headers,
 		fallbackUrl: String = url,
 	): RustManga {
+		org.koitharu.kotatsu.core.network.OfflineMode.requireOnline()
 		requireLoaded()
+		HostCooldown.checkUrl(url)
+		if (url != fallbackUrl) HostCooldown.checkUrl(fallbackUrl)
 		val raw = nativeDetails(sourceId, url)
 		return decodeEnvelope(raw, source, headers, fallbackUrl)
 	}
@@ -153,7 +160,10 @@ object KurohaRustBridge {
 		headers: Headers,
 		fallbackUrl: String = url,
 	): List<RustChapter> {
+		org.koitharu.kotatsu.core.network.OfflineMode.requireOnline()
 		requireLoaded()
+		HostCooldown.checkUrl(url)
+		if (url != fallbackUrl) HostCooldown.checkUrl(fallbackUrl)
 		val raw = nativeChapters(sourceId, url)
 		return decodeEnvelope(raw, source, headers, fallbackUrl)
 	}
@@ -165,7 +175,10 @@ object KurohaRustBridge {
 		headers: Headers,
 		fallbackUrl: String = url,
 	): List<RustPage> {
+		org.koitharu.kotatsu.core.network.OfflineMode.requireOnline()
 		requireLoaded()
+		HostCooldown.checkUrl(url)
+		if (url != fallbackUrl) HostCooldown.checkUrl(fallbackUrl)
 		val raw = nativePages(sourceId, url)
 		return decodeEnvelope(raw, source, headers, fallbackUrl)
 	}
@@ -176,7 +189,9 @@ object KurohaRustBridge {
 		page: RustPage,
 		headers: Headers,
 	): ByteArray {
+		org.koitharu.kotatsu.core.network.OfflineMode.requireOnline()
 		requireLoaded()
+		HostCooldown.checkUrl(page.imageUrl)
 		val pageJson = json.encodeToString(page)
 		return try {
 			nativeFetchImage(sourceId, pageJson)
@@ -195,7 +210,7 @@ object KurohaRustBridge {
 					throw NotFoundException("HTTP $status", url)
 				}
 				if (status == 429) {
-					throw TooManyRequestExceptions(url, 5000L)
+					throw HostCooldown.nativeLimit(url)
 				}
 			}
 			throw e
@@ -214,14 +229,12 @@ object KurohaRustBridge {
 		}
 		val errMsg = env.error ?: "Unknown Rust engine error"
 		val errUrl = env.url.orEmpty().ifEmpty { fallbackUrl }
-		if (source != null && (env.cloudflare || env.category == "cloudflare_blocked" || env.status == 403)) {
+		if (env.status == 429) throw HostCooldown.nativeLimit(errUrl)
+		if (source != null && (env.cloudflare || env.category == "cloudflare_blocked")) {
 			throw CloudFlareProtectedException(errUrl, source, headers)
 		}
 		if (env.status == 404 || env.status == 410) {
 			throw NotFoundException(errMsg, errUrl)
-		}
-		if (env.status == 429) {
-			throw TooManyRequestExceptions(errUrl, 5000L)
 		}
 		throw IOException(errMsg)
 	}

@@ -1,0 +1,12 @@
+<resources>
+    <string name="tmk_about_project">Tomeki</string>
+    <string name="tmk_about_creator" translatable="false">Rynlorix</string>
+    <string name="tmk_about_privacy_summary">How Tomeki stores and shares data</string>
+    <string name="tmk_about_privacy_body">Tomeki keeps your library, progress and settings on this device. Downloads and backups may be accessible to other apps with access to the folder you chose. Keep backups private.\n\nSearching sources, reading online and loading covers send requests to those sites. They can see your IP address, requests and applicable cookies. Background checks can contact sources for titles you track.\n\nSync, tracking and community features send data to their respective services when enabled. Review their privacy policies before connecting.\n\nYou can disconnect services in Settings. Remove exported files and cloud copies separately where you saved them. Review logs for personal information before sharing.</string>
+    <string name="tmk_about_credits">Credits &amp; licenses</string>
+    <string name="tmk_about_upstream">Kuroha by xrnix</string>
+    <string name="tmk_about_attribution">Original Android project, built on Kotatsu</string>
+    <string name="tmk_about_license">Open source licenses</string>
+    <string name="tmk_about_license_summary">Android · GPL-3.0  •  Rust engine · MIT</string>
+    <string name="tmk_about_license_body">Tomeki is a vibe-coded adaptation of Kuroha by xrnix and contributors. Kuroha builds on Kotatsu. Thank you to the developers and translators of both projects.\n\nThe Android project uses the GNU General Public License version 3. The Rust workspace declares the MIT license. Third-party components retain their own licenses. See the source repository for the license text and original notices.</string>
+</resources>

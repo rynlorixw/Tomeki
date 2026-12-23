@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tmk_shelf_all_statuses">All statuses</string>
+    <string name="tmk_shelf_loaded">Select loaded (%1$d)</string>
+    <string name="tmk_shelf_source_score">Source rating</string>
+    <string name="tmk_shelf_my_score">My rating</string>
+    <string name="tmk_shelf_clear">Clear filters</string>
+    <string name="tmk_shelf_load_more">Show more (%1$d remaining)</string>
+    <string name="tmk_shelf_section_error">Couldn’t load %1$s</string>
+    <string name="tmk_shelf_missing_options">Some filter options could not be loaded.</string>
+    <string name="tmk_shelf_saved">Saved filters</string>
+    <string name="tmk_shelf_previous">Previous saved filters</string>
+    <string name="tmk_shelf_empty">Save a combination of genres, type, site, reading status and grouping. Your sort order stays separate.</string>
+    <string name="tmk_shelf_duplicate">That name is already in use.</string>
+    <string name="tmk_shelf_replace">Update from current filters</string>
+    <string name="tmk_shelf_replace_confirm">Replace the settings in “%1$s” with your current filters?</string>
+    <string name="tmk_shelf_remove_confirm">Remove “%1$s” from saved filters? Your books and reading progress will stay as they are.</string>
+    <string name="tmk_shelf_status_scope">Open All or Tracking to use a saved reading status.</string>
+    <string name="tmk_shelf_unsupported">This saved filter is unavailable. Its data has been kept.</string>
+    <string name="tmk_shelf_write_error">Couldn’t save this change. Reopen saved filters and try again.</string>
+    <string name="tmk_shelf_options">Options for %1$s</string>
+</resources>

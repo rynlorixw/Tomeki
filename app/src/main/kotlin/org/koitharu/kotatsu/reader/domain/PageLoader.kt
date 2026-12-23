@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.net.Uri
-import androidx.annotation.AnyThread
 import androidx.annotation.CheckResult
 import androidx.collection.LongSparseArray
 import androidx.collection.set
@@ -32,6 +31,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -80,8 +80,6 @@ import org.koitharu.kotatsu.parsers.util.runCatchingCancellable
 import org.koitharu.kotatsu.reader.domain.erase.ImageHider
 import org.koitharu.kotatsu.reader.ui.pager.ReaderPage
 import java.io.File
-import java.util.LinkedList
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipFile
 import javax.inject.Inject
 import kotlin.coroutines.AbstractCoroutineContextElement
@@ -107,7 +105,8 @@ class PageLoader @Inject constructor(
 	val loaderScope = lifecycle.lifecycleScope + InternalErrorHandler() + Dispatchers.Default
 
 	private val tasks = LongSparseArray<ProgressDeferred<Uri, Float>>()
-	private val slots = DownloadSlots()
+	// Leave a slot for a newly visible page even with three background requests in flight.
+	private val slots = DownloadSlots(maxOnScreen = 4, maxAhead = 3)
 
 	/** How many views each page is in. A download only stops when nothing wants it any more. */
 	private val boundPages = LongSparseArray<Int>()
@@ -117,18 +116,14 @@ class PageLoader @Inject constructor(
 	private val oniSagaSemaphore = Semaphore(ONISAGA_PREFETCH_LIMIT + 1)
 	private val oniSagaPrefetchSemaphore = Semaphore(ONISAGA_PREFETCH_LIMIT)
 	private val convertLock = Mutex()
-	private val prefetchLock = Mutex()
 
 	@Volatile
 	private var repository: MangaRepository? = null
-	private val prefetchQueue = LinkedList<MangaPage>()
-	private val counter = AtomicInteger(0)
-	private var prefetchQueueLimit = PREFETCH_LIMIT_DEFAULT // TODO adaptive
 	private val edgeDetector = EdgeDetector(context)
 
-	fun isPrefetchApplicable(): Boolean {
-		return repository is CachingMangaRepository
-			&& settings.isPagesPreloadEnabled
+	private fun isPrefetchApplicable(source: MangaSource): Boolean {
+		return settings.isPagesPreloadEnabled
+			&& getRepository(source) is CachingMangaRepository
 			&& !context.isPowerSaveMode()
 			&& !isLowRam()
 	}
@@ -156,7 +151,7 @@ class PageLoader @Inject constructor(
 				boundPages[pageId] = count
 			} else {
 				boundPages.remove(pageId)
-				cancelIfUnfinished(pageId)
+				if (pageId !in prefetching) cancelIfUnfinished(pageId)
 			}
 		}
 	}
@@ -169,45 +164,35 @@ class PageLoader @Inject constructor(
 		}
 	}
 
-	@AnyThread
-	fun prefetch(pages: List<ReaderPage>) = loaderScope.launch {
-		prefetchLock.withLock {
-			// Only what is ahead from here: whoever jumps somewhere else has no use for what was ahead of where they were
-			val wanted = pages.mapTo(HashSet()) { it.id }
-			prefetchQueue.removeAll { it.id !in wanted }
-			synchronized(tasks) {
-				val iterator = prefetching.iterator()
-				while (iterator.hasNext()) {
-					val id = iterator.next()
-					val task = tasks[id]
-					if (task == null || task.isCompleted) {
-						iterator.remove()
-					} else if (id !in wanted && boundPages[id] == null) {
-						iterator.remove()
-						cancelIfUnfinished(id)
-					}
+	// Called from the serialized page-change job on Dispatchers.Default. DownloadSlots
+	// admits the nearest pages first and promotes them when they become visible.
+	fun prefetch(pages: List<ReaderPage>, visible: List<ReaderPage>) {
+		val ahead = pages.takeIf { it.isNotEmpty() && isPrefetchApplicable(it.first().source) }.orEmpty()
+		val wanted = ahead.map { it.id }
+		synchronized(tasks) {
+			slots.setAhead(wanted)
+			// Unbound pages stay in the disk cache. Don't retain a completed
+			// coroutine and progress flow for every page in a long session.
+			if (tasks.size() > 32) {
+				for (i in tasks.size() - 1 downTo 0) {
+					val id = tasks.keyAt(i)
+					if (tasks.valueAt(i).isCompleted && boundPages[id] == null &&
+						id !in wanted && visible.none { it.id == id }) tasks.removeAt(i)
 				}
 			}
-			for (page in pages.asReversed()) {
-				val isLoading = synchronized(tasks) {
-					tasks[page.id]?.takeIf { it.isValid() }?.isCancelled == false
-				}
-				if (isLoading || prefetchQueue.any { it.id == page.id }) {
-					continue
-				}
-				prefetchQueue.offerFirst(page.toMangaPage())
-				val queueLimit = if (page.source.isOniSaga()) {
-					ONISAGA_PREFETCH_LIMIT
-				} else {
-					prefetchQueueLimit
-				}
-				while (prefetchQueue.size > queueLimit) {
-					prefetchQueue.pollLast()
+			for (id in prefetching) {
+				if (id !in wanted && boundPages[id] == null && visible.none { it.id == id }) {
+					cancelIfUnfinished(id)
 				}
 			}
-		}
-		if (counter.get() == 0) {
-			onIdle()
+			prefetching.clear()
+			prefetching.addAll(wanted)
+			for (page in ahead) {
+				val task = tasks[page.id]
+				if (task == null || task.isCancelled || !task.isValid()) {
+					tasks[page.id] = loadPageAsyncImpl(page.toMangaPage(), skipCache = false, isPrefetch = true)
+				}
+			}
 		}
 	}
 
@@ -218,6 +203,8 @@ class PageLoader @Inject constructor(
 		}
 		val request = ImageRequest.Builder(context)
 			.data(preview)
+			.size(512, 512)
+			.precision(coil3.size.Precision.INEXACT)
 			.mangaSourceExtra(page.source)
 			.transformations(TrimTransformation())
 			.build()
@@ -308,7 +295,10 @@ class PageLoader @Inject constructor(
 		if (uri.isZipUri()) {
 			ZipFile(uri.schemeSpecificPart).use { zip ->
 				val entry = zip.getEntry(uri.fragment)
-				context.ensureRamAtLeast(entry.size * 2)
+				val estimate = zip.getInputStream(entry).use {
+					BitmapDecoderCompat.estimateDecodedSize(it, entry.size)
+				}
+				context.ensureRamAtLeast(estimate)
 				zip.getInputStream(entry).use {
 					BitmapDecoderCompat.decode(it, MimeTypes.getMimeTypeFromExtension(entry.name))
 				}
@@ -333,25 +323,11 @@ class PageLoader @Inject constructor(
 	suspend fun invalidate(clearCache: Boolean) {
 		synchronized(tasks) {
 			tasks.clear()
+			prefetching.clear()
 		}
 		loaderScope.cancelChildrenAndJoin()
 		if (clearCache) {
 			cache.clear()
-		}
-	}
-
-	private fun onIdle() = loaderScope.launch {
-		prefetchLock.withLock {
-			while (prefetchQueue.isNotEmpty()) {
-				val page = prefetchQueue.pollFirst() ?: return@launch
-				synchronized(tasks) {
-					val task = tasks[page.id]?.takeIf { it.isValid() }
-					if (task?.isCancelled != false) {
-						tasks[page.id] = loadPageAsyncImpl(page, skipCache = false, isPrefetch = true)
-						prefetching += page.id
-					}
-				}
-			}
 		}
 	}
 
@@ -364,19 +340,7 @@ class PageLoader @Inject constructor(
 		val deferred = loaderScope.async(
 			start = if (isPrefetch) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT,
 		) {
-			counter.incrementAndGet()
-			try {
-				loadPageImpl(
-					page = page,
-					progress = progress,
-					isPrefetch = isPrefetch,
-					skipCache = skipCache,
-				)
-			} finally {
-				if (counter.decrementAndGet() == 0) {
-					onIdle()
-				}
-			}
+			loadPageImpl(page, progress, isPrefetch, skipCache)
 		}
 		return ProgressDeferred(deferred, progress)
 	}
@@ -418,6 +382,8 @@ class PageLoader @Inject constructor(
 		skipCache: Boolean,
 	): Uri {
 		val load: suspend () -> Uri = {
+			// Reserve slots in page order, then leave the task registry lock before doing I/O.
+			if (isPrefetch) yield()
 			captchaAutoResolveCoordinator.runWithVerification(
 				source = page.source,
 				mayStartVerification = !isPrefetch,
@@ -455,7 +421,9 @@ class PageLoader @Inject constructor(
 			uri.isFileUri() -> uri
 			else -> {
 				if (isPrefetch) {
-					downloadSlowdownDispatcher.delay(page.source)
+					downloadSlowdownDispatcher.delay(page.source) { remaining ->
+						slots.waitWhileOffScreen(page.id, remaining)
+					}
 				}
 				val repo = getRepository(page.source)
 				val response = repo.getImageStream(pageUrl, page) ?: run {
@@ -516,7 +484,6 @@ class PageLoader @Inject constructor(
 	companion object {
 
 		private const val PROGRESS_UNDEFINED = -1f
-		private const val PREFETCH_LIMIT_DEFAULT = 6
 		private const val ONISAGA_PREFETCH_LIMIT = 5
 		private const val PREFETCH_MIN_RAM_MB = 80L
 

@@ -92,13 +92,10 @@ impl MangaSource for ConfiguredSource {
     }
 
     async fn fetch_image(&self, page: &Page) -> Result<ImageData> {
-        let resolved;
-        let page = if self.cfg.engine == Some(model::CmsEngine::GalleryAdults) && tier1::galleryadults::is_reader_url(&page.image_url) {
-            resolved = tier1::galleryadults::reader_image(&self.http, &self.cfg, page).await?;
-            &resolved
-        } else {
-            page
-        };
+        if self.cfg.engine == Some(model::CmsEngine::GalleryAdults) && tier1::galleryadults::is_reader_url(&page.image_url) {
+            let (image, alternate) = tier1::galleryadults::reader_image(&self.http, &self.cfg, page).await?;
+            return self.http.fetch_reader_image(&image, alternate, &self.cfg.headers, &self.cfg.base_url).await;
+        }
         self.http
             .fetch_image(page, &self.cfg.headers, &self.cfg.base_url)
             .await

@@ -60,7 +60,7 @@ class AllBookmarksViewModel @Inject constructor(
 	fun savePages(pageSaveHelper: PageSaveHelper, ids: Set<Long>) {
 		launchLoadingJob(Dispatchers.Default) {
 			val tasks = content.value.mapNotNull {
-				if (it !is Bookmark || it.pageId !in ids) return@mapNotNull null
+				if (it !is Bookmark || it.chapterId == org.koitharu.kotatsu.bookmarks.data.TITLE_MARKER_CHAPTER || it.pageId !in ids) return@mapNotNull null
 				PageSaveHelper.Task(
 					manga = it.manga,
 					chapterId = it.chapterId,
@@ -68,6 +68,7 @@ class AllBookmarksViewModel @Inject constructor(
 					page = it.toMangaPage(),
 				)
 			}
+			if (tasks.isEmpty()) return@launchLoadingJob
 			val dest = pageSaveHelper.save(tasks)
 			val msg = if (dest.size == 1) R.string.page_saved else R.string.pages_saved
 			onActionDone.call(ReversibleAction(msg, null))

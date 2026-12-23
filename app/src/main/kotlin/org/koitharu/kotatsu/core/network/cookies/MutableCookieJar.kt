@@ -19,3 +19,16 @@ interface MutableCookieJar : CookieJar {
 
 	suspend fun clear(): Boolean
 }
+
+/** Creating the platform cookie store starts WebView. Local books don't need it. */
+internal class DeferredCookieJar(factory: () -> MutableCookieJar) : MutableCookieJar {
+	private val delegate by lazy(factory)
+
+	override fun loadForRequest(url: HttpUrl) = delegate.loadForRequest(url)
+
+	override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = delegate.saveFromResponse(url, cookies)
+
+	override fun removeCookies(url: HttpUrl, predicate: Predicate<Cookie>?) = delegate.removeCookies(url, predicate)
+
+	override suspend fun clear() = delegate.clear()
+}

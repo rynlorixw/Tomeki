@@ -4,6 +4,8 @@ use crate::http::HttpClient;
 use crate::model::{Chapter, Manga, Page, SourceConfig};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::sync::Arc;
+use tokio::sync::OnceCell;
 
 fn base(cfg: &SourceConfig) -> &str {
     cfg.base_url.trim_end_matches('/')
@@ -204,6 +206,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn validates_image_mirrors() {
+        let a = "https://i1.nhentai.net/galleries/123/2.png";
+        assert!(same_page_mirror(a, &a.replace("i1.", "i2.")));
+        for bad in [a.to_owned(), a.replace("i1.", "i2.evil."), a.replace("i1.", "i2.").replace("https:", "http:"),
+                    a.replace("i1.", "i2.").replace("2.png", "3.png"), a.replace("i1.", "i2.").replace("123", "456")] {
+            assert!(!same_page_mirror(a, &bad));
+        }
+    }
+
+    #[test]
+    fn credits_ignore_categories_groups_and_counts() {
+        let doc = parse_html(r#"<div><a href="/groups/"><span class="name">group</span> 127.9k</a>
+          <a href="/group/studio/">Studio</a><a href="/artist/a/"><span class="name">Artist A</span><span class="count">123</span></a>
+          <a href="/artist/b/">Artist B</a><a href="/artist/b/">Artist B</a></div>"#);
+        assert_eq!(gallery_artists(doc.root_element(), true).as_deref(), Some("Artist A\nArtist B"));
+    }
+
+    #[test]
+    fn group_only_is_not_an_artist() {
+        let doc = parse_html(r#"<a href="/artists/">artists</a><a href="/group/studio/">Studio</a>"#);
+        assert_eq!(gallery_artists(doc.root_element(), true), None);
+        assert_eq!(gallery_artists(doc.root_element(), false).as_deref(), Some("Studio"));
+    }
+
+    #[test]
     fn reads_gallery_reader_links() {
         let doc = parse_html(r##"<div id="info"><h1>Test</h1></div><div id="thumbnail-container"><a href="/g/123/1/">1</a><a href="/g/123/2/">2</a><a href="/g/999/3/">Other</a></div>"##);
         let pages = reader_pages(&doc, "https://nhentai.net/g/123/");
@@ -302,11 +329,14 @@ pub async fn search(
 }
 
 // The detail, chapter and reader calls all request the same gallery document.
+type ReaderImage = (Page, Option<String>);
+
 pub(crate) struct GalleryPreview {
     url: String,
     created: std::time::Instant,
     pages: Vec<Page>,
-    first_image: Option<tokio::task::JoinHandle<Result<Page>>>,
+    first_image: Option<tokio::task::JoinHandle<Result<ReaderImage>>>,
+    resolved: HashMap<String, Arc<OnceCell<ReaderImage>>>,
 }
 
 impl GalleryPreview {
@@ -325,6 +355,11 @@ fn remember_gallery(http: &HttpClient, cfg: &SourceConfig, url: &str, doc: &scra
     let client = http.clone();
     let config = cfg.clone();
     if let Ok(mut cache) = http.gallery.lock() {
+        if cache.as_ref().is_some_and(|entry| entry.matches(url)
+            && entry.pages.len() == pages.len()
+            && entry.pages.iter().zip(&pages).all(|(a, b)| a.image_url == b.image_url)) {
+            return;
+        }
         if let Some(task) = cache.as_mut().and_then(|entry| entry.first_image.take()) {
             task.abort();
         }
@@ -335,8 +370,36 @@ fn remember_gallery(http: &HttpClient, cfg: &SourceConfig, url: &str, doc: &scra
             created: std::time::Instant::now(),
             pages,
             first_image: Some(task),
+            resolved: HashMap::new(),
         });
     }
+}
+
+fn gallery_artists(info: scraper::ElementRef<'_>, strict: bool) -> Option<String> {
+    let mut artists = Vec::new();
+    for link in select_in(info, "a[href*='/artist']") {
+        let href = link.value().attr("href")?;
+        let path = href.split(['?', '#']).next().unwrap_or_default().trim_end_matches('/');
+        let mut parts = path.rsplit('/');
+        let slug = parts.next().unwrap_or_default();
+        if slug.is_empty() || !matches!(parts.next(), Some("artist" | "artists")) {
+            continue;
+        }
+        let label = select_in(link, ".name").first().copied().unwrap_or(link);
+        let text = label.text().filter(|node| {
+            !node.trim().is_empty()
+        }).collect::<Vec<_>>().join(" ");
+        let name = clean_text(&text);
+        if !name.is_empty() && !artists.contains(&name) {
+            artists.push(name);
+        }
+    }
+    if artists.is_empty() && !strict {
+        // Preserve the group fallback for other gallery engines.
+        return select_in(info, "a[href*='/group/'], a[href*='/groups/']").into_iter()
+            .map(|a| clean_text(&a.text().collect::<String>())).find(|s| !s.is_empty());
+    }
+    (!artists.is_empty()).then(|| artists.join("\n"))
 }
 
 pub async fn details(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result<Manga> {
@@ -372,14 +435,7 @@ pub async fn details(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result
             genres.push(t);
         }
     }
-    let mut author = None;
-    for a in select_in(info, "a[href*='/artist'], a[href*='/group']") {
-        let t = clean_text(&a.text().collect::<String>());
-        if !t.is_empty() {
-            author = Some(t);
-            break;
-        }
-    }
+    let author = gallery_artists(info, is_nhentai(cfg));
     Ok(Manga {
         id: url.to_string(),
         title,
@@ -440,29 +496,63 @@ fn reader_pages(doc: &scraper::Html, gallery: &str) -> Vec<Page> {
         }).collect()
 }
 
-pub async fn reader_image(http: &HttpClient, cfg: &SourceConfig, page: &Page) -> Result<Page> {
-    let pending = http.gallery.lock().ok().and_then(|mut cache| {
+pub async fn reader_image(http: &HttpClient, cfg: &SourceConfig, page: &Page) -> Result<ReaderImage> {
+    // A retry or concurrent download can reuse the same short-lived, resolved URL.
+    // Never hold the gallery mutex over the network or retain a failed lookup.
+    let cell = http.gallery.lock().ok().and_then(|mut cache| {
         let entry = cache.as_mut()?;
-        if entry.matches(page.referer.as_deref()?) && entry.pages.first()?.image_url == page.image_url {
-            entry.first_image.take()
-        } else {
-            None
+        if !entry.matches(page.referer.as_deref()?) || entry.pages.get(page.index)?.image_url != page.image_url {
+            return None;
         }
+        Some(entry.resolved.entry(page.image_url.clone()).or_default().clone())
     });
-    if let Some(task) = pending {
-        if let Ok(Ok(image)) = task.await {
-            return Ok(image);
+    let Some(cell) = cell else { return resolve_image(http, cfg, page).await };
+    cell.get_or_try_init(|| async {
+        if page.index == 0 {
+            let pending = http.gallery.lock().ok().and_then(|mut cache| {
+                let entry = cache.as_mut()?;
+                if !Arc::ptr_eq(entry.resolved.get(&page.image_url)?, &cell) { return None; }
+                entry.first_image.take()
+            });
+            if let Some(task) = pending {
+                if let Ok(image) = task.await { return image; }
+            }
         }
-    }
-    resolve_image(http, cfg, page).await
+        resolve_image(http, cfg, page).await
+    }).await.cloned()
 }
 
-async fn resolve_image(http: &HttpClient, cfg: &SourceConfig, page: &Page) -> Result<Page> {
+async fn resolve_image(http: &HttpClient, cfg: &SourceConfig, page: &Page) -> Result<(Page, Option<String>)> {
     let html = http.get_text(&page.image_url, &cfg.headers, page.referer.as_deref()).await?;
     let doc = parse_html(&html);
-    let image_url = select(&doc, "#image-container img").into_iter().find_map(|img| image_attr(cfg, img))
+    let (img, image_url) = select(&doc, "#image-container img").into_iter()
+        .find_map(|img| image_attr(cfg, img).map(|url| (img, url)))
         .ok_or_else(|| SourceError::ParseMismatch(format!("Reader image missing at {}", page.image_url)))?;
-    Ok(Page { image_url, referer: Some(page.image_url.clone()), ..page.clone() })
+    let alternate = if is_nhentai(cfg) {
+        ["src", "data-src", "data-cfsrc", "data-lazy-src", "srcset"].into_iter()
+            .filter_map(|attr| img.value().attr(attr))
+            .flat_map(|value| value.split(','))
+            .filter_map(|entry| entry.split_whitespace().next())
+            .map(|candidate| abs(cfg, candidate))
+            .find(|candidate| same_page_mirror(&image_url, candidate))
+    } else {
+        None
+    };
+    Ok((Page { image_url, referer: Some(page.image_url.clone()), ..page.clone() }, alternate))
+}
+
+// Only accept a second origin actually advertised by the same reader image.
+// Never guess CDN names or change an image path, query, or transformation.
+fn same_page_mirror(primary: &str, candidate: &str) -> bool {
+    let (Ok(a), Ok(b)) = (url::Url::parse(primary), url::Url::parse(candidate)) else { return false };
+    let valid = |u: &url::Url| {
+        u.scheme() == "https" && u.port().is_none() && u.username().is_empty() && u.password().is_none()
+            && u.host_str().and_then(|h| h.strip_suffix(".nhentai.net"))
+                .and_then(|h| h.strip_prefix('i')).is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+    };
+    valid(&a) && valid(&b) && a.host_str() != b.host_str()
+        && a.path().starts_with("/galleries/") && a.path() == b.path()
+        && a.query() == b.query() && a.fragment() == b.fragment()
 }
 
 fn input_value(doc: &scraper::Html, id: &str) -> String {

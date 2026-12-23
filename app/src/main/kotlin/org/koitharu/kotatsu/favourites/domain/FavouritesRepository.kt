@@ -87,28 +87,13 @@ class FavouritesRepository @Inject constructor(
 		searchQuery: String,
 		categoryId: Long? = null,
 	): Flow<List<Manga>> {
-		val visibility = filters.filterIsInstance<ListFilterOption.Visibility>().firstOrNull()
-		val localFilters = if (visibility == null) filters else filters - visibility
-		val titles = if (categoryId == null) {
-			localObserver.observeAll(order, localFilters, limit)
+		// Apply visibility, source and search to the original title before replacing
+		// its source with local storage and before limiting the results.
+		return if (categoryId == null) {
+			localObserver.observeAll(order, filters, limit, searchQuery)
 		} else {
-			localObserver.observeAll(categoryId, order, localFilters, limit)
+			localObserver.observeAll(categoryId, order, filters, limit, searchQuery)
 		}
-		return titles.filterByTitle(searchQuery).map { list ->
-			if (visibility == null) list else list.filter {
-				visibility.visibility.isHidden(it) == visibility.showHidden
-			}
-		}
-	}
-
-	/**
-	 * The on-device observer reads the filesystem index rather than the favourites table, so it cannot
-	 * take a SQL predicate; narrow it in memory instead.
-	 */
-	private fun Flow<List<Manga>>.filterByTitle(query: String): Flow<List<Manga>> = if (query.isEmpty()) {
-		this
-	} else {
-		map { list -> list.filter { it.title.contains(query, ignoreCase = true) } }
 	}
 
 	suspend fun getManga(categoryId: Long): List<Manga> {
@@ -148,6 +133,10 @@ class FavouritesRepository @Inject constructor(
 		return db.getFavouritesDao().observeMangaCount()
 			.distinctUntilChanged()
 	}
+
+	suspend fun filterValues(tracking: Boolean, tags: Boolean) = db.getFavouritesDao().filterValues(
+		ListFilterOption.Visibility(settings.libraryVisibility), settings.isNsfwContentDisabled, tracking, tags,
+	)
 
 	suspend fun findPopularTagTitles(categoryId: Long, limit: Int): List<String> {
 		return db.getFavouritesDao().run {
@@ -340,24 +329,29 @@ class FavouritesRepository @Inject constructor(
 		}
 	}
 
-	suspend fun removeFromFavourites(ids: Collection<Long>): ReversibleHandle {
-		db.withTransaction {
-			for (id in ids) {
-				db.getFavouritesDao().delete(mangaId = id)
-			}
-			db.getChaptersDao().gc()
-		}
-		return ReversibleHandle { recoverToFavourites(ids) }
-	}
+	suspend fun removeFromFavourites(ids: Collection<Long>): ReversibleHandle = removeMemberships(ids, null)
 
-	suspend fun removeFromCategory(categoryId: Long, ids: Collection<Long>): ReversibleHandle {
-		db.withTransaction {
-			for (id in ids) {
-				db.getFavouritesDao().delete(categoryId = categoryId, mangaId = id)
+	suspend fun removeFromCategory(categoryId: Long, ids: Collection<Long>): ReversibleHandle =
+		removeMemberships(ids, categoryId)
+
+	private suspend fun removeMemberships(ids: Collection<Long>, categoryId: Long?): ReversibleHandle {
+		val dao = db.getFavouritesDao()
+		val stamp = System.currentTimeMillis()
+		val removed = db.withTransaction {
+			ids.distinct().chunked(500).flatMap { batch ->
+				val targets = dao.removalTargets(batch, categoryId)
+				dao.removeActive(batch, categoryId, stamp)
+				targets
 			}
-			db.getChaptersDao().gc()
 		}
-		return ReversibleHandle { recoverToCategory(categoryId, ids) }
+		// Keep chapter metadata for the undo window. Scheduled cleanup handles unreferenced titles.
+		return ReversibleHandle {
+			db.withTransaction {
+				for (row in removed) {
+					dao.undoRemoval(row.mangaId, row.categoryId, stamp, row.createdAt, row.isPinned, row.sortKey)
+				}
+			}
+		}
 	}
 
 	suspend fun setPinned(mangaIds: Collection<Long>, categoryId: Long, isPinned: Boolean) {
@@ -392,22 +386,6 @@ class FavouritesRepository @Inject constructor(
 	suspend fun getMostUpdatedCategories(limit: Int): List<FavouriteCategory> {
 		return db.getFavouriteCategoriesDao().getMostUpdatedCategories(limit).map {
 			it.toFavouriteCategory()
-		}
-	}
-
-	private suspend fun recoverToFavourites(ids: Collection<Long>) {
-		db.withTransaction {
-			for (id in ids) {
-				db.getFavouritesDao().recover(mangaId = id)
-			}
-		}
-	}
-
-	private suspend fun recoverToCategory(categoryId: Long, ids: Collection<Long>) {
-		db.withTransaction {
-			for (id in ids) {
-				db.getFavouritesDao().recover(mangaId = id, categoryId = categoryId)
-			}
 		}
 	}
 }

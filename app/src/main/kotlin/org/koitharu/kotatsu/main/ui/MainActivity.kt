@@ -7,8 +7,6 @@ import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.content.res.ColorStateList
 import android.os.Build
 import android.os.Bundle
-import android.os.Process
-import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.MarginLayoutParams
@@ -111,7 +109,6 @@ import org.koitharu.kotatsu.search.ui.suggestion.adapter.SearchSuggestionAdapter
 import javax.inject.Inject
 import kotlin.math.roundToInt
 
-private const val COLD_START_MAX_MS = 3000L
 
 @AndroidEntryPoint
 class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNavOwner, ListCheckpointOwner,
@@ -139,6 +136,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 	private val shrinkFabRunnable = Runnable { viewBinding.fab?.shrink() }
 	private var navSystemBarBottom: Int = 0
 	private var barBlur: BarBlur? = null
+	private var shelfScrolling = false
 	private var activeScreenFilter: String = ""
 
 	private val voiceInputLauncher = registerForActivityResult(VoiceInputContract()) { text ->
@@ -170,10 +168,6 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 		setContentView(ActivityMainBinding.inflate(layoutInflater))
 
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && savedInstanceState == null && isTaskRoot) {
-			val now = SystemClock.uptimeMillis()
-			val introStart = Process.getStartUptimeMillis().takeIf { now - it < COLD_START_MAX_MS } ?: now
-			val introEnd = introStart + resources.getInteger(R.integer.splash_screen_duration)
-			splash.setKeepOnScreenCondition { SystemClock.uptimeMillis() < introEnd }
 			splash.setOnExitAnimationListener { splashScreenViewProvider ->
 				val fadeOut = ObjectAnimator.ofFloat(
 					splashScreenViewProvider.view,
@@ -182,7 +176,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 					0f
 				).apply {
 					interpolator = FastOutSlowInInterpolator()
-					duration = 300L
+					duration = org.koitharu.kotatsu.core.ui.motion.TomekiMotion.PRESS.toLong()
 					doOnEnd { splashScreenViewProvider.remove() }
 				}
 				fadeOut.start()
@@ -235,7 +229,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 			lifecycleScope.launch {
 				kurohaSourcesManager.status.first { !it.isLoading }
 				withResumed {
-					if (!kurohaSourcesManager.isActivated) {
+					if (!kurohaSourcesManager.isActivated && !settings.isSourceSetupDeferred) {
 						SourceRepoActivationDialogFragment.show(supportFragmentManager)
 					}
 				}
@@ -263,7 +257,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 			navigationDelegate.observeTitle().observe(this) { tv.text = it }
 		}
 
-		addMainOverflowMenuProvider(MainMenuProvider(router, viewModel))
+		addMainOverflowMenuProvider(MainMenuProvider(this, router, viewModel))
 
 		val exitCallback = ExitCallback(this, viewBinding.container)
 		onBackPressedDispatcher.addCallback(exitCallback)
@@ -333,7 +327,21 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 			else -> SearchSuggestionScope.ALL
 		}
 		searchSuggestionViewModel.setScope(scope)
-		val hintRes = if (isLibrary) R.string.search_library else R.string.search_manga
+		val browse = fragment as? org.koitharu.kotatsu.discover.ui.DiscoverFragment
+		val hintRes = when {
+			isLibrary -> R.string.search_library
+			browse != null -> R.string.smart_address
+			else -> R.string.search_manga
+		}
+		// Material binds SearchView to the bar during attachment. Install the tab-specific
+		// action afterwards, looking up the current tab so it cannot outlive its fragment.
+		viewBinding.searchBar.post {
+			viewBinding.searchBar.setOnClickListener {
+				val active = navigationDelegate.primaryFragment
+				if (active is org.koitharu.kotatsu.discover.ui.DiscoverFragment) active.openSmartSearch()
+				else viewBinding.searchView.show()
+			}
+		}
 		viewBinding.searchBar.hint = getString(hintRes)
 		viewBinding.searchView.hint = getString(hintRes)
 	}
@@ -429,7 +437,9 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 			(barsInsets.top * StatusBarScrim.HEIGHT_FACTOR).roundToInt()
 		}
 		viewBinding.statusBarScrim.updateLayoutParams { height = statusBarZone }
-		barBlur?.statusBarZone = statusBarZone.toFloat()
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+			barBlur?.statusBarZone = statusBarZone.toFloat()
+		}
 		updateContainerBottomMargin()
 
 		val hasRail = viewBinding.navRail != null
@@ -762,10 +772,20 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), AppBarOwner, BottomNav
 		}
 	}
 
+	// The runtime blur otherwise composites the entire moving grid into a new
+	// offscreen layer each frame. Keep the system bar scrim while the grid moves.
+	internal fun onShelfScrollChanged(scrolling: Boolean) {
+		if (shelfScrolling == scrolling) return
+		shelfScrolling = scrolling
+		onBarBlurChanged()
+	}
+
 	private fun onBarBlurChanged() {
-		val blur = barBlur
-		blur?.isEnabled = settings.isBarBlurEnabled
-		viewBinding.statusBarScrim.isVisible = blur?.isEnabled != true
+		val enabled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+			barBlur?.isEnabled = !shelfScrolling && settings.isBarBlurEnabled
+			barBlur?.isEnabled == true
+		} else false
+		viewBinding.statusBarScrim.isVisible = !enabled
 	}
 
 	private fun updateContainerBottomMargin() {

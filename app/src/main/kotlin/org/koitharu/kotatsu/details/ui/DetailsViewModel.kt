@@ -1,5 +1,6 @@
 package org.koitharu.kotatsu.details.ui
 
+import kotlinx.coroutines.flow.onCompletion
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -64,6 +65,8 @@ import org.koitharu.kotatsu.discover.data.DiscoverDismissals
 import org.koitharu.kotatsu.discover.data.DismissedIndex
 import org.koitharu.kotatsu.discover.domain.MangaDismisser
 import javax.inject.Inject
+import javax.inject.Provider
+import org.koitharu.kotatsu.core.model.isLocal
 
 @HiltViewModel
 class DetailsViewModel @Inject constructor(
@@ -81,7 +84,7 @@ class DetailsViewModel @Inject constructor(
 	private val detailsLoadUseCase: DetailsLoadUseCase,
 	private val progressUpdateUseCase: ProgressUpdateUseCase,
 	private val readingTimeUseCase: ReadingTimeUseCase,
-	private val pagePreloader: PagePreloader,
+	private val pagePreloader: Provider<PagePreloader>,
 	statsRepository: StatsRepository,
 	private val dismisser: MangaDismisser,
 	dismissals: DiscoverDismissals,
@@ -98,6 +101,13 @@ class DetailsViewModel @Inject constructor(
 
 	private val intent = MangaIntent(savedStateHandle)
 	private var loadingJob: Job
+
+	val sourceFailed = MutableStateFlow(false)
+	val coverRefreshes = MutableStateFlow(0)
+	// Once stored chapters can be read, let the initial metadata refresh finish quietly.
+	val showLoading = combine(isLoading, mangaDetails, coverRefreshes) { loading, details, manual ->
+		loading && (manual > 0 || details?.allChapters.isNullOrEmpty())
+	}.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 	val mangaId = intent.mangaId
 
 	init {
@@ -123,12 +133,6 @@ class DetailsViewModel @Inject constructor(
 		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, DismissedIndex.EMPTY)
 
 	val remoteManga = MutableStateFlow<Manga?>(null)
-
-	val cachedSourceTitle: StateFlow<String?> = mangaDetails
-		.map { it?.sourceManga?.title }
-		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, null)
-
-	fun getSourceMangaOrNull() = mangaDetails.value?.sourceManga ?: getMangaOrNull()
 
 	val historyInfo: StateFlow<HistoryInfo> = combine(
 		mangaDetails,
@@ -231,13 +235,15 @@ class DetailsViewModel @Inject constructor(
 		}
 		launchJob(Dispatchers.Default + SkipErrors) {
 			val details = mangaDetails.firstOrNull { !it?.chapters.isNullOrEmpty() } ?: return@launchJob
+			if (details.isLocal) return@launchJob
 			val manga = details.toManga()
 			val history = historyRepository.getOne(manga)
 			val inProgress = history?.let { manga.findChapterById(it.chapterId) }
 			val chapter = inProgress
 				?: manga.getChapters(manga.getPreferredBranch(null)).firstOrNull()
 				?: return@launchJob
-			pagePreloader.preload(
+			if (chapter.source.isLocal) return@launchJob
+			pagePreloader.get().preload(
 				manga = manga,
 				chapter = chapter,
 				startPage = if (inProgress != null) history.page else 0,
@@ -252,6 +258,7 @@ class DetailsViewModel @Inject constructor(
 
 	fun reload() {
 		loadingJob.cancel()
+		coverRefreshes.value++
 		loadingJob = doLoad(force = true)
 		loadedRelated = null
 		relatedRefresh.value++
@@ -280,16 +287,20 @@ class DetailsViewModel @Inject constructor(
 
 	val onTrackingProgressSynced = MutableEventFlow<Int>()
 	val onQuickFavouriteBlocked = MutableEventFlow<Boolean>()
-	val coverRefreshes = MutableStateFlow(0)
 
 	fun quickFavourite() {
 		launchJob(Dispatchers.Default) {
 			val manga = getMangaOrNull() ?: return@launchJob
 			val categories = favouritesRepository.observeCategories().first()
+			if (favouritesRepository.isFavorite(manga.id)) return@launchJob
 			if (categories.none { it.id == favouritesRepository.defaultCategoryId }) {
 				onQuickFavouriteBlocked.call(categories.isNotEmpty())
 			} else {
-				favouritesRepository.addToCategory(favouritesRepository.defaultCategoryId, setOf(manga))
+				val category = favouritesRepository.defaultCategoryId
+				favouritesRepository.addToCategory(category, setOf(manga))
+				onActionDone.call(ReversibleAction(R.string.saved_book, ReversibleHandle {
+					favouritesRepository.removeFromCategory(category, setOf(manga.id))
+				}))
 			}
 		}
 	}
@@ -313,8 +324,12 @@ class DetailsViewModel @Inject constructor(
 	}
 
 	private fun doLoad(force: Boolean) = launchLoadingJob(Dispatchers.Default) {
+		sourceFailed.value = false
 		var defaultBranch: DefaultBranch? = null
 		detailsLoadUseCase.invoke(intent, force)
+			.onCompletion { cause ->
+				sourceFailed.value = cause != null && cause !is kotlinx.coroutines.CancellationException
+			}
 			.onEach {
 				if (it.allChapters.isEmpty()) {
 					return@onEach
@@ -335,6 +350,7 @@ class DetailsViewModel @Inject constructor(
 					)
 				}
 			}.collect {
+				it.toManga() // Build the merged model before Compose reads it on the main thread.
 				mangaDetails.value = it
 			}
 	}

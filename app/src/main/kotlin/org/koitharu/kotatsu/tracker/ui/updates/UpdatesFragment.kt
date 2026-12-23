@@ -7,6 +7,8 @@ import androidx.appcompat.view.ActionMode
 import androidx.fragment.app.viewModels
 import dagger.hilt.android.AndroidEntryPoint
 import org.koitharu.kotatsu.R
+import org.koitharu.kotatsu.core.nav.AppRouter
+import org.koitharu.kotatsu.list.ui.model.EmptyState
 import org.koitharu.kotatsu.core.ui.list.ListSelectionController
 import org.koitharu.kotatsu.list.ui.MangaListFragment
 
@@ -17,6 +19,13 @@ class UpdatesFragment : MangaListFragment() {
 	override val isSwipeRefreshEnabled = false
 
 	override fun onScrolledToEnd() = Unit
+
+	override fun onEmptyActionClick() {
+		when (viewModel.content.value.filterIsInstance<EmptyState>().firstOrNull()?.actionStringRes) {
+			R.string.tmk_clear_filters -> viewModel.clearFilter()
+			R.string.tmk_chapter_checks -> startActivity(AppRouter.trackerSettingsIntent(requireContext()))
+		}
+	}
 
 	override fun onCreateActionMode(
 		controller: ListSelectionController,

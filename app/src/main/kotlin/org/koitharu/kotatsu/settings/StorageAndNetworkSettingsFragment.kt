@@ -147,7 +147,7 @@ private fun StorageNetworkScreen(
 	val storageSummary = usage?.let {
 		val used = it.savedManga.bytes + it.pagesCache.bytes + it.otherCache.bytes
 		val total = used + it.available.bytes
-		ctx.getString(
+		stringResource(
 			R.string.memory_usage_pattern,
 			FileSize.BYTES.format(ctx, used),
 			FileSize.BYTES.format(ctx, total),

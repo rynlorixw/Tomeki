@@ -57,13 +57,15 @@ fun FavouritesCategoryEditScreen(
 	val colors = MaterialTheme.colorScheme
 	val chipOptions = remember {
 		listOf(
+			ListSortOrder.RECENT_ACTIVITY to R.string.tomeki_recent_activity,
 			ListSortOrder.NEWEST to R.string.order_added,
 			ListSortOrder.ALPHABETIC to R.string.by_name,
 			ListSortOrder.LAST_READ to R.string.last_read,
 			ListSortOrder.REMAINING_CHAPTERS to R.string.remaining_chapters,
 			ListSortOrder.TOTAL_CHAPTERS to R.string.total_chapters,
 			ListSortOrder.UPDATED to R.string.updated,
-			ListSortOrder.RATING to R.string.by_rating,
+			ListSortOrder.RATING to R.string.tmk_shelf_source_score,
+			ListSortOrder.PERSONAL_RATING to R.string.tmk_shelf_my_score,
 		)
 	}
 

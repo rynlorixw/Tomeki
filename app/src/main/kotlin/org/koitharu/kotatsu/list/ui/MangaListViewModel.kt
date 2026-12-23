@@ -36,8 +36,8 @@ abstract class MangaListViewModel(
 
 	abstract val content: StateFlow<List<ListModel>>
 	open val listMode: StateFlow<ListMode> = if (useFavoritesListMode) {
-		settings.observeAsFlow(AppSettings.KEY_LIST_MODE_FAVORITES) { favoritesListMode }
-			.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(5_000), settings.favoritesListMode)
+		settings.observeAsFlow(AppSettings.KEY_SHELF) { libraryLayout.mode }
+			.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(5_000), settings.libraryLayout.mode)
 	} else {
 		settings.observeAsFlow(AppSettings.KEY_LIST_MODE) { listMode }
 			.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(5_000), settings.listMode)

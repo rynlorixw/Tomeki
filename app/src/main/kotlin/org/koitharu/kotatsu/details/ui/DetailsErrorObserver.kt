@@ -40,6 +40,8 @@ class DetailsErrorObserver(
 	)
 
 	override suspend fun emit(value: Throwable) {
+		// The inline recovery panel already explains an unsupported operation.
+		if (value is NotImplementedError && activity is DetailsExpressiveActivity && viewModel.sourceFailed.value) return
 		var displayMessage = value.getDisplayMessage(host.context.resources)
 		var isRecommended = false
 		if (value is UnsupportedSourceException) {

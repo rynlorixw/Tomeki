@@ -28,7 +28,6 @@ import androidx.fragment.app.viewModels
 import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.model.FavouriteCategory
 import org.koitharu.kotatsu.core.prefs.AppSettings
@@ -78,9 +77,9 @@ class TrackerSettingsFragment : BaseComposeSettingsFragment(R.string.check_for_n
 		setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
 		setContent {
 			KurohaTheme {
-				val notificationsEnabled by notificationsEnabledState.asStateFlow().collectAsState()
+				val notificationsEnabled by notificationsEnabledState.collectAsState()
 				val categories by viewModel.categories.collectAsState()
-				val dozeAvailable by dozeAvailableState.asStateFlow().collectAsState()
+				val dozeAvailable by dozeAvailableState.collectAsState()
 				TrackerScreen(
 					notificationsEnabled = notificationsEnabled,
 					categories = categories,

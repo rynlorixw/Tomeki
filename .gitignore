@@ -32,10 +32,3 @@
 /app/release
 /rust/target
 /app/src/main/jniLibs
-
-local.properties
-*.keystore
-*.jks
-.env
-*.apk
-*.aab

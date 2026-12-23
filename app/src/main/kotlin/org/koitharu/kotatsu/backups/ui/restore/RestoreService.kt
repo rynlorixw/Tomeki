@@ -10,11 +10,16 @@ import androidx.annotation.CheckResult
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.backups.data.BackupRepository
+import org.koitharu.kotatsu.backups.data.withBackupCopy
+import org.koitharu.kotatsu.backups.data.inspectBackup
 import org.koitharu.kotatsu.backups.domain.BackupSection
 import org.koitharu.kotatsu.backups.domain.RecoverySnapshots
 import org.koitharu.kotatsu.backups.ui.BaseBackupRestoreService
@@ -29,7 +34,6 @@ import org.koitharu.kotatsu.core.util.progress.Progress
 import java.io.FileNotFoundException
 import org.koitharu.kotatsu.core.exceptions.BadBackupFormatException
 import java.io.EOFException
-import java.util.zip.ZipInputStream
 import javax.inject.Inject
 import androidx.appcompat.R as appcompatR
 
@@ -47,6 +51,20 @@ class RestoreService : BaseBackupRestoreService() {
 	lateinit var recoverySnapshots: RecoverySnapshots
 
 	override suspend fun IntentJobContext.processIntent(intent: Intent) {
+		val report = RestoreReport()
+		try {
+			restore(intent, report)
+		} catch (e: CancellationException) {
+			report.cancelled = true
+			throw e
+		} catch (e: Exception) {
+			report.error = e
+		} finally {
+			showRestoreResult(report)
+		}
+	}
+
+	private suspend fun IntentJobContext.restore(intent: Intent, report: RestoreReport) {
 		val notification = buildNotification(Progress.INDETERMINATE)
 		setForeground(
 			FOREGROUND_NOTIFICATION_ID,
@@ -60,26 +78,35 @@ class RestoreService : BaseBackupRestoreService() {
 			val progress = MutableStateFlow(Progress.INDETERMINATE)
 			val progressUpdateJob = if (checkNotificationPermission(CHANNEL_ID)) {
 				launch {
-					progress.collect {
-						notificationManager.notify(FOREGROUND_NOTIFICATION_ID, buildNotification(it))
+					try {
+						progress.collect {
+							notificationManager.notify(FOREGROUND_NOTIFICATION_ID, buildNotification(it))
+						}
+					} catch (_: SecurityException) {
+						// The in-app report is independent of notification access.
 					}
 				}
 			} else {
 				null
 			}
-			val result = try {
-				recoverySnapshots.beforeRestore {
-					val stream = contentResolver.openInputStream(source) ?: throw FileNotFoundException()
-					ZipInputStream(stream).use { input ->
-						repository.restoreBackup(input, sections, progress)
+			try {
+				withBackupCopy(cacheDir, { contentResolver.openInputStream(source) ?: throw FileNotFoundException() }) { file, hash ->
+					if (!hash.contentEquals(intent.getByteArrayExtra(EXTRA_DIGEST))) throw BadBackupFormatException(null)
+					val preview = inspectBackup(file)
+					preview.requireSelection(sections)
+					report.expected = preview.counts.filterKeys { it in sections }
+					report.skipped = preview.unreadable.size
+					recoverySnapshots.beforeRestore {
+						repository.restoreVerified(file, sections, progress) { section, outcome ->
+							report.applied[section] = outcome.size - outcome.failures.size
+						}
 					}
 				}
 			} catch (e: EOFException) {
 				throw BadBackupFormatException(e)
 			} finally {
-				progressUpdateJob?.cancelAndJoin()
+				withContext(NonCancellable) { progressUpdateJob?.cancelAndJoin() }
 			}
-			showResultNotification(source, result)
 		}
 	}
 
@@ -114,12 +141,14 @@ class RestoreService : BaseBackupRestoreService() {
 
 	companion object {
 
+		private const val EXTRA_DIGEST = "verified_backup_digest"
 		private const val TAG = "RESTORE"
 		private const val FOREGROUND_NOTIFICATION_ID = 39
 
 		@CheckResult
-		fun start(context: Context, uri: Uri, sections: Set<BackupSection>): Boolean = try {
+		fun start(context: Context, uri: Uri, sections: Set<BackupSection>, digest: ByteArray): Boolean = try {
 			val intent = Intent(context, RestoreService::class.java)
+			intent.putExtra(EXTRA_DIGEST, digest)
 			intent.putExtra(AppRouter.KEY_DATA, uri.toString())
 			intent.putExtra(AppRouter.KEY_ENTRIES, sections.toTypedArray())
 			ContextCompat.startForegroundService(context, intent)

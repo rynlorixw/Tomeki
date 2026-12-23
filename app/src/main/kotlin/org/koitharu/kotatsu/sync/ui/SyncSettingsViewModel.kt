@@ -81,9 +81,9 @@ class SyncSettingsViewModel @Inject constructor(
 		}
 	}
 
-	fun onSignInResult(data: Intent?) {
+	fun onSignInResult(data: Intent?, approved: Boolean) {
 		launchLoadingJob(Dispatchers.Default) {
-			runCatchingCancellable { repository.finishSignIn(data) }.onFailure { e ->
+			runCatchingCancellable { repository.finishSignIn(data, approved) }.onFailure { e ->
 				events.call(SyncEvent.Error(e.message ?: e.javaClass.simpleName))
 				return@launchLoadingJob
 			}

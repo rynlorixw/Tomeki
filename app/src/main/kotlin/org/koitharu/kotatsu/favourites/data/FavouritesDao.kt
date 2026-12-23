@@ -28,21 +28,60 @@ import org.koitharu.kotatsu.favourites.domain.LibraryType
 import org.koitharu.kotatsu.parsers.model.ContentType
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 import org.koitharu.kotatsu.list.domain.ListFilterOption
-import org.koitharu.kotatsu.search.domain.ScreenFilterLog
 import org.koitharu.kotatsu.list.domain.ListSortOrder
 import org.koitharu.kotatsu.list.domain.ReadingProgress.Companion.PROGRESS_COMPLETED
 import org.koitharu.kotatsu.scrobbling.common.data.ScrobblingEntity
 import org.koitharu.kotatsu.scrobbling.common.domain.model.ScrobblingStatus
 import org.koitharu.kotatsu.tracker.data.TrackEntity
 
+data class ShelfChapter(
+    val mangaId: Long, val latest: Float?, val progress: Int?, val finished: Boolean,
+    val newCount: Int, val score: Float?, val status: String?,
+    val historyChapter: Float? = null, val downloaded: Boolean = false,
+) {
+    val lastRead: Float? get() = historyChapter?.takeIf { it > 0f } ?: progress?.takeIf { it > 0 }?.toFloat()
+    fun chapterLabel(gallery: Boolean = false): String? {
+        fun Float.label() = toString().removeSuffix(".0")
+        val end = latest?.takeIf { it > 0f }
+        if (gallery) return end?.let { "Ch. ${it.label()}" }
+        val current = lastRead ?: end?.let { if (finished) it else 1f } ?: return null
+        return "Ch. ${current.label()}" + (end?.let { "/${it.label()}" } ?: "")
+    }
+    val unread: Boolean get() = newCount > 0 || (!finished && latest != null && latest > (lastRead ?: 0f))
+}
+
 @Dao
 abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 
 	/** SELECT **/
+	@Query("""
+        SELECT f.manga_id AS mangaId, c.number AS latest, s.chapter AS progress, r.number AS historyChapter,
+          EXISTS(SELECT 1 FROM local_index l WHERE l.manga_id = f.manga_id) AS downloaded,
+          CASE WHEN (h.percent >= 0.999 AND h.chapter_id=c.chapter_id)
+                OR (s.status='completed' AND (s.chapter=0 OR s.chapter>=c.number OR c.number IS NULL))
+               THEN 1 ELSE 0 END AS finished,
+          IFNULL(t.chapters_new,0) AS newCount, s.rating AS score, s.status AS status
+        FROM (SELECT DISTINCT manga_id FROM favourites WHERE deleted_at=0 AND manga_id IN (:ids)) f
+        LEFT JOIN scrobblings s ON s.manga_id=f.manga_id AND s.scrobbler=0 AND s.id=0
+        LEFT JOIN history h ON h.manga_id=f.manga_id AND h.deleted_at=0
+        LEFT JOIN chapters r ON r.manga_id=h.manga_id AND r.chapter_id=h.chapter_id
+        LEFT JOIN tracks t ON t.manga_id=f.manga_id
+        LEFT JOIN chapters c ON c.manga_id=f.manga_id AND c.chapter_id=(
+          SELECT x.chapter_id FROM chapters x WHERE x.manga_id=f.manga_id
+          ORDER BY x.`index` DESC LIMIT 1)
+    """)
+	abstract fun observeShelf(ids: List<Long>): Flow<List<ShelfChapter>>
+
+	@Query("SELECT DISTINCT manga_id FROM favourites WHERE deleted_at=0")
+	abstract suspend fun activeLibraryIds(): LongArray
+
 
 	@Transaction
 	@Query("SELECT * FROM favourites WHERE deleted_at = 0 GROUP BY manga_id ORDER BY created_at DESC")
 	abstract suspend fun findAll(): List<FavouriteManga>
+
+	@Query("SELECT * FROM favourites WHERE deleted_at = 0")
+	abstract suspend fun activeMemberships(): List<FavouriteEntity>
 
 	@Transaction
 	@Query("SELECT * FROM favourites WHERE deleted_at = 0 GROUP BY manga_id ORDER BY created_at DESC LIMIT :limit")
@@ -122,7 +161,7 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 			.let { if (searchQuery.isEmpty()) it else it.where(searchCondition(searchQuery)) }
 			.where(
 				when (categoryId) {
-					0L -> "(SELECT show_in_lib FROM favourite_categories WHERE favourite_categories.category_id = favourites.category_id) = 1"
+					0L -> "favourites.category_id IN (SELECT category_id FROM favourite_categories WHERE show_in_lib = 1)"
 					-4L -> "EXISTS(SELECT 1 FROM scrobblings WHERE scrobblings.manga_id = favourites.manga_id)"
 					else -> "category_id = $categoryId"
 				},
@@ -141,7 +180,7 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 		val query = SimpleSQLiteQuery(
 			"SELECT manga.cover_url AS url, manga.source AS source FROM favourites " +
 				"LEFT JOIN manga ON favourites.manga_id = manga.manga_id " +
-				"WHERE favourites.category_id = ? AND deleted_at = 0 ORDER BY $orderBy",
+				"WHERE favourites.category_id = ? AND deleted_at = 0 GROUP BY favourites.manga_id ORDER BY $orderBy",
 			arrayOf<Any>(categoryId),
 		)
 		return findCoversImpl(query)
@@ -155,7 +194,7 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 			"SELECT manga.cover_url AS url, manga.source AS source FROM favourites " +
 				"LEFT JOIN manga ON favourites.manga_id = manga.manga_id " +
 				"WHERE deleted_at = 0 AND " +
-				"(SELECT show_in_lib FROM favourite_categories WHERE favourite_categories.category_id = favourites.category_id) = 1 " +
+				"favourites.category_id IN (SELECT category_id FROM favourite_categories WHERE show_in_lib = 1) " +
 				"GROUP BY manga.manga_id ORDER BY $orderBy LIMIT ?",
 			arrayOf<Any>(limit),
 		)
@@ -240,6 +279,14 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 	@Insert(onConflict = OnConflictStrategy.REPLACE)
 	abstract suspend fun insert(favourite: FavouriteEntity)
 
+	/** Undo only this save. An edit, a pin or a subsequent re-add supersedes the snackbar. */
+	@Transaction
+	open suspend fun undoQuickAdd(written: FavouriteEntity): Boolean {
+		if (written !in findAllRaw(written.mangaId)) return false
+		delete(written.mangaId, written.categoryId)
+		return true
+	}
+
 	/** DELETE **/
 
 	suspend fun delete(mangaId: Long) = setDeletedAt(
@@ -257,6 +304,18 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 		categoryId = categoryId,
 		deletedAt = System.currentTimeMillis(),
 	)
+
+	@Query("SELECT * FROM favourites WHERE manga_id IN (:ids) AND deleted_at = 0 AND (:categoryId IS NULL OR category_id = :categoryId)")
+	abstract suspend fun removalTargets(ids: List<Long>, categoryId: Long?): List<FavouriteEntity>
+
+	@Query("UPDATE favourites SET deleted_at = :stamp WHERE manga_id IN (:ids) AND deleted_at = 0 AND (:categoryId IS NULL OR category_id = :categoryId)")
+	abstract suspend fun removeActive(ids: List<Long>, categoryId: Long?, stamp: Long)
+
+	@Query("""UPDATE favourites SET deleted_at = 0
+		WHERE manga_id = :mangaId AND category_id = :categoryId AND deleted_at = :stamp
+		AND created_at = :createdAt AND pinned = :pinned AND sort_key = :sortKey
+		AND EXISTS (SELECT 1 FROM favourite_categories c WHERE c.category_id = :categoryId AND c.deleted_at = 0)""")
+	abstract suspend fun undoRemoval(mangaId: Long, categoryId: Long, stamp: Long, createdAt: Long, pinned: Boolean, sortKey: Int)
 
 	suspend fun recover(mangaId: Long) = setDeletedAt(
 		mangaId = mangaId,
@@ -280,6 +339,7 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 	@Transaction
 	@RawQuery(
 		observedEntities = [
+			org.koitharu.kotatsu.local.data.index.LocalMangaIndexEntity::class,
 			FavouriteEntity::class,
 			HistoryEntity::class,
 			TrackEntity::class,
@@ -292,6 +352,7 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 	@Transaction
 	@RawQuery(
 		observedEntities = [
+			org.koitharu.kotatsu.local.data.index.LocalMangaIndexEntity::class,
 			ScrobblingEntity::class,
 			MangaEntity::class,
 			HistoryEntity::class,
@@ -320,22 +381,26 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 				whereClauses.add(condition)
 			}
 		}
-		val orderBy = getTrackingOrderBy(order)
+		val orderBy = getTrackingOrderBy(order) + ", manga.manga_id DESC"
 		val sql = "SELECT manga.* FROM manga WHERE ${whereClauses.joinToString(" AND ")} GROUP BY manga.manga_id ORDER BY $orderBy LIMIT $limit"
 		return observeTrackingImpl(SimpleSQLiteQuery(sql))
 	}
 
 	private fun getTrackingOrderBy(sortOrder: ListSortOrder): String = when (sortOrder) {
+		ListSortOrder.RECENT_ACTIVITY -> recentActivityOrder(
+			"IFNULL((SELECT MAX(f.created_at) FROM favourites f WHERE f.manga_id = manga.manga_id AND f.deleted_at = 0), 0)",
+		)
 		ListSortOrder.RATING -> "manga.rating DESC"
+		ListSortOrder.PERSONAL_RATING -> "(SELECT NULLIF(rating, 0) FROM scrobblings WHERE scrobbler = 0 AND id = 0 AND manga_id = manga.manga_id) DESC"
 		ListSortOrder.NEWEST -> "(SELECT MAX(id) FROM scrobblings WHERE scrobblings.manga_id = manga.manga_id) DESC, manga.title ASC"
 		ListSortOrder.OLDEST -> "(SELECT MIN(id) FROM scrobblings WHERE scrobblings.manga_id = manga.manga_id) ASC, manga.title ASC"
 		ListSortOrder.ALPHABETIC -> "manga.title ASC"
 		ListSortOrder.ALPHABETIC_REVERSE -> "manga.title DESC"
 		ListSortOrder.NEW_CHAPTERS -> "IFNULL((SELECT chapters_new FROM tracks WHERE tracks.manga_id = manga.manga_id), 0) DESC"
-		ListSortOrder.PROGRESS -> "IFNULL((SELECT percent FROM history WHERE history.manga_id = manga.manga_id), 0) DESC"
-		ListSortOrder.UNREAD -> "IFNULL((SELECT percent FROM history WHERE history.manga_id = manga.manga_id), 0) ASC"
-		ListSortOrder.LAST_READ -> "IFNULL((SELECT updated_at FROM history WHERE history.manga_id = manga.manga_id), 0) DESC"
-		ListSortOrder.LONG_AGO_READ -> "IFNULL((SELECT updated_at FROM history WHERE history.manga_id = manga.manga_id), 0) ASC"
+		ListSortOrder.PROGRESS -> "IFNULL((SELECT percent FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0) DESC"
+		ListSortOrder.UNREAD -> "IFNULL((SELECT percent FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0) ASC"
+		ListSortOrder.LAST_READ -> "IFNULL((SELECT updated_at FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0) DESC"
+		ListSortOrder.LONG_AGO_READ -> "IFNULL((SELECT updated_at FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0) ASC"
 		ListSortOrder.UPDATED -> "IFNULL((SELECT last_chapter_date FROM tracks WHERE tracks.manga_id = manga.manga_id), 0) DESC"
 		ListSortOrder.TOTAL_CHAPTERS -> "MAX((SELECT COUNT(*) FROM chapters WHERE chapters.manga_id = manga.manga_id), IFNULL((SELECT chapters FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0)) DESC"
 		ListSortOrder.TOTAL_CHAPTERS_ASC -> "MAX((SELECT COUNT(*) FROM chapters WHERE chapters.manga_id = manga.manga_id), IFNULL((SELECT chapters FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0)) ASC, manga.title ASC"
@@ -395,17 +460,29 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 	@Query("SELECT DISTINCT manga_id FROM favourites WHERE pinned = 1 AND deleted_at = 0")
 	abstract suspend fun findAllPinnedIds(): List<Long>
 
-	private fun getOrderBy(sortOrder: ListSortOrder) = "favourites.pinned DESC, " + when (sortOrder) {
+	// Sort before LIMIT so a title read outside the loaded page can jump to the front.
+	// The two-argument MAX compares the newest membership with the active history row.
+	private fun recentActivityOrder(added: String) =
+		"MAX($added, IFNULL((SELECT h.updated_at FROM history h " +
+			"WHERE h.manga_id = manga.manga_id AND h.deleted_at = 0), 0)) DESC, manga.manga_id DESC"
+
+	private fun getOrderBy(sortOrder: ListSortOrder): String = when (sortOrder) {
+		ListSortOrder.RECENT_ACTIVITY -> "MAX(favourites.pinned) DESC, " + recentActivityOrder("MAX(favourites.created_at)")
+		else -> "MAX(favourites.pinned) DESC, " + getStandardOrderBy(sortOrder) + ", manga.manga_id DESC"
+	}
+
+	private fun getStandardOrderBy(sortOrder: ListSortOrder) = when (sortOrder) {
 		ListSortOrder.RATING -> "manga.rating DESC"
+		ListSortOrder.PERSONAL_RATING -> "(SELECT NULLIF(rating, 0) FROM scrobblings WHERE scrobbler = 0 AND id = 0 AND manga_id = manga.manga_id) DESC"
 		ListSortOrder.NEWEST -> "favourites.created_at DESC"
 		ListSortOrder.OLDEST -> "favourites.created_at ASC"
 		ListSortOrder.ALPHABETIC -> "manga.title ASC"
 		ListSortOrder.ALPHABETIC_REVERSE -> "manga.title DESC"
 		ListSortOrder.NEW_CHAPTERS -> "IFNULL((SELECT chapters_new FROM tracks WHERE tracks.manga_id = manga.manga_id), 0) DESC"
-		ListSortOrder.PROGRESS -> "IFNULL((SELECT percent FROM history WHERE history.manga_id = manga.manga_id), 0) DESC"
-		ListSortOrder.UNREAD -> "IFNULL((SELECT percent FROM history WHERE history.manga_id = manga.manga_id), 0) ASC"
-		ListSortOrder.LAST_READ -> "IFNULL((SELECT updated_at FROM history WHERE history.manga_id = manga.manga_id), 0) DESC"
-		ListSortOrder.LONG_AGO_READ -> "IFNULL((SELECT updated_at FROM history WHERE history.manga_id = manga.manga_id), 0) ASC"
+		ListSortOrder.PROGRESS -> "IFNULL((SELECT percent FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0) DESC"
+		ListSortOrder.UNREAD -> "IFNULL((SELECT percent FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0) ASC"
+		ListSortOrder.LAST_READ -> "IFNULL((SELECT updated_at FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0) DESC"
+		ListSortOrder.LONG_AGO_READ -> "IFNULL((SELECT updated_at FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0) ASC"
 		ListSortOrder.UPDATED -> "IFNULL((SELECT last_chapter_date FROM tracks WHERE tracks.manga_id = manga.manga_id), 0) DESC"
 		ListSortOrder.TOTAL_CHAPTERS -> "MAX((SELECT COUNT(*) FROM chapters WHERE chapters.manga_id = manga.manga_id), IFNULL((SELECT chapters FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0)) DESC"
 		ListSortOrder.TOTAL_CHAPTERS_ASC -> "MAX((SELECT COUNT(*) FROM chapters WHERE chapters.manga_id = manga.manga_id), IFNULL((SELECT chapters FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0)) ASC, manga.title ASC"
@@ -427,7 +504,6 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 	private fun searchCondition(query: String): String {
 		val pattern = sqlEscapeString("%$query%")
 		val sourceClause = sourceCondition(query)
-		ScreenFilterLog.condition("favourites", "LIKE $pattern $sourceClause")
 		return "(manga.title LIKE $pattern OR manga.alt_title LIKE $pattern $sourceClause" +
 			"OR EXISTS(SELECT 1 FROM favourite_categories c WHERE c.category_id = favourites.category_id " +
 			"AND c.deleted_at = 0 AND c.title LIKE $pattern))"
@@ -456,9 +532,11 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 			.lowercase(java.util.Locale.ROOT)
 		val exact = sqlEscapeString(normalized)
 		val prefixed = sqlEscapeString("%:$normalized")
+		val spaced = sqlEscapeString("%: $normalized")
 		return "EXISTS(SELECT * FROM manga_tags LEFT JOIN tags ON tags.tag_id = manga_tags.tag_id " +
 			"WHERE $mangaIdColumn = manga_tags.manga_id AND " +
-			"(LOWER(REPLACE(tags.title, '_', ' ')) = $exact OR LOWER(REPLACE(tags.title, '_', ' ')) LIKE $prefixed))"
+			"(LOWER(REPLACE(tags.title, '_', ' ')) = $exact OR LOWER(REPLACE(tags.title, '_', ' ')) LIKE $prefixed " +
+			"OR LOWER(REPLACE(tags.title, '_', ' ')) LIKE $spaced))"
 	}
 
 	private fun trackingStatusCondition(status: ScrobblingStatus): String {
@@ -471,6 +549,31 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 			ScrobblingStatus.DROPPED -> "'dropped'"
 		}
 		return "EXISTS(SELECT * FROM scrobblings WHERE scrobblings.manga_id = favourites.manga_id AND LOWER(scrobblings.status) IN ($values))"
+	}
+
+	@RawQuery
+	protected abstract suspend fun readFilterValues(query: SupportSQLiteQuery): List<String>
+
+	/** Read only labels from visible books. Keep large covers and relation objects out of the sheet. */
+	suspend fun filterValues(
+		visibility: ListFilterOption.Visibility, hideMature: Boolean, tracking: Boolean, tags: Boolean,
+	): List<String> {
+		val eligible = if (tracking) "SELECT manga_id FROM scrobblings" else
+			"SELECT f.manga_id FROM favourites f JOIN favourite_categories c ON c.category_id = f.category_id " +
+				"WHERE f.deleted_at = 0 AND c.deleted_at = 0 AND c.show_in_lib = 1"
+		val query = buildString {
+			if (tags) append("SELECT DISTINCT t.title FROM manga JOIN manga_tags mt ON mt.manga_id=manga.manga_id JOIN tags t ON t.tag_id=mt.tag_id ")
+			else append("SELECT DISTINCT manga.source FROM manga ")
+			append("WHERE manga.manga_id IN ($eligible) AND ").append(visibilityCondition(visibility))
+			if (hideMature) {
+				append(" AND manga.nsfw = 0 AND COALESCE(manga.content_rating, '') <> 'ADULT'")
+				val blocked = ActiveParsers.sources.asSequence().filter { it.contentType == ContentType.HENTAI }
+					.flatMap { sequenceOf(it.name) + it.variants.asSequence().map { variant -> variant.id } }
+					.distinct().joinToString { sqlEscapeString(it) }
+				if (blocked.isNotEmpty()) append(" AND manga.source NOT IN ($blocked)")
+			}
+		}
+		return readFilterValues(SimpleSQLiteQuery(query))
 	}
 
 	private fun visibilityCondition(option: ListFilterOption.Visibility): String {

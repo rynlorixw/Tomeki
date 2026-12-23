@@ -13,6 +13,7 @@ import android.view.ViewGroup
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.appcompat.view.menu.ActionMenuItemView
 import androidx.appcompat.view.menu.MenuBuilder
 import androidx.appcompat.widget.ActionMenuView
 import androidx.appcompat.widget.LinearLayoutCompat
@@ -220,6 +221,7 @@ private fun View.isPillActionItem(): Boolean = when (this) {
  * group's outer corners fully rounded and the abutting ones small, a ripple bounded to that shape,
  * and a centered, uniformly-sized icon.
  */
+@SuppressLint("RestrictedApi") // ActionMenuItemView owns its left padding during measurement.
 private fun View.applyTonalActionCell(
 	metrics: TonalBarMetrics,
 	roundLeft: Boolean,
@@ -252,11 +254,17 @@ private fun View.applyTonalActionCell(
 			updatePaddingTo(insetX, metrics.segmentIconInsetY)
 			forceImageIconTint(metrics)
 		}
-		// Icon-only ActionMenuItemView: the icon is a *left compound drawable*, which a TextView always
-		// draws at paddingLeft (gravity centers the text, not the drawable). So symmetric padding —
-		// not gravity — is what actually centers the icon in the cell.
+		// AppCompat centers a menu icon by setting paddingLeft in onMeasure. Rewriting that
+		// value from a layout listener after the menu rebinds can keep the bar laying out forever.
 		is TextView -> {
-			updatePaddingTo(insetX, metrics.segmentIconInsetY)
+			val insetY = metrics.segmentIconInsetY
+			if (this is ActionMenuItemView) {
+				if (paddingTop != insetY || paddingBottom != insetY || paddingRight != insetX) {
+					setPadding(paddingLeft, insetY, insetX, insetY)
+				}
+			} else {
+				updatePaddingTo(insetX, insetY)
+			}
 			if (gravity != Gravity.CENTER) {
 				gravity = Gravity.CENTER
 			}
@@ -270,16 +278,15 @@ private fun View.applyTonalActionCell(
 
 /**
  * Forces an [ActionMenuItemView]'s icon to [TonalBarMetrics.iconSize] and the shared tint so every
- * icon matches the navigation button regardless of its drawable's intrinsic size. Re-applied only
- * when the drawable instance changes (tracked via a tag) so steady-state layout passes don't loop.
+ * icon matches the navigation button regardless of its drawable's intrinsic size.
  */
 private fun TextView.forceCompoundIcon(metrics: TonalBarMetrics) {
 	var icon = compoundDrawables.firstOrNull { it != null } ?: return
-	// Re-size only when the drawable instance changes: setCompoundDrawables requests layout, so
-	// guarding here keeps steady-state passes from looping. setCompoundDrawables (not the
-	// …WithIntrinsicBounds variant) preserves the explicit icon bounds we set.
+	// Rebinding can restore the intrinsic bounds on the very same drawable.
 	var iconChanged = false
-	if (getTag(R.id.tag_tonal_action_icon) !== icon) {
+	if (getTag(R.id.tag_tonal_action_icon) !== icon ||
+		icon.bounds.width() != metrics.iconSize || icon.bounds.height() != metrics.iconSize
+	) {
 		icon = icon.mutate().apply { setBounds(0, 0, metrics.iconSize, metrics.iconSize) }
 		setCompoundDrawables(icon, null, null, null)
 		setTag(R.id.tag_tonal_action_icon, icon)

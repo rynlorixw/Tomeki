@@ -114,6 +114,9 @@ class AppBackupAgent : BackupAgent() {
 			// managed externally
 			sections.remove(BackupSection.SETTINGS)
 			sections.remove(BackupSection.SETTINGS_READER_GRID)
+			// This agent has no hidden-image or dismissal store.
+			sections.remove(BackupSection.HIDDEN_IMAGES)
+			sections.remove(BackupSection.DISMISSED)
 			runBlocking {
 				repository.restoreBackup(input, sections, null)
 			}

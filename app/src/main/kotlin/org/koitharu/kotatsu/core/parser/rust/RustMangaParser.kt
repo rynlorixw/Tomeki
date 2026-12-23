@@ -1,5 +1,6 @@
 package org.koitharu.kotatsu.core.parser.rust
 
+import org.koitharu.kotatsu.core.model.galleryArtists
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Headers
@@ -413,7 +414,11 @@ class RustMangaParser(
 				if (trimmed.isEmpty()) null else MangaTag(trimmed, trimmed.lowercase(Locale.ROOT), source)
 			}.toSet(),
 			state = parseState(status),
-			authors = author?.trim()?.takeIf { it.isNotEmpty() }?.let { setOf(it) } ?: emptySet(),
+			authors = if (variant.domain.equals("nhentai.net", ignoreCase = true)) {
+				galleryArtists(author, title)
+			} else {
+				author.orEmpty().lineSequence().map(String::trim).filter(String::isNotEmpty).toSet()
+			},
 			description = description?.takeIf { it.isNotBlank() },
 			chapters = null,
 			source = source,

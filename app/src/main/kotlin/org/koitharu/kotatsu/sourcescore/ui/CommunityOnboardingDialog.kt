@@ -14,7 +14,6 @@ import android.widget.ImageView
 import android.widget.TextView
 import android.widget.ViewFlipper
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.widget.ButtonBarLayout
 import android.view.animation.OvershootInterpolator
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
@@ -124,10 +123,6 @@ class CommunityOnboardingDialog : DialogFragment() {
 			dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { onPositive(dialog) }
 			dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener { onNegative(dialog) }
 			dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { askForKey(dialog) }
-			// Three buttons, one row. ButtonBarLayout stacks them the moment they do not fit, and a
-			// stacked bar reads as three unrelated choices rather than one question with an aside.
-			(dialog.getButton(AlertDialog.BUTTON_POSITIVE).parent as? ButtonBarLayout)
-				?.setAllowStacking(false)
 			render(dialog)
 			// The key may already belong to a named account the device forgot; if so there is
 			// nothing to ask, and tryRestore closes the dialog once the server has said so.

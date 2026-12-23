@@ -8,7 +8,6 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.provider.Settings
-import androidx.annotation.FloatRange
 import androidx.annotation.RequiresPermission
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
@@ -491,7 +490,6 @@ class SuggestionsWorker @AssistedInject constructor(
 		notificationManager.notify(TAG, id, builder.build())
 	}
 
-	@FloatRange(from = 0.0, to = 1.0)
 	private fun MangaHistory.isDropped(): Boolean = SuggestionRanking.isDropped(percent, updatedAt, Instant.now())
 
 	private fun computeRelevance(mangaTags: Set<MangaTag>, allTags: List<String>): Float {

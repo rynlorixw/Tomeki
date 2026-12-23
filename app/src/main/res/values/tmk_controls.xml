@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tmk_refresh_discover">Refresh recommendations</string>
+    <string name="tmk_refreshing_discover">Refreshing recommendations…</string>
+    <string name="tmk_restore_skipped">Restore skipped titles</string>
+    <string name="tmk_restore_skipped_body">All skipped titles can appear in recommendations again. This won’t add them to your library.</string>
+    <string name="tmk_skipped_restored">Skipped titles can appear again</string>
+    <string name="tmk_chapter_updates">Chapter updates</string>
+    <string name="tmk_no_updates">No chapter updates yet</string>
+    <string name="tmk_no_updates_body">New chapters for titles you track will appear here.</string>
+    <string name="tmk_no_updates_filtered">No updates match these filters</string>
+    <string name="tmk_clear_filters">Clear filters</string>
+    <string name="tmk_chapter_checks">Chapter check settings</string>
+    <string name="tmk_mark_read">Mark all chapters read</string>
+    <plurals name="tmk_mark_read_confirm">
+        <item quantity="one">Move this title to its last available page? This replaces your saved reading position.</item>
+        <item quantity="other">Move %1$d titles to their last available pages? This replaces their saved reading positions.</item>
+    </plurals>
+    <string name="tmk_remove_category">Remove from category</string>
+    <string name="tmk_remove_library">Remove from library</string>
+    <string name="tmk_settings_reading">Reading and appearance</string>
+    <string name="tmk_settings_library">Library and data</string>
+    <string name="tmk_settings_privacy">Privacy and services</string>
+    <string name="tmk_clear_status">Clear status</string>
+    <string name="tmk_bookmark_title">Bookmark title</string>
+    <string name="tmk_bookmark_titles">Bookmark titles</string>
+    <string name="tmk_resume_chapter_page">%1$s · %2$s</string>
+    <string name="tmk_filters_applied">Filters applied</string>
+    <string name="tmk_clear_local_status">Clear local status</string>
+    <string name="tmk_clear_local_explain">Linked tracker entries will stay unchanged.</string>
+    <string name="tmk_update_app">Update Tomeki</string>
+</resources>

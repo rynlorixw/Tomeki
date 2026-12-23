@@ -17,11 +17,14 @@ data class MangaGridModel(
 	val isTitleOverCover: Boolean = true,
 	val isGridSpacingIncreased: Boolean = false,
 	val isPinned: Boolean = false,
+	val shelf: org.koitharu.kotatsu.favourites.data.ShelfChapter? = null,
+	val layout: org.koitharu.kotatsu.core.prefs.LibraryLayout? = null,
 ) : MangaListModel() {
 
 	override fun getChangePayload(previousState: ListModel): Any? = when {
 		previousState !is MangaGridModel || !isSameManga(previousState.manga) -> null
 
+		previousState.layout != layout || previousState.shelf != shelf -> PAYLOAD_ANYTHING_CHANGED
 		previousState.progress != progress -> PAYLOAD_PROGRESS_CHANGED
 		previousState.isFavorite != isFavorite ||
 			previousState.isSaved != isSaved ||

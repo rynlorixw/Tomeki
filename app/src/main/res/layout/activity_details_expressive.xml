@@ -6,17 +6,10 @@
 	android:layout_height="match_parent"
 	android:fitsSystemWindows="false">
 
-	<org.koitharu.kotatsu.core.ui.widgets.LoadingIndicatorSwipeRefreshLayout
-		android:id="@+id/swipeRefreshLayout"
+	<androidx.compose.ui.platform.ComposeView
+		android:id="@+id/composeView"
 		android:layout_width="match_parent"
-		android:layout_height="match_parent">
-
-		<androidx.compose.ui.platform.ComposeView
-			android:id="@+id/composeView"
-			android:layout_width="match_parent"
-			android:layout_height="match_parent" />
-
-	</org.koitharu.kotatsu.core.ui.widgets.LoadingIndicatorSwipeRefreshLayout>
+		android:layout_height="match_parent" />
 
 	<com.google.android.material.appbar.AppBarLayout
 		android:id="@+id/appbar"

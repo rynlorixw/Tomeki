@@ -1,5 +1,8 @@
 package org.koitharu.kotatsu.settings.compose
 
+import org.koitharu.kotatsu.core.ui.motion.pressFeedback
+import org.koitharu.kotatsu.core.ui.motion.TomekiMotion
+
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -106,7 +109,7 @@ fun SettingsItem(
 	val pressed by interactionSource.collectIsPressedAsState()
 	val press by animateFloatAsState(
 		targetValue = if (pressed) 1f else 0f,
-		animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+		animationSpec = TomekiMotion.settle(),
 		label = "rowPress",
 	)
 	// One-shot search highlight: scroll this row comfortably into view and flash its background
@@ -147,7 +150,7 @@ fun SettingsItem(
 		highlight.value,
 	)
 	Surface(
-		modifier = modifier.onGloballyPositioned { rowWindowY.floatValue = it.positionInWindow().y },
+		modifier = modifier.pressFeedback(onClick != null && enabled).onGloballyPositioned { rowWindowY.floatValue = it.positionInWindow().y },
 		shape = if (shape is CornerBasedShape && onClick != null) {
 			PressMorphShape(shape, press.coerceIn(0f, 1f))
 		} else {
@@ -312,6 +315,7 @@ fun SettingsSwitch(
 	enabled: Boolean = true,
 ) {
 	Switch(
+		modifier = Modifier.pressFeedback(enabled),
 		checked = checked,
 		onCheckedChange = onCheckedChange,
 		enabled = enabled,

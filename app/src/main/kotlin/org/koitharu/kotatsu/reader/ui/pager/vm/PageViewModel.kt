@@ -91,10 +91,10 @@ class PageViewModel(
 		job = scope.launch {
 			prevJob?.cancelAndJoin()
 			val e = (state.value as? PageState.Error)?.error
-			if (e != null && ExceptionResolver.canResolve(e)) {
-				if (isFromUser) {
-					exceptionResolver.resolve(e, tryAutoResolve = false)
-				}
+			if (e is org.koitharu.kotatsu.core.exceptions.CloudFlareProtectedException) {
+				if (!isFromUser || !exceptionResolver.resolve(e, tryAutoResolve = false)) return@launch
+			} else if (e != null && isFromUser && ExceptionResolver.canResolve(e)) {
+				exceptionResolver.resolve(e, tryAutoResolve = false)
 			}
 			withContext(Dispatchers.Default) {
 				doLoad(page, force = true)

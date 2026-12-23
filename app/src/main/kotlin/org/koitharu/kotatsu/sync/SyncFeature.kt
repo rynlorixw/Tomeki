@@ -35,7 +35,7 @@ class SyncFeature @Inject constructor(
 	/** The consent screen to launch, or null when access was already granted. */
 	suspend fun beginSignIn(): PendingIntent? = repository.get().beginSignIn()
 
-	suspend fun finishSignIn(data: Intent?) = repository.get().finishSignIn(data)
+	suspend fun finishSignIn(data: Intent?, approved: Boolean) = repository.get().finishSignIn(data, approved)
 
 	suspend fun onSignedIn() {
 		scheduler.schedule()

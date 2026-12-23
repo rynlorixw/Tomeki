@@ -48,4 +48,5 @@
     <string name="tomeki_unresolved_links">Links that could not be opened (%1$d)</string>
     <string name="tomeki_edit_links">Edit links</string>
     <string name="tomeki_reading_status">Reading status</string>
+    <string name="tomeki_recent_activity">Recently read or added</string>
 </resources>

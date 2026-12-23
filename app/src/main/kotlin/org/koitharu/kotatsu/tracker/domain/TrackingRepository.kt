@@ -43,6 +43,7 @@ class TrackingRepository @Inject constructor(
 	private val progressUpdateUseCase: ProgressUpdateUseCase,
 	@ApplicationContext private val context: Context,
 	private val mangaRepositoryFactory: MangaRepository.Factory,
+    private val challenges: dagger.Lazy<org.koitharu.kotatsu.core.exceptions.resolve.CaptchaHandler>,
 ) {
 
 	private var isGcCalled = AtomicBoolean(false)
@@ -100,7 +101,8 @@ class TrackingRepository @Inject constructor(
 		// advanced, so they permanently sort to the front of the batch. Filtering them after
 		// the SQL LIMIT would let them occupy batch slots forever, starving the rest of the
 		// queue — page through until the requested amount of checkable tracks is collected.
-		val smartUpdateRules = settings.trackerSmartUpdateRules
+		val paused = mutableMapOf<String, Boolean>()
+        val smartUpdateRules = if (settings.allLibraryAlerts) emptySet() else settings.trackerSmartUpdateRules
 		val skipCompleted = AppSettings.SMART_UPDATE_SKIP_COMPLETED in smartUpdateRules
 		val skipUnstarted = AppSettings.SMART_UPDATE_SKIP_UNSTARTED in smartUpdateRules
 		val skipUnread = AppSettings.SMART_UPDATE_SKIP_UNREAD in smartUpdateRules
@@ -115,6 +117,8 @@ class TrackingRepository @Inject constructor(
 				skipCompleted = skipCompleted,
 				skipUnstarted = skipUnstarted,
 				skipUnread = skipUnread,
+				// TrackWorker requests an unlimited batch only for manual "check now".
+				skipIndividualGalleries = limit != Int.MAX_VALUE,
 			)
 			if (window.isEmpty()) {
 				break
@@ -122,7 +126,9 @@ class TrackingRepository @Inject constructor(
 			currentOffset += window.size
 			for (item in window) {
 				val manga = item.manga.toManga(emptySet(), null)
-				if (isUpdateCheckingDisabled(manga)) {
+				// A paused site must not occupy every slot while other sources are ready.
+                if (paused.getOrPut(manga.source.name) { challenges.get().isBackgroundPaused(manga.source) }) continue
+                if (isUpdateCheckingDisabled(manga)) {
 					Log.i(
 						TAG,
 						"getTracks: [${manga.id}] \"${manga.title}\" skipped: " +
@@ -253,7 +259,7 @@ class TrackingRepository @Inject constructor(
 	}
 
 	suspend fun gc() = db.withTransaction {
-		db.getTracksDao().gc()
+		db.getTracksDao().gc(settings.allLibraryAlerts)
 		db.getTracksDao().clearStaleCounters(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(MAX_STALE_UPDATE_DAYS))
 		db.getTrackLogsDao().run {
 			gc()
@@ -313,7 +319,7 @@ class TrackingRepository @Inject constructor(
 
 	suspend fun updateTracks() = db.withTransaction {
 		val dao = db.getTracksDao()
-		dao.gc()
+		dao.gc(settings.allLibraryAlerts)
 		val ids = dao.findAllIds().toMutableSet()
 		val size = ids.size
 		var addedFromHistory = 0
@@ -333,8 +339,9 @@ class TrackingRepository @Inject constructor(
 			}
 		}
 		// favorites
-		if (AppSettings.TRACK_FAVOURITES in settings.trackSources) {
-			val favoritesIds = db.getFavouritesDao().findIdsWithTrack()
+		if (settings.allLibraryAlerts || AppSettings.TRACK_FAVOURITES in settings.trackSources) {
+			val favoritesIds = if (settings.allLibraryAlerts) db.getFavouritesDao().activeLibraryIds()
+				else db.getFavouritesDao().findIdsWithTrack()
 			for (mangaId in favoritesIds) {
 				if (handled.add(mangaId) && !ids.remove(mangaId)) {
 					dao.upsert(TrackEntity.create(mangaId))

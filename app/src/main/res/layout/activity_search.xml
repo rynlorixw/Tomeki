@@ -19,6 +19,11 @@
 			android:layout_height="wrap_content"
 			app:layout_scrollFlags="scroll|enterAlways" />
 
+		<androidx.compose.ui.platform.ComposeView
+			android:id="@+id/search_web"
+			android:layout_width="match_parent"
+			android:layout_height="wrap_content"
+			app:layout_scrollFlags="scroll|enterAlways" />
 	</com.google.android.material.appbar.AppBarLayout>
 
 	<org.koitharu.kotatsu.core.ui.list.fastscroll.FastScrollRecyclerView
@@ -28,5 +33,10 @@
 		android:orientation="vertical"
 		app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
 		app:layout_behavior="com.google.android.material.appbar.AppBarLayout$ScrollingViewBehavior" />
+
+	<androidx.compose.ui.platform.ComposeView
+		android:id="@+id/source_picker"
+		android:layout_width="wrap_content"
+		android:layout_height="wrap_content" />
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

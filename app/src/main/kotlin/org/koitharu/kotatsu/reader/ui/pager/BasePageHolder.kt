@@ -101,6 +101,16 @@ abstract class BasePageHolder<B : ViewBinding>(
 				R.id.button_error_details -> viewModel.showErrorDetails(boundData?.url)
 			}
 		}
+		bindingInfo.buttonCancelPage.setOnClickListener {
+			val error = viewModel.state.value as? PageState.Error ?: return@setOnClickListener
+			if (bindingInfo.buttonRetry.isVisible) {
+				bindingInfo.verificationTitle.isVisible = false
+				bindingInfo.textViewError.isVisible = false
+				bindingInfo.buttonRetry.isVisible = false
+				bindingInfo.buttonErrorDetails.isVisible = false
+				bindingInfo.buttonCancelPage.setText(R.string.tmk_show_retry)
+			} else onStateChanged(error)
+		}
 		bindingInfo.buttonRetry.setOnClickListener(clickListener)
 		bindingInfo.buttonErrorDetails.setOnClickListener(clickListener)
 	}
@@ -126,7 +136,7 @@ abstract class BasePageHolder<B : ViewBinding>(
 		boundData?.let { pageLoader.onPageUnbound(it.id) }
 		pageLoader.onPageBound(data.id)
 		boundData = data
-		animationPlayer?.reset()
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) animationPlayer?.reset()
 		viewModel.onBind(data.toMangaPage())
 		onBind(data)
 	}
@@ -185,13 +195,13 @@ abstract class BasePageHolder<B : ViewBinding>(
 		viewModel.onRecycle()
 		boundData?.let { pageLoader.onPageUnbound(it.id) }
 		boundData = null
-		animationPlayer?.reset()
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) animationPlayer?.reset()
 		ssiv.recycle()
 	}
 
 	override fun onTrimMemory(level: Int) {
 		// The frames of a page that moves are the first thing that can go: the page itself stays on screen
-		if (level >= TRIM_MEMORY_RUNNING_LOW) {
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && level >= TRIM_MEMORY_RUNNING_LOW) {
 			animationPlayer?.stop()
 		}
 	}
@@ -222,7 +232,14 @@ abstract class BasePageHolder<B : ViewBinding>(
 
 			is PageState.Error -> {
 				val e = state.error
-				bindingInfo.textViewError.text = e.getDisplayMessage(context.resources)
+				val verify = e is org.koitharu.kotatsu.core.exceptions.CloudFlareProtectedException
+				bindingInfo.verificationTitle.isVisible = verify
+				bindingInfo.buttonCancelPage.isVisible = verify
+				bindingInfo.buttonCancelPage.setText(android.R.string.cancel)
+				bindingInfo.buttonRetry.isVisible = true
+				bindingInfo.textViewError.isVisible = true
+				bindingInfo.textViewError.text = if (verify) context.getString(R.string.tmk_verify_hint)
+					else e.getDisplayMessage(context.resources)
 				bindingInfo.buttonRetry.setText(
 					ExceptionResolver.getResolveStringId(e).ifZero { R.string.try_again },
 				)
@@ -257,6 +274,7 @@ abstract class BasePageHolder<B : ViewBinding>(
 	 * Not at all with animations switched off for the whole phone, which is asking for nothing to move.
 	 */
 	private fun updateAnimation() {
+		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
 		val player = animationPlayer ?: return
 		val animation = viewModel.shownAnimation
 		if (animation != null && isResumed() && context.isAnimationsEnabled) {

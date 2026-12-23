@@ -21,24 +21,53 @@ class MangaDatabaseTest {
 
 	@Test
 	fun versions() {
-		assertEquals(1, migrations.first().startVersion)
-		repeat(migrations.size) { i ->
-			assertEquals(i + 1, migrations[i].startVersion)
-			assertEquals(i + 2, migrations[i].endVersion)
-		}
-		assertEquals(DATABASE_VERSION, migrations.last().endVersion)
+		// The registry includes an intentional downgrade edge as well as the upgrade chain.
+		val upgrades = migrations.filter { it.endVersion > it.startVersion }
+		assertEquals((1 until DATABASE_VERSION).map { it to it + 1 }, upgrades.map { it.startVersion to it.endVersion })
+		assertEquals(listOf(24 to 23), migrations.filter { it.endVersion <= it.startVersion }.map {
+			it.startVersion to it.endVersion
+		})
 	}
 
 	@Test
 	fun migrateAll() {
-		helper.createDatabase(TEST_DB, 1).close()
-		for (migration in migrations) {
-			helper.runMigrationsAndValidate(
-				TEST_DB,
-				migration.endVersion,
-				true,
-				migration,
-			).close()
+		// Only the current Room schema is exported in this checkout. Exercise the actual
+		// upgrade path on a populated v1 fixture, then validate every table against that export.
+		val context = InstrumentationRegistry.getInstrumentation().targetContext
+		val name = "test-upgrade-from-one"
+		context.deleteDatabase(name)
+		try {
+			context.openOrCreateDatabase(name, android.content.Context.MODE_PRIVATE, null).use { db ->
+				db.execSQL("CREATE TABLE manga (manga_id INTEGER NOT NULL PRIMARY KEY, title TEXT NOT NULL, " +
+					"alt_title TEXT, url TEXT NOT NULL, rating REAL NOT NULL, cover_url TEXT NOT NULL, " +
+					"large_cover_url TEXT, state TEXT, author TEXT, source TEXT NOT NULL)")
+				db.execSQL("CREATE TABLE favourite_categories (category_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+					"created_at INTEGER NOT NULL, title TEXT NOT NULL)")
+				db.execSQL("CREATE TABLE tags (tag_id INTEGER NOT NULL PRIMARY KEY, title TEXT NOT NULL, " +
+					"key TEXT NOT NULL, source TEXT NOT NULL)")
+				db.execSQL("CREATE TABLE manga_tags (manga_id INTEGER, tag_id INTEGER, PRIMARY KEY(manga_id, tag_id))")
+				db.execSQL("CREATE TABLE favourites (manga_id INTEGER, category_id INTEGER, created_at INTEGER, " +
+					"PRIMARY KEY(manga_id, category_id))")
+				db.execSQL("CREATE TABLE history (manga_id INTEGER PRIMARY KEY, created_at INTEGER, updated_at INTEGER, " +
+					"chapter_id INTEGER, page INTEGER)")
+				db.execSQL("CREATE TABLE preferences (manga_id INTEGER PRIMARY KEY, mode INTEGER)")
+				db.execSQL("INSERT INTO manga (manga_id,title,url,rating,cover_url,source) VALUES(42,'Sample','/42',0,'','TEST')")
+				db.execSQL("INSERT INTO favourite_categories VALUES(1, 1, 'Reading')")
+				db.execSQL("INSERT INTO favourites VALUES(42, 1, 1)")
+				db.execSQL("INSERT INTO history VALUES(42, 1, 1, 12, 7)")
+				db.version = 1
+			}
+			helper.runMigrationsAndValidate(name, DATABASE_VERSION, true, *migrations).use { migrated ->
+				migrated.query("SELECT chapter_id, page FROM history JOIN favourites USING(manga_id) " +
+					"WHERE manga_id=42 AND category_id=1").use { result ->
+					assertEquals(1, result.count)
+					check(result.moveToFirst())
+					assertEquals(12L, result.getLong(0))
+					assertEquals(7, result.getInt(1))
+				}
+			}
+		} finally {
+			context.deleteDatabase(name)
 		}
 	}
 

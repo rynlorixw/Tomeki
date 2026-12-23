@@ -43,25 +43,60 @@ class DetailsMenuProvider(
 		menu.setOptionalIconsVisibleCompat(true)
 	}
 
+	// Loading chapters, updating a cover and receiving the initial Room snapshot
+	// used to reinflate the entire toolbar during entrance, even for identical actions.
+	private data class Visibility(
+		val share: Boolean,
+		val save: Boolean,
+		val local: Boolean,
+		val browser: Boolean,
+		val online: Boolean,
+		val stats: Boolean,
+		val dismiss: Boolean,
+	)
+
+	private fun visibility(): Visibility {
+		val manga = viewModel.getMangaOrNull()
+		return Visibility(
+			share = manga != null && AppRouter.isShareSupported(manga),
+			save = manga != null && manga.source != LocalMangaSource,
+			local = manga?.source == LocalMangaSource,
+			browser = manga?.publicUrl?.isHttpUrl() == true,
+			online = viewModel.remoteManga.value != null,
+			stats = viewModel.isStatsAvailable.value,
+			dismiss = manga != null && viewModel.favouriteCategories.value.isEmpty() &&
+				viewModel.history.value == null && !viewModel.dismissedIndex.value.matches(manga),
+		)
+	}
+
+	private var applied: Visibility? = null
+
+	internal fun refreshIfChanged() {
+		// Null means the first preparation or another refresh is already pending.
+		val previous = applied ?: return
+		if (previous != visibility()) {
+			applied = null
+			activity.invalidateOptionsMenu()
+		}
+	}
+
 	override fun onPrepareMenu(menu: Menu) {
-		val manga = viewModel.manga.value
-		menu.findItem(R.id.action_share).isVisible = manga != null && AppRouter.isShareSupported(manga)
-		menu.findItem(R.id.action_save).isVisible = manga?.source != null && manga.source != LocalMangaSource
-		menu.findItem(R.id.action_delete).isVisible = manga?.source == LocalMangaSource
-		menu.findItem(R.id.action_browser).isVisible = manga?.publicUrl?.isHttpUrl() == true
-		menu.findItem(R.id.action_alternatives).isVisible = manga?.source != LocalMangaSource
-		menu.findItem(R.id.action_replace_source).isVisible = manga?.source != LocalMangaSource
-		activity.findViewById<androidx.appcompat.widget.Toolbar>(R.id.toolbar)?.post {
-			activity.findViewById<androidx.appcompat.widget.Toolbar>(R.id.toolbar)?.applyTonalTopBarStyle()
+		val current = visibility()
+		applied = current
+		menu.findItem(R.id.action_share).isVisible = current.share
+		menu.findItem(R.id.action_save).isVisible = current.save
+		menu.findItem(R.id.action_delete).isVisible = current.local
+		menu.findItem(R.id.action_browser).isVisible = current.browser
+		menu.findItem(R.id.action_alternatives).isVisible = !current.local
+		menu.findItem(R.id.action_replace_source).isVisible = !current.local
+		activity.findViewById<androidx.appcompat.widget.Toolbar>(R.id.toolbar)?.let { toolbar ->
+			toolbar.post { toolbar.applyTonalTopBarStyle() }
 		}
 		menu.findItem(R.id.action_shortcut).isVisible = appShortcutManager.isPinShortcutSupported
 		menu.findItem(R.id.action_scrobbling).isVisible = viewModel.isScrobblingAvailable
-		menu.findItem(R.id.action_online).isVisible = viewModel.remoteManga.value != null
-		menu.findItem(R.id.action_stats).isVisible = viewModel.isStatsAvailable.value
-		// Only for what the reader has no stake in yet: saving or reading it already says they are interested
-		menu.findItem(R.id.action_not_interested).isVisible = manga != null &&
-			viewModel.favouriteCategories.value.isEmpty() && viewModel.history.value == null &&
-			!viewModel.dismissedIndex.value.matches(manga)
+		menu.findItem(R.id.action_online).isVisible = current.online
+		menu.findItem(R.id.action_stats).isVisible = current.stats
+		menu.findItem(R.id.action_not_interested).isVisible = current.dismiss
 	}
 
 	override fun onMenuItemSelected(menuItem: MenuItem): Boolean {

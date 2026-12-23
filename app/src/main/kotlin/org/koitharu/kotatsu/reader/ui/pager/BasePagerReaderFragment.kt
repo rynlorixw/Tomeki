@@ -1,5 +1,7 @@
 package org.koitharu.kotatsu.reader.ui.pager
 
+import org.koitharu.kotatsu.core.util.ext.isLowRamDevice
+
 import android.os.Build
 import android.os.Bundle
 import android.view.InputDevice
@@ -181,7 +183,7 @@ abstract class BasePagerReaderFragment : BaseReaderFragment<FragmentReaderPagerB
 	protected open fun onCreateAdvancedTransformer(): PageTransformer = PageAnimTransformer()
 
 	protected open fun onInitPager(pager: ViewPager2) {
-		pager.offscreenPageLimit = 2
+		pager.offscreenPageLimit = if (pager.context.isLowRamDevice()) 1 else 2
 	}
 
 	protected open fun notifyPageChanged(page: Int) {

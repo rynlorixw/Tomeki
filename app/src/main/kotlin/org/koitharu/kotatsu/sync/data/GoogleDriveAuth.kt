@@ -23,6 +23,20 @@ import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
+internal fun driveSignInMessage(packageName: String, code: Int?, detail: String?): String {
+	val status = code?.let { " (Google status $it)" }.orEmpty()
+	return when {
+		code == CommonStatusCodes.DEVELOPER_ERROR || code == 28444 ||
+			detail?.contains("UNREGISTERED_ON_API_CONSOLE", ignoreCase = true) == true ->
+			"Google could not verify this build$status. Register $packageName and its signing SHA-1 " +
+				"as an Android OAuth client in Google Cloud."
+		code == CommonStatusCodes.NETWORK_ERROR ->
+			"Google sign-in could not connect. Check your connection and try again."
+		else -> "Google sign-in did not finish$status. If you did not cancel, check the Android OAuth " +
+			"registration for $packageName and its signing SHA-1 in Google Cloud."
+	}
+}
+
 /**
  * Google authorization for Drive sync via the Identity [com.google.android.gms.auth.api.identity.AuthorizationClient]:
  * an interactive request (account chooser + consent) when connecting, silent requests for the
@@ -53,20 +67,24 @@ class GoogleDriveAuth @Inject constructor(
 				.build(),
 		).await()
 	} catch (e: ApiException) {
-		if (e.statusCode == CommonStatusCodes.NETWORK_ERROR) {
-			throw IOException(e.message, e)
-		}
-		if (e.statusCode == CommonStatusCodes.DEVELOPER_ERROR || e.statusCode == 28444) {
-			throw IOException(
-				"Google OAuth not configured for ${appContext.packageName} (status ${e.statusCode}). Register this package name and its signing SHA-1 in Google Cloud Console.",
-				e,
-			)
-		}
-		throw e
+		throw signInFailure(e)
 	}
 
-	/** Parses the result of the consent screen from [AuthorizationResult.getPendingIntent]. */
-	fun resultFromIntent(data: Intent?): AuthorizationResult = client.getAuthorizationResultFromIntent(data)
+	private fun signInFailure(e: ApiException? = null): IOException = IOException(
+		driveSignInMessage(appContext.packageName, e?.statusCode, e?.message), e,
+	)
+
+	/** Google can include an error in a canceled result. Only accept tokens on success. */
+	fun resultFromIntent(data: Intent?, approved: Boolean): AuthorizationResult {
+		if (data == null) throw signInFailure()
+		val result = try {
+			client.getAuthorizationResultFromIntent(data)
+		} catch (e: ApiException) {
+			throw signInFailure(e)
+		}
+		if (!approved) throw signInFailure()
+		return result
+	}
 
 	suspend fun clearToken(token: String) {
 		runCatchingCancellable {

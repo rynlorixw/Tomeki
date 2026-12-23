@@ -14,6 +14,17 @@ class LibraryVisibilityTest {
 	private val title = Manga(id = 1, title = "Title", url = "/title", publicUrl = "", source = source)
 
 	@Test
+	fun transientFiltersCannotUnhideAnything() {
+		val hidden = LibraryVisibility(setOf(LibraryType.ADULT_MANHWA), setOf(1L))
+		val onlyManhwa = ShelfSelection(type = LibraryType.MANHWA).applyTo(hidden)
+		assertTrue(onlyManhwa.isHidden(title))
+		assertFalse(onlyManhwa.isHidden(title.copy(id = 2L)))
+		assertTrue(ShelfSelection(type = LibraryType.ADULT_MANHWA).applyTo(hidden)
+			.isHidden(title.copy(id = 2L, contentRating = ContentRating.ADULT)))
+		assertTrue(ShelfSelection().applyTo(hidden) == hidden)
+	}
+
+	@Test
 	fun adultManhwaCanBeHiddenIndependently() {
 		val visibility = LibraryVisibility(hiddenTypes = setOf(LibraryType.ADULT_MANHWA))
 		assertFalse(visibility.isHidden(title))

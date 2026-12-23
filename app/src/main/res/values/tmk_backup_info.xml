@@ -1,0 +1,12 @@
+<resources>
+	<string name="tmk_backup_scope">Counts show records in this archive. Restoring can update existing data. Downloaded chapter files are separate.</string>
+	<string name="tmk_backup_count">%1$s (%2$d)</string>
+	<string name="tmk_backup_skipped">Unreadable or incomplete sections skipped: %1$d</string>
+	<string name="tmk_backup_outcome">%1$s · %2$d of %3$d restored</string>
+	<string name="tmk_restore_partial">Partially restored</string>
+	<string name="tmk_restore_failed">Restore failed</string>
+	<string name="tmk_restore_cancelled">Restore cancelled</string>
+	<string name="tmk_restore_unchanged">No backup records were applied.</string>
+	<string name="tmk_restore_merged">%1$s · %2$d of %3$d merged (existing entries kept)</string>
+	<string name="tmk_restore_success">Selected data restored</string>
+</resources>

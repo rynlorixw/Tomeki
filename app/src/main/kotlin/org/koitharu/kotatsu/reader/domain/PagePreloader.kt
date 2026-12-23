@@ -51,7 +51,7 @@ class PagePreloader @Inject constructor(
 	private val downloads = ConcurrentHashMap<String, Job>()
 
 	suspend fun preload(manga: Manga, chapter: MangaChapter, startPage: Int, withImages: Boolean) {
-		if (manga.isLocal || networkState.isOfflineOrRestricted()) {
+		if (manga.isLocal || chapter.source.isLocal || networkState.isOfflineOrRestricted()) {
 			return
 		}
 		runCatchingCancellable {
@@ -62,7 +62,8 @@ class PagePreloader @Inject constructor(
 			}
 			val first = startPage.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
 			coroutineScope {
-				pages.drop(first).take(MAX_IMAGES).forEach { page ->
+				for (index in first until minOf(first + MAX_IMAGES, pages.size)) {
+					val page = pages[index]
 					launch {
 						val url = repository.getPageUrl(page)
 						download(url) {

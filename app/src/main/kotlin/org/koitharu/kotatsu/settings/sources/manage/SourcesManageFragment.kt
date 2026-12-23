@@ -206,7 +206,7 @@ private fun SourcesManageScreen(
 	var showLocalesDialog by remember { mutableStateOf(false) }
 
 	if (showTypesDialog) {
-		val entries = availableTypes.map { context.getString(it.titleResId) }
+		val entries = availableTypes.map { stringResource(it.titleResId) }
 		val selectedIndices = availableTypes.indices.filter { availableTypes[it] in filterTypes }.toSet()
 		MultiChoiceDialog(
 			title = stringResource(R.string.categories),

@@ -2,25 +2,30 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
 	xmlns:app="http://schemas.android.com/apk/res-auto">
 
-	<item
-		android:id="@+id/action_by_source"
-		android:icon="@drawable/ic_manga_source"
-		android:title="@string/by_source"
-		app:showAsAction="ifRoom" />
+	<group android:id="@+id/tmk_group_discover">
+		<item
+			android:id="@+id/action_by_source"
+			android:icon="@drawable/ic_manga_source"
+			android:title="@string/sources"
+			app:showAsAction="ifRoom" />
 
-	<item
-		android:id="@+id/action_grid_size"
-		android:title="@string/grid_size"
-		app:showAsAction="never" />
+		<item
+			android:id="@+id/action_grid_size"
+			android:icon="@drawable/ic_grid"
+			android:title="@string/grid_size"
+			app:showAsAction="never" />
 
-	<item
-		android:id="@+id/action_refresh"
-		android:title="@string/update"
-		app:showAsAction="never" />
+		<item
+			android:id="@+id/action_refresh"
+			android:icon="@drawable/ic_tmk_refresh"
+			android:title="@string/tmk_refresh_discover"
+			app:showAsAction="never" />
 
-	<item
-		android:id="@+id/action_show_dismissed"
-		android:title="@string/show_dismissed"
-		app:showAsAction="never" />
+		<item
+			android:id="@+id/action_show_dismissed"
+			android:icon="@drawable/ic_tmk_replay"
+			android:title="@string/tmk_restore_skipped"
+			app:showAsAction="never" />
+	</group>
 
 </menu>

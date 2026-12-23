@@ -8,7 +8,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -43,26 +46,35 @@ class AppShortcutManagerTest {
 		database.clearAllTables()
 	}
 
+	@After
+	fun tearDown() {
+		database.invalidationTracker.removeObserver(appShortcutManager)
+	}
+
 	@Test
-	fun testUpdateShortcuts() = runTest {
+	fun testUpdateShortcuts() = runBlocking {
 		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) {
-			return@runTest
+			return@runBlocking
 		}
 		database.invalidationTracker.addObserver(appShortcutManager)
+		// Clearing the database before registration does not notify this observer.
+		appShortcutManager.onInvalidated(emptySet())
 		awaitUpdate()
 		assertTrue(getShortcuts().isEmpty())
 		historyRepository.addOrUpdate(
-			manga = SampleData.manga,
+			manga = SampleData.mangaDetails.copy(coverUrl = null, largeCoverUrl = null),
 			chapterId = SampleData.chapter.id,
 			page = 4,
 			scroll = 2,
 			percent = 0.3f,
 			force = false,
 		)
-		awaitUpdate()
-
+		// Room can dispatch the history invalidation after the instrumentation queue goes idle.
+		withTimeout(5_000) {
+			while (getShortcuts().isEmpty()) delay(50)
+		}
 		val shortcuts = getShortcuts()
-		assertEquals(1, shortcuts.size)
+		assertEquals(listOf(SampleData.mangaDetails.id.toString()), shortcuts.map { it.id })
 	}
 
 	private fun getShortcuts(): List<ShortcutInfo> {

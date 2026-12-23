@@ -220,7 +220,7 @@ class DownloadsViewModel @Inject constructor(
 
 	fun retry(id: UUID) {
 		launchJob(Dispatchers.Default) {
-			workScheduler.resume(id)
+			workScheduler.retry(id)
 		}
 	}
 
@@ -228,7 +228,7 @@ class DownloadsViewModel @Inject constructor(
 		launchJob(Dispatchers.Default) {
 			works.value?.forEach { work ->
 				if (work.canRetry) {
-					workScheduler.resume(work.id)
+					workScheduler.retry(work.id)
 				}
 			}
 		}
@@ -267,7 +267,7 @@ class DownloadsViewModel @Inject constructor(
 		val snapshot = works.value ?: return
 		var isPaused = false
 		for (work in snapshot) {
-			if (work.canPause) {
+			if (work.canPause || work.workState == WorkInfo.State.ENQUEUED) {
 				workScheduler.pause(work.id)
 				isPaused = true
 			}
@@ -404,15 +404,20 @@ class DownloadsViewModel @Inject constructor(
 		}
 		return DownloadItemModel(
 			id = id,
-			workState = state,
+			workState = if (state == WorkInfo.State.RUNNING && DownloadState.isQueued(workData)) WorkInfo.State.ENQUEUED else state,
 			manga = manga,
-			error = DownloadState.getError(workData),
+			error = if (state == WorkInfo.State.SUCCEEDED) null else DownloadState.getError(workData),
 			isIndeterminate = DownloadState.isIndeterminate(workData),
 			isPaused = DownloadState.isPaused(workData),
 			max = DownloadState.getMax(workData),
 			progress = DownloadState.getProgress(workData),
 			eta = DownloadState.getEta(workData),
 			isStuck = DownloadState.isStuck(workData),
+			bytesPerSecond = DownloadState.getSpeed(workData),
+			isVerifying = DownloadState.isVerifying(workData),
+			restoredPages = DownloadState.restoredPages(workData),
+			chapterPages = DownloadState.chapterPages(workData),
+			savedPages = DownloadState.savedPages(workData),
 			timestamp = DownloadState.getTimestamp(workData),
 			chaptersDownloaded = DownloadState.getDownloadedChapters(workData),
 			isExpanded = isExpanded,

@@ -78,6 +78,17 @@ class CaptchaHandler @Inject constructor(
 		System.currentTimeMillis() - pauses.getLong(source.name, 0L) in 0L until PAUSE_MS
 	}
 
+	// A successful foreground browse can recover without opening the challenge activity.
+	// Never dismiss an interactive challenge or a failure newer than this request.
+	suspend fun resumeAfterBrowse(source: MangaSource, startedAt: Long) = withContext(Dispatchers.IO) {
+		mutex.withLock {
+			val pausedAt = pauses.getLong(source.name, 0L)
+			if (pausedAt <= 0L || pausedAt >= startedAt || exceptionMap[source] != null) return@withLock
+			databaseProvider.get().getSourcesDao().setCfState(source.name, CloudFlareHelper.PROTECTION_NOT_DETECTED)
+			pauses.edit { remove(source.name) }
+		}
+	}
+
 	suspend fun recordBackgroundFailure(error: Throwable) {
 		val failure = error.findCloudFlareException() ?: return
 		val source = failure.source

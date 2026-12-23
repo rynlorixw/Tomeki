@@ -1,5 +1,8 @@
 package org.koitharu.kotatsu.main.ui.nav
 
+import org.koitharu.kotatsu.core.ui.motion.pressFeedback
+import org.koitharu.kotatsu.core.ui.motion.TomekiMotion
+
 import android.graphics.PorterDuff
 import android.os.SystemClock
 import android.widget.ImageView
@@ -143,15 +146,15 @@ private val SmoothFadeInEasing = CubicBezierEasing(0.12f, 0f, 0.2f, 1f)
 private val SmoothFadeOutEasing = CubicBezierEasing(0.28f, 0f, 0.6f, 1f)
 
 private val MotionSizeSpec: FiniteAnimationSpec<IntSize> =
-	tween(durationMillis = 400, easing = SmoothLiquidEasing)
+	tween(durationMillis = TomekiMotion.EXPAND, easing = SmoothLiquidEasing)
 
 // Expand and shrink use the exact same duration and S-curve so outgoing and incoming labels
 // trade width 1:1 on every frame without making the outer bar jerk wider or narrower.
 private val LabelExpandSizeSpec: FiniteAnimationSpec<IntSize> =
-	tween(durationMillis = 330, easing = LabelMorphEasing)
+	tween(durationMillis = TomekiMotion.SELECTION, easing = LabelMorphEasing)
 
 private val LabelShrinkSizeSpec: FiniteAnimationSpec<IntSize> =
-	tween(durationMillis = 330, easing = LabelMorphEasing)
+	tween(durationMillis = TomekiMotion.SELECTION, easing = LabelMorphEasing)
 
 private val LabelFadeInSpec: FiniteAnimationSpec<Float> =
 	tween(durationMillis = 210, easing = SmoothFadeInEasing)
@@ -167,12 +170,12 @@ private val MotionColorSpec: FiniteAnimationSpec<Color>
 
 private const val HOVER_HYSTERESIS = 0.58f
 private const val HOLD_PICKUP_DELAY_MS = 145L
-private const val MAGNIFY_IN_DURATION_MS = 420
-private const val MAGNIFY_OUT_DURATION_MS = 460
-private const val DRAG_SETTLE_DURATION_MS = 440
-private const val WALL_RELEASE_DURATION_MS = 480
-private const val TAP_MIN_DURATION_MS = 350
-private const val TAP_MAX_DURATION_MS = 400
+private const val MAGNIFY_IN_DURATION_MS = TomekiMotion.EXPAND
+private const val MAGNIFY_OUT_DURATION_MS = TomekiMotion.SCREEN
+private const val DRAG_SETTLE_DURATION_MS = TomekiMotion.SCREEN
+private const val WALL_RELEASE_DURATION_MS = TomekiMotion.SCREEN
+private const val TAP_MIN_DURATION_MS = TomekiMotion.SELECTION
+private const val TAP_MAX_DURATION_MS = TomekiMotion.EXPAND
 private const val TAP_PER_TILE_MS = 16f
 private const val TAP_LABEL_SWAP_PROGRESS = 0.36f
 private const val DRAG_FOLLOW_RATE = 16f
@@ -397,6 +400,9 @@ fun FloatingNavBar(
 	onContinueLongClick: () -> Unit = {},
 ) {
 	if (items.isEmpty()) return
+	val available = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp - if (showContinue) 100 else 48
+	val stackLabels = showLabels && items.size <= 4 && available >= items.size * 62 &&
+		LocalDensity.current.fontScale <= 1.2f && items.all { stringResource(it.titleRes).length <= 9 }
 	val cs = MaterialTheme.colorScheme
 	val barColor = Color(colors.container)
 	val pillColor by animateColorAsState(
@@ -1121,6 +1127,7 @@ fun FloatingNavBar(
 									selected = item.id == activeMenuId,
 									iconChecked = iconChecked,
 									showLabel = showLabels && item.id == labelOwnerId,
+									stackLabel = stackLabels,
 									contentColor = {
 										lerpColor(unselectedContentColor, selectedContentColor, pillCoverage())
 									},
@@ -1242,6 +1249,7 @@ private fun FloatingNavItem(
 	selected: Boolean,
 	iconChecked: Boolean,
 	showLabel: Boolean,
+	stackLabel: Boolean,
 	contentColor: () -> Color,
 	magnification: () -> Float,
 	onClick: () -> Unit,
@@ -1253,6 +1261,7 @@ private fun FloatingNavItem(
 	Box(
 		modifier = modifier
 			.height(48.dp)
+			.pressFeedback()
 			.clickable(
 				interactionSource = interactionSource,
 				indication = null,
@@ -1265,23 +1274,7 @@ private fun FloatingNavItem(
 			},
 		contentAlignment = Alignment.Center,
 	) {
-		Row(
-			modifier = Modifier
-				.graphicsLayer {
-					val magnification = magnification()
-					if (magnification > 0.001f) {
-						val s = 1f + MAG_CONTENT_SCALE * magnification
-						scaleX = s
-						scaleY = s
-					} else {
-						scaleX = 1f
-						scaleY = 1f
-					}
-				}
-				.padding(horizontal = 14.dp),
-			verticalAlignment = Alignment.CenterVertically,
-			horizontalArrangement = Arrangement.Center,
-		) {
+		val icon: @Composable () -> Unit = {
 			BadgedBox(
 				badge = {
 					if (item.badgeCount > 0) {
@@ -1302,6 +1295,37 @@ private fun FloatingNavItem(
 					modifier = Modifier.size(24.dp),
 				)
 			}
+		}
+		if (stackLabel) {
+			androidx.compose.foundation.layout.Column(
+				Modifier.size(62.dp, 48.dp), horizontalAlignment = Alignment.CenterHorizontally,
+				verticalArrangement = Arrangement.Center,
+			) {
+				icon()
+				BasicText(
+					text = title, color = { contentColor() }, maxLines = 1,
+					style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
+					overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+				)
+			}
+		} else Row(
+			modifier = Modifier
+				.graphicsLayer {
+					val magnification = magnification()
+					if (magnification > 0.001f) {
+						val s = 1f + MAG_CONTENT_SCALE * magnification
+						scaleX = s
+						scaleY = s
+					} else {
+						scaleX = 1f
+						scaleY = 1f
+					}
+				}
+				.padding(horizontal = 14.dp),
+			verticalAlignment = Alignment.CenterVertically,
+			horizontalArrangement = Arrangement.Center,
+		) {
+			icon()
 			AnimatedVisibility(
 				visible = showLabel,
 				enter = expandHorizontally(

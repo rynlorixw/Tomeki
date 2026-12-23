@@ -1,5 +1,6 @@
 package org.koitharu.kotatsu.core.db.entity
 
+import org.koitharu.kotatsu.core.model.galleryArtists
 import org.koitharu.kotatsu.core.model.MangaSource
 import org.koitharu.kotatsu.parsers.model.ContentRating
 import org.koitharu.kotatsu.parsers.model.Manga
@@ -39,7 +40,11 @@ fun MangaEntity.toManga(tags: Set<MangaTag>, chapters: List<ChapterEntity>?) = M
 	publicUrl = this.publicUrl,
 	coverUrl = this.coverUrl,
 	largeCoverUrl = this.largeCoverUrl,
-	authors = this.authors?.split(VALUES_DIVIDER)?.toArraySet().orEmpty(),
+	authors = if (source == "ny_nhentai_net_all") {
+		galleryArtists(authors, title)
+	} else {
+		this.authors?.split(VALUES_DIVIDER)?.toArraySet().orEmpty()
+	},
 	source = MangaSource(this.source),
 	tags = tags,
 	chapters = chapters?.toMangaChapters(),

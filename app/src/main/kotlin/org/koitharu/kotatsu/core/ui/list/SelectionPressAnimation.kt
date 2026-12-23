@@ -46,7 +46,7 @@ fun View.playSelectionPressAnimation(press: SelectionPress) {
 	cancelRipple()
 	val item = itemViewOrSelf()
 	item.cancelRipple()
-	if (ValueAnimator.getDurationScale() == 0f) {
+	if (!ValueAnimator.areAnimatorsEnabled()) {
 		return
 	}
 	val spring = item.getTag(R.id.selection_spring) as? SelectionSpring

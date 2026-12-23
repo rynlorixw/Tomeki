@@ -13,6 +13,7 @@ import org.koitharu.kotatsu.list.domain.ListFilterOption
 @Dao
 abstract class TracksDao : MangaQueryBuilder.ConditionCallback {
 
+	// Skip standalone galleries before pagination without removing tracking data.
 	@Transaction
 	@Query(
 		"""
@@ -36,7 +37,16 @@ abstract class TracksDao : MangaQueryBuilder.ConditionCallback {
 			AND (NOT :skipCompleted OR manga_id NOT IN (SELECT manga_id FROM manga WHERE state = 'FINISHED'))
 			AND (NOT :skipUnstarted OR manga_id IN (SELECT manga_id FROM history WHERE deleted_at = 0 AND percent > 0))
 			AND (NOT :skipUnread OR IFNULL(chapters_new, 0) = 0)
-		ORDER BY last_check_time ASC
+			AND (NOT :skipIndividualGalleries OR manga_id NOT IN (
+				SELECT manga_id FROM manga
+				WHERE source = 'ny_nhentai_net_all'
+					AND public_url GLOB 'https://nhentai.net/g/[0-9]*'
+					AND substr(rtrim(public_url, '/'), length('https://nhentai.net/g/') + 1) NOT GLOB '*[^0-9]*'
+			))
+		ORDER BY last_check_time ASC,
+            CASE WHEN last_check_time = 0 AND manga_id IN (
+                SELECT manga_id FROM scrobblings WHERE scrobbler = 0 AND status = 'reading'
+            ) THEN 0 ELSE 1 END, manga_id ASC
 		LIMIT :limit OFFSET :offset
 		""",
 	)
@@ -48,6 +58,7 @@ abstract class TracksDao : MangaQueryBuilder.ConditionCallback {
 		skipCompleted: Boolean = false,
 		skipUnstarted: Boolean = false,
 		skipUnread: Boolean = false,
+		skipIndividualGalleries: Boolean = false,
 	): List<TrackWithManga>
 
 	@Transaction
@@ -131,8 +142,8 @@ abstract class TracksDao : MangaQueryBuilder.ConditionCallback {
 	@Query("DELETE FROM tracks WHERE manga_id = :mangaId")
 	abstract suspend fun delete(mangaId: Long)
 
-	@Query("DELETE FROM tracks WHERE manga_id NOT IN (SELECT manga_id FROM history WHERE history.deleted_at = 0 UNION SELECT manga_id FROM favourites WHERE favourites.deleted_at = 0 AND category_id IN (SELECT category_id FROM favourite_categories WHERE favourite_categories.deleted_at = 0 AND track = 1))")
-	abstract suspend fun gc()
+	@Query("DELETE FROM tracks WHERE manga_id NOT IN (SELECT manga_id FROM history WHERE history.deleted_at = 0 UNION SELECT manga_id FROM favourites WHERE favourites.deleted_at = 0 AND (:allLibrary OR category_id IN (SELECT category_id FROM favourite_categories WHERE favourite_categories.deleted_at = 0 AND track = 1)))")
+	abstract suspend fun gc(allLibrary: Boolean = false)
 
 	@Upsert
 	abstract suspend fun upsert(entity: TrackEntity)

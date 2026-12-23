@@ -18,6 +18,13 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -52,7 +59,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -194,7 +200,23 @@ private fun AboutScreen(
 	onExportLog: () -> Unit,
 	onOpenDeveloperTools: () -> Unit,
 ) {
-	val ctx = LocalContext.current
+	var notice by rememberSaveable { mutableStateOf<String?>(null) }
+	notice?.let { page ->
+		val privacy = page == "privacy"
+		AlertDialog(
+			onDismissRequest = { notice = null },
+			title = { Text(stringResource(if (privacy) R.string.privacy_policy else R.string.tmk_about_license)) },
+			text = {
+				Text(
+					stringResource(if (privacy) R.string.tmk_about_privacy_body else R.string.tmk_about_license_body),
+					modifier = Modifier.verticalScroll(rememberScrollState()),
+				)
+			},
+			confirmButton = {
+				TextButton(onClick = { notice = null }) { Text(stringResource(R.string.close)) }
+			},
+		)
+	}
 	SettingsScaffold {
 		// Hero header: app icon + name + version chip — gives the About screen a sense of place
 		// instead of being just another list of links.
@@ -205,7 +227,7 @@ private fun AboutScreen(
 				item { pos ->
 					ActionSettingsItem(
 						title = stringResource(R.string.check_for_updates),
-						subtitle = ctx.getString(R.string.app_version, appVersion),
+						subtitle = stringResource(R.string.app_version, appVersion),
 						icon = R.drawable.ic_app_update,
 						shape = pos.shape,
 						enabled = checkUpdatesEnabled,
@@ -223,32 +245,13 @@ private fun AboutScreen(
 				}
 			}
 		}
-		item { Spacer(Modifier.height(8.dp).fillMaxWidth()) }
 		item {
-			SettingsGroup(title = "Links") {
-				item { pos ->
-					ActionSettingsItem(
-						title = stringResource(R.string.website),
-						subtitle = stringResource(R.string.url_website),
-						icon = R.drawable.ic_open_external,
-						shape = pos.shape,
-						onClick = { onOpenLink(R.string.url_website, R.string.website) },
-					)
-				}
-				item { pos ->
-					ActionSettingsItem(
-						title = stringResource(R.string.user_manual),
-						subtitle = stringResource(R.string.url_user_manual),
-						icon = R.drawable.ic_book_page,
-						shape = pos.shape,
-						onClick = { onOpenLink(R.string.url_user_manual, R.string.user_manual) },
-					)
-				}
+			SettingsGroup(title = stringResource(R.string.tmk_about_project)) {
 				item { pos ->
 					ActionSettingsItem(
 						title = stringResource(R.string.source_code),
 						subtitle = stringResource(R.string.url_github),
-						icon = R.drawable.ic_open_external,
+						icon = R.drawable.ic_github,
 						shape = pos.shape,
 						onClick = { onOpenLink(R.string.url_github, R.string.source_code) },
 					)
@@ -256,24 +259,36 @@ private fun AboutScreen(
 				item { pos ->
 					ActionSettingsItem(
 						title = stringResource(R.string.privacy_policy),
-						subtitle = stringResource(R.string.url_privacy_policy),
-						icon = R.drawable.ic_info_outline,
+						subtitle = stringResource(R.string.tmk_about_privacy_summary),
+						icon = R.drawable.ic_shield,
 						shape = pos.shape,
-						onClick = { onOpenLink(R.string.url_privacy_policy, R.string.privacy_policy) },
-					)
-				}
-				item { pos ->
-					ActionSettingsItem(
-						title = stringResource(R.string.terms_of_service),
-						subtitle = stringResource(R.string.url_terms),
-						icon = R.drawable.ic_info_outline,
-						shape = pos.shape,
-						onClick = { onOpenLink(R.string.url_terms, R.string.terms_of_service) },
+						onClick = { notice = "privacy" },
 					)
 				}
 			}
 		}
-		item { Spacer(Modifier.height(8.dp).fillMaxWidth()) }
+		item {
+			SettingsGroup(title = stringResource(R.string.tmk_about_credits)) {
+				item { pos ->
+					ActionSettingsItem(
+						title = stringResource(R.string.tmk_about_upstream),
+						subtitle = stringResource(R.string.tmk_about_attribution),
+						icon = R.drawable.ic_open_external,
+						shape = pos.shape,
+						onClick = { onOpenLink(R.string.url_kuroha_website, R.string.tmk_about_upstream) },
+					)
+				}
+				item { pos ->
+					ActionSettingsItem(
+						title = stringResource(R.string.tmk_about_license),
+						subtitle = stringResource(R.string.tmk_about_license_summary),
+						icon = R.drawable.ic_book_page,
+						shape = pos.shape,
+						onClick = { notice = "licenses" },
+					)
+				}
+			}
+		}
 		item {
 			SettingsGroup(title = "Diagnostics") {
 				item { pos ->
@@ -311,7 +326,6 @@ private fun AboutScreen(
 				}
 			}
 		}
-		item { Spacer(Modifier.height(24.dp).fillMaxWidth()) }
 	}
 }
 
@@ -420,7 +434,7 @@ private fun AboutHero(appVersion: String) {
 				)
 				AboutMetaPill(
 					icon = R.drawable.ic_github,
-					text = "xrnix",
+					text = stringResource(R.string.tmk_about_creator),
 				)
 			}
 		}

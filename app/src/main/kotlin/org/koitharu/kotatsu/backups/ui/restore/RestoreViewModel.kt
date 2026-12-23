@@ -6,23 +6,16 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.runInterruptible
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.decodeFromStream
-import org.koitharu.kotatsu.backups.data.model.BackupIndex
+import org.koitharu.kotatsu.backups.data.inspectBackup
+import org.koitharu.kotatsu.backups.data.withBackupCopy
 import org.koitharu.kotatsu.backups.domain.BackupSection
 import org.koitharu.kotatsu.core.nav.AppRouter
 import org.koitharu.kotatsu.core.ui.BaseViewModel
-import org.koitharu.kotatsu.core.util.ext.printStackTraceDebug
 import org.koitharu.kotatsu.core.util.ext.toUriOrNull
 import java.io.FileNotFoundException
-import java.io.InputStream
 import java.util.Date
 import java.util.EnumMap
 import java.util.EnumSet
-import org.koitharu.kotatsu.core.exceptions.BadBackupFormatException
-import java.io.EOFException
-import java.util.zip.ZipInputStream
 import javax.inject.Inject
 
 @HiltViewModel
@@ -33,6 +26,10 @@ class RestoreViewModel @Inject constructor(
 
 	val uri = savedStateHandle.get<String>(AppRouter.KEY_FILE)?.toUriOrNull()
 	private val contentResolver = context.contentResolver
+	private val cache = context.cacheDir
+	var digest: ByteArray? = null
+		private set
+	val skipped = MutableStateFlow(0)
 
 	val availableEntries = MutableStateFlow<List<BackupSectionModel>>(emptyList())
 	val backupDate = MutableStateFlow<Date?>(null)
@@ -44,40 +41,15 @@ class RestoreViewModel @Inject constructor(
 	}
 
 	private suspend fun loadBackupInfo() {
-		val sections = runInterruptible(Dispatchers.IO) {
-			if (uri == null) throw FileNotFoundException()
-			try {
-				ZipInputStream(contentResolver.openInputStream(uri)).use { stream ->
-					val result = EnumSet.noneOf(BackupSection::class.java)
-					var entry = stream.nextEntry
-					while (entry != null) {
-						val s = BackupSection.of(entry)
-						if (s != null) {
-							result.add(s)
-							if (s == BackupSection.INDEX) {
-								backupDate.value = stream.readDate()
-							}
-						}
-						stream.closeEntry()
-						entry = stream.nextEntry
-					}
-					// Reading it found nothing of ours: say so, rather than offering an empty list to restore
-					result.ifEmpty { throw BadBackupFormatException(null) }
-				}
-			} catch (e: EOFException) {
-				// A file cut short, which on its own reads "Unexpected end of ZLIB input stream"
-				throw BadBackupFormatException(e)
-			}
+		val source = uri ?: throw FileNotFoundException()
+		val preview = withBackupCopy(cache, { contentResolver.openInputStream(source) ?: throw FileNotFoundException() }) { file, hash ->
+			inspectBackup(file).also { digest = hash }
 		}
+		backupDate.value = preview.createdAt?.let { Date(it) }
+		skipped.value = preview.unreadable.size
 		availableEntries.value = BackupSection.entries.mapNotNull { entry ->
-			if (entry == BackupSection.INDEX || entry !in sections) {
-				return@mapNotNull null
-			}
-			BackupSectionModel(
-				section = entry,
-				isChecked = true,
-				isEnabled = true,
-			)
+			val count = preview.counts[entry] ?: return@mapNotNull null
+			BackupSectionModel(section = entry, isChecked = true, isEnabled = true, records = count)
 		}
 	}
 
@@ -110,11 +82,4 @@ class RestoreViewModel @Inject constructor(
 			}
 		}
 	}
-
-	private fun InputStream.readDate(): Date? = runCatching {
-		val index = Json.decodeFromStream<List<BackupIndex>>(this)
-		Date(index.single().createdAt)
-	}.onFailure { e ->
-		e.printStackTraceDebug()
-	}.getOrNull()
 }

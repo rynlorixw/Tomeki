@@ -85,7 +85,7 @@ class SyncSettingsFragment : BaseComposeSettingsFragment(R.string.google_drive_s
 	private val signInLauncher = registerForActivityResult(
 		ActivityResultContracts.StartIntentSenderForResult(),
 	) { result ->
-		if (result.resultCode == Activity.RESULT_OK) viewModel.onSignInResult(result.data)
+		viewModel.onSignInResult(result.data, result.resultCode == Activity.RESULT_OK)
 	}
 
 	override fun onCreateView(

@@ -123,6 +123,9 @@ class SourceRepoActivationDialogFragment : DialogFragment() {
 	@Inject
 	lateinit var sourcesManager: KurohaSourcesManager
 
+	@Inject
+	lateinit var settings: org.koitharu.kotatsu.core.prefs.AppSettings
+
 	override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
 		val dialog = Dialog(requireContext(), android.R.style.Theme_Translucent_NoTitleBar)
 		val composeView = ComposeView(requireContext()).apply {
@@ -147,7 +150,11 @@ class SourceRepoActivationDialogFragment : DialogFragment() {
 								}
 							}
 						},
-						onDismiss = { dismissAllowingStateLoss() },
+						onDismiss = {
+							// Settings > Sources remains available for setup at any time.
+							settings.isSourceSetupDeferred = true
+							dismissAllowingStateLoss()
+						},
 					)
 				}
 			}

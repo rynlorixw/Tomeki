@@ -10,7 +10,18 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,7 +43,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,7 +77,6 @@ import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.prefs.observeAsFlow
 import org.koitharu.kotatsu.core.ui.BaseFragment
 import org.koitharu.kotatsu.core.ui.BaseListAdapter
-import org.koitharu.kotatsu.core.ui.dialog.DialogCornerAction
 import org.koitharu.kotatsu.core.ui.dialog.ExpressiveDialogCard
 import org.koitharu.kotatsu.core.ui.list.OnListItemClickListener
 import org.koitharu.kotatsu.core.ui.util.RecyclerViewOwner
@@ -100,8 +109,9 @@ import org.koitharu.kotatsu.list.ui.model.MangaListModel
 import org.koitharu.kotatsu.list.ui.size.DynamicItemSizeResolver
 import org.koitharu.kotatsu.list.ui.size.StaticItemSizeResolver
 import org.koitharu.kotatsu.main.ui.dashboard.DashboardHeading
+import org.koitharu.kotatsu.browser.BrowserActivity
+import androidx.compose.material3.OutlinedButton
 import org.koitharu.kotatsu.main.ui.owners.BottomNavOwner
-import org.koitharu.kotatsu.parsers.model.ContentType
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.settings.compose.KurohaTheme
 import javax.inject.Inject
@@ -149,28 +159,17 @@ class DiscoverFragment :
 			setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
 			setContent {
 				KurohaTheme {
-					val state by viewModel.chips.collectAsState(
-						initial = DiscoverChips(
-							tab = viewModel.tab.value,
-							window = viewModel.window.value,
-							filter = org.koitharu.kotatsu.discover.domain.DiscoverFilter(),
-							types = emptyList(),
-							genres = emptyList(),
-						),
-					)
+					val state by viewModel.chips.collectAsStateWithLifecycle()
 					Column {
-						Column(Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) {
-							DashboardHeading(R.string.tomeki_browse)
-						}
 						DiscoverFilterBar(
 							state = state,
 							onSelectTab = { tab ->
 								viewBinding?.pager?.setCurrentItem(tab.ordinal, true)
 							},
-							onSelectWindow = viewModel::setWindow,
-							onToggleType = viewModel::toggleType,
-							onToggleGenre = viewModel::toggleGenre,
-							onClearFilters = viewModel::clearFilters,
+							onApply = { selection ->
+								viewModel.applyFilters(selection)
+								feedback(R.string.tmk_filters_applied)
+							},
 						)
 					}
 				}
@@ -183,6 +182,13 @@ class DiscoverFragment :
 		viewModel.onOpenManga.observeEvent(viewLifecycleOwner, router::openDetails)
 		viewModel.onOpenSearch.observeEvent(viewLifecycleOwner) { router.openSearch(it) }
 		addMenuProvider(DiscoverMenuProvider())
+		viewModel.hasDismissals.observe(viewLifecycleOwner) { activity?.invalidateOptionsMenu() }
+	}
+
+	fun openSmartSearch() {
+		startActivity(Intent(requireContext(), BrowserActivity::class.java)
+			.putExtra(BrowserActivity.SMART, true)
+			.putStringArrayListExtra(BrowserActivity.TITLES, viewModel.knownTitles()))
 	}
 
 	override fun onDestroyView() {
@@ -214,6 +220,13 @@ class DiscoverFragment :
 	private fun offerDismiss(manga: Manga, anchor: View) {
 		val popup = MenuPopup(anchor)
 		popup.setForceShowIcon(true)
+		popup.menu.add(R.string.tomeki_add_to_library)
+			.setIcon(R.drawable.ic_add)
+			.setOnMenuItemClickListener {
+				if (manga.source == org.koitharu.kotatsu.core.model.UnknownMangaSource) router.openSearch(manga.title)
+				else router.showFavoriteDialog(manga)
+				true
+			}
 		popup.menu.add(R.string.not_interested)
 			.setIcon(R.drawable.ic_disable)
 			.setOnMenuItemClickListener {
@@ -330,10 +343,22 @@ class DiscoverFragment :
 		override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) = Unit
 	}
 
+	private fun feedback(message: Int) {
+		val host = viewBinding?.root ?: return
+		val bar = Snackbar.make(host, message, Snackbar.LENGTH_SHORT)
+		(host.context.findActivity() as? BottomNavOwner)?.let { bar.anchorView = it.bottomNav }
+		bar.show()
+	}
+
 	private inner class DiscoverMenuProvider : MenuProvider {
 
 		override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
 			menuInflater.inflate(R.menu.opt_discover, menu)
+			androidx.core.view.MenuCompat.setGroupDividerEnabled(menu, true)
+		}
+
+		override fun onPrepareMenu(menu: Menu) {
+			menu.findItem(R.id.action_show_dismissed)?.isEnabled = viewModel.hasDismissals.value
 		}
 
 		override fun onMenuItemSelected(menuItem: MenuItem): Boolean = when (menuItem.itemId) {
@@ -347,19 +372,36 @@ class DiscoverFragment :
 				true
 			}
 
+			R.id.action_refresh -> {
+				viewModel.refresh()
+				feedback(R.string.tmk_refreshing_discover)
+				true
+			}
+
+			R.id.action_show_dismissed -> {
+				MaterialAlertDialogBuilder(requireContext())
+					.setTitle(R.string.tmk_restore_skipped)
+					.setMessage(R.string.tmk_restore_skipped_body)
+					.setNegativeButton(android.R.string.cancel, null)
+					.setPositiveButton(R.string.restore) { _, _ ->
+						viewModel.clearDismissed()
+						feedback(R.string.tmk_skipped_restored)
+					}
+					.show()
+				true
+			}
+
 			else -> false
 		}
 	}
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DiscoverFilterBar(
 	state: DiscoverChips,
 	onSelectTab: (DiscoverTab) -> Unit,
-	onSelectWindow: (DiscoverWindow) -> Unit,
-	onToggleType: (ContentType) -> Unit,
-	onToggleGenre: (String) -> Unit,
-	onClearFilters: () -> Unit,
+	onApply: (DiscoverSelection) -> Unit,
 ) {
 	val cs = MaterialTheme.colorScheme
 	val haptic = rememberHapticEffect()
@@ -372,19 +414,18 @@ private fun DiscoverFilterBar(
 			add(stringResource(state.window.titleRes))
 		}
 	}
-	val hasActiveFilters = state.filter.type != null || state.filter.genre != null
+	val hasActiveFilters = activeParts.isNotEmpty()
+	val current = DiscoverSelection(state.filter, state.window)
 	val filterLabel = if (activeParts.isEmpty()) {
 		stringResource(R.string.filter)
 	} else {
 		activeParts.joinToString(" · ")
 	}
 
-	Row(
-		modifier = Modifier
-			.fillMaxWidth()
-			.padding(horizontal = 16.dp, vertical = 8.dp),
-		horizontalArrangement = Arrangement.SpaceBetween,
-		verticalAlignment = Alignment.CenterVertically,
+	FlowRow(
+		modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+		horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.Start),
+		verticalArrangement = Arrangement.spacedBy(4.dp),
 	) {
 		// Left: sleek segmented pill switcher (For you | Top)
 		Surface(
@@ -392,7 +433,7 @@ private fun DiscoverFilterBar(
 			color = cs.surfaceContainerHigh,
 		) {
 			Row(
-				modifier = Modifier.padding(3.dp),
+				modifier = Modifier.padding(3.dp).selectableGroup(),
 				horizontalArrangement = Arrangement.spacedBy(2.dp),
 				verticalAlignment = Alignment.CenterVertically,
 			) {
@@ -410,7 +451,8 @@ private fun DiscoverFilterBar(
 						modifier = Modifier
 							.clip(CircleShape)
 							.background(bg)
-							.clickable {
+							.heightIn(min = 48.dp)
+							.selectable(selected = selected, role = Role.Tab) {
 								haptic(HapticEffect.CONFIRM)
 								onSelectTab(tab)
 							}
@@ -422,17 +464,15 @@ private fun DiscoverFilterBar(
 							style = MaterialTheme.typography.labelLarge,
 							fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
 							color = fg,
-							maxLines = 1,
 						)
 					}
 				}
 			}
 		}
 
-		Spacer(Modifier.width(8.dp))
-
 		// Right: compact M3 Filter pill button (+ quick clear when active)
 		Row(
+			modifier = Modifier.heightIn(min = 54.dp),
 			horizontalArrangement = Arrangement.spacedBy(6.dp),
 			verticalAlignment = Alignment.CenterVertically,
 		) {
@@ -440,15 +480,15 @@ private fun DiscoverFilterBar(
 				shape = CircleShape,
 				color = if (hasActiveFilters) cs.primary else cs.surfaceContainerHigh,
 				contentColor = if (hasActiveFilters) cs.onPrimary else cs.onSurface,
-				modifier = Modifier
+				modifier = Modifier.weight(1f, fill = false)
 					.clip(CircleShape)
-					.clickable {
+					.clickable(role = Role.Button) {
 						haptic(HapticEffect.CONFIRM)
 						showFilterDialog = true
 					},
 			) {
 				Row(
-					modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+					modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp),
 					verticalAlignment = Alignment.CenterVertically,
 					horizontalArrangement = Arrangement.spacedBy(6.dp),
 				) {
@@ -468,25 +508,11 @@ private fun DiscoverFilterBar(
 			}
 
 			if (hasActiveFilters) {
-				Surface(
-					shape = CircleShape,
-					color = cs.surfaceContainerHighest,
-					contentColor = cs.onSurfaceVariant,
-					modifier = Modifier
-						.size(34.dp)
-						.clip(CircleShape)
-						.clickable {
-							haptic(HapticEffect.CONFIRM)
-							onClearFilters()
-						},
-				) {
-					Box(contentAlignment = Alignment.Center) {
-						Icon(
-							painter = painterResource(R.drawable.ic_close),
-							contentDescription = stringResource(R.string.reset),
-							modifier = Modifier.size(16.dp),
-						)
-					}
+				IconButton(onClick = {
+					haptic(HapticEffect.CONFIRM)
+					onApply(current.reset(state.tab))
+				}, modifier = Modifier.size(48.dp)) {
+					Icon(painterResource(R.drawable.ic_close), stringResource(R.string.tmk_clear_filters))
 				}
 			}
 		}
@@ -495,10 +521,7 @@ private fun DiscoverFilterBar(
 	if (showFilterDialog) {
 		DiscoverFilterDialog(
 			state = state,
-			onSelectWindow = onSelectWindow,
-			onToggleType = onToggleType,
-			onToggleGenre = onToggleGenre,
-			onReset = onClearFilters,
+			onApply = onApply,
 			onDismiss = { showFilterDialog = false },
 		)
 	}
@@ -508,14 +531,13 @@ private fun DiscoverFilterBar(
 @Composable
 private fun DiscoverFilterDialog(
 	state: DiscoverChips,
-	onSelectWindow: (DiscoverWindow) -> Unit,
-	onToggleType: (ContentType) -> Unit,
-	onToggleGenre: (String) -> Unit,
-	onReset: () -> Unit,
+	onApply: (DiscoverSelection) -> Unit,
 	onDismiss: () -> Unit,
 ) {
 	val cs = MaterialTheme.colorScheme
 	val haptic = rememberHapticEffect()
+	val initial = DiscoverSelection(state.filter, state.window)
+	var draft by remember(initial, state.tab) { mutableStateOf(initial) }
 
 	Dialog(
 		onDismissRequest = onDismiss,
@@ -524,34 +546,17 @@ private fun DiscoverFilterDialog(
 		ExpressiveDialogCard(
 			icon = painterResource(R.drawable.ic_filter_menu),
 			title = stringResource(R.string.filter),
-			cornerAction = DialogCornerAction(
-				icon = painterResource(R.drawable.ic_check),
-				label = stringResource(R.string.done),
-				onClick = onDismiss,
-			),
-			headerTrailing = if (state.filter.type != null || state.filter.genre != null) {
-				{
-					Surface(
-						shape = CircleShape,
-						color = cs.surfaceContainerHighest,
-						modifier = Modifier
-							.clip(CircleShape)
-							.clickable {
-								haptic(HapticEffect.CONFIRM)
-								onReset()
-							},
-					) {
-						Text(
-							text = stringResource(R.string.reset),
-							style = MaterialTheme.typography.labelMedium,
-							fontWeight = FontWeight.Medium,
-							color = cs.primary,
-							modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-						)
-					}
-				}
-			} else {
-				null
+			footer = {
+				FilterActions(
+					resetEnabled = draft != draft.reset(state.tab),
+					applyEnabled = draft != initial,
+					reset = { draft = draft.reset(state.tab) },
+					apply = {
+						haptic(HapticEffect.CONFIRM)
+						onApply(draft)
+						onDismiss()
+					},
+				)
 			},
 		) {
 			if (state.tab == DiscoverTab.TOP) {
@@ -569,10 +574,10 @@ private fun DiscoverFilterDialog(
 					DiscoverWindow.entries.forEach { w ->
 						FilterPill(
 							label = stringResource(w.titleRes),
-							selected = w == state.window,
+							selected = w == draft.window,
 							onClick = {
 								haptic(HapticEffect.CONFIRM)
-								onSelectWindow(w)
+								draft = draft.copy(window = w)
 							},
 						)
 					}
@@ -595,10 +600,10 @@ private fun DiscoverFilterDialog(
 					state.types.forEach { type ->
 						FilterPill(
 							label = stringResource(type.titleResId),
-							selected = type == state.filter.type,
+							selected = type == draft.filter.type,
 							onClick = {
 								haptic(HapticEffect.CONFIRM)
-								onToggleType(type)
+								draft = draft.withType(type)
 							},
 						)
 					}
@@ -621,14 +626,46 @@ private fun DiscoverFilterDialog(
 					state.genres.forEach { genre ->
 						FilterPill(
 							label = genre,
-							selected = genre == state.filter.genre,
+							selected = genre == draft.filter.genre,
 							onClick = {
 								haptic(HapticEffect.CONFIRM)
-								onToggleGenre(genre)
+								draft = draft.withGenre(genre)
 							},
 						)
 					}
 				}
+			}
+		}
+	}
+}
+
+@Composable
+private fun FilterActions(resetEnabled: Boolean, applyEnabled: Boolean, reset: () -> Unit, apply: () -> Unit) {
+	val shape = RoundedCornerShape(14.dp)
+	val resetButton: @Composable (Modifier) -> Unit = { modifier ->
+		OutlinedButton(onClick = reset, modifier = modifier.heightIn(min = 48.dp), shape = shape, enabled = resetEnabled) {
+			Icon(painterResource(R.drawable.ic_restart), null, Modifier.size(18.dp))
+			Spacer(Modifier.width(8.dp))
+			Text(stringResource(R.string.reset))
+		}
+	}
+	val applyButton: @Composable (Modifier) -> Unit = { modifier ->
+		Button(onClick = apply, modifier = modifier.heightIn(min = 48.dp), shape = shape, enabled = applyEnabled) {
+			Icon(painterResource(R.drawable.ic_check), null, Modifier.size(18.dp))
+			Spacer(Modifier.width(8.dp))
+			Text(stringResource(R.string.apply))
+		}
+	}
+	BoxWithConstraints(Modifier.fillMaxWidth()) {
+		if (maxWidth < 264.dp || LocalDensity.current.fontScale > 1.4f) {
+			Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+				resetButton(Modifier.fillMaxWidth())
+				applyButton(Modifier.fillMaxWidth())
+			}
+		} else {
+			Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+				resetButton(Modifier.weight(1f))
+				applyButton(Modifier.weight(1f))
 			}
 		}
 	}
@@ -647,13 +684,18 @@ private fun FilterPill(
 		contentColor = if (selected) cs.onPrimaryContainer else cs.onSurface,
 		modifier = Modifier
 			.clip(RoundedCornerShape(14.dp))
-			.clickable(onClick = onClick),
+			.semantics { this.selected = selected }
+			.clickable(role = Role.Button, onClick = onClick),
 	) {
-		Text(
-			text = label,
-			style = MaterialTheme.typography.labelLarge,
-			fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-			modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-		)
+		Row(
+			modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+			verticalAlignment = Alignment.CenterVertically,
+		) {
+			if (selected) {
+				Icon(painterResource(R.drawable.ic_check), null, Modifier.size(18.dp))
+				Spacer(Modifier.width(6.dp))
+			}
+			Text(label, style = MaterialTheme.typography.labelLarge)
+		}
 	}
 }

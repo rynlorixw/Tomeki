@@ -2,6 +2,7 @@ package org.koitharu.kotatsu.reader.domain
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Who gets to download next. What is on the screen goes straight away. Everything else takes turns, in the order it asked,
@@ -24,12 +25,35 @@ class DownloadSlots(
 	private val waiting = ArrayList<Waiter>()
 	private val running = ArrayList<Long>()
 	private val onScreen = HashSet<Long>()
+	private val delayed = HashMap<Long, CompletableDeferred<Unit>>()
+	private var ahead: List<Long> = emptyList()
+
+	/** A bound view behind the reader can still be queued when the reader moves forward. */
+	@Synchronized
+	fun setAhead(pages: List<Long>) {
+		ahead = pages
+		startWhatCan()
+	}
 
 	/** Whether this page is on the screen. A page can start or stop being, whatever it is doing at the time. */
 	fun setOnScreen(pageId: Long, isOnScreen: Boolean) {
 		synchronized(this) {
 			val isChanged = if (isOnScreen) onScreen.add(pageId) else onScreen.remove(pageId)
+			if (isOnScreen) delayed.remove(pageId)?.complete(Unit)
 			if (isChanged) startWhatCan()
+		}
+	}
+
+	/** Keep the source's background pause only until the reader reaches this page. */
+	suspend fun waitWhileOffScreen(pageId: Long, millis: Long) {
+		val ready = synchronized(this) {
+			if (pageId in onScreen) return
+			CompletableDeferred<Unit>().also { delayed[pageId] = it }
+		}
+		try {
+			withTimeoutOrNull(millis) { ready.await() }
+		} finally {
+			synchronized(this) { delayed.remove(pageId, ready) }
 		}
 	}
 
@@ -77,6 +101,9 @@ class DownloadSlots(
 		val isWaitedFor = running.any { it in onScreen } || waiting.any { it.pageId in onScreen }
 		if (runningAhead >= if (isWaitedFor) maxAheadWhileWaitedFor else maxAhead) {
 			return null
+		}
+		for (id in ahead) {
+			if (id !in onScreen) waiting.firstOrNull { it.pageId == id }?.let { return it }
 		}
 		return waiting.firstOrNull { it.pageId !in onScreen }
 	}

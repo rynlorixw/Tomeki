@@ -30,6 +30,8 @@ fn cfsolve_paths() -> Option<(PathBuf, PathBuf)> {
     }
     let candidates = [
         PathBuf::from("_reference_repos/cfsolve"),
+        // The build machine's checkout is never available on an Android device.
+        #[cfg(not(target_os = "android"))]
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../_reference_repos/cfsolve"),
     ];
     for root in candidates {
@@ -86,6 +88,9 @@ pub struct HttpClient {
     client: Client,
     fallback_client: Client,
     insecure_client: Client,
+    image_recovery: Client,
+    reader_retry: Arc<Semaphore>,
+    slow_origins: Arc<Mutex<HashMap<String, std::time::Instant>>>,
     /// Per-host `(cookie_header, user_agent)` injected by cfsolve / external CF solver.
     clearance: Arc<RwLock<HashMap<String, (String, String)>>>,
     /// Hosts already attempted with cfsolve in this client instance.
@@ -126,7 +131,20 @@ impl HttpClient {
                 SourceError::Config(format!("failed to build insecure wreq client: {e}"))
             })?;
 
+        // Independent connections prevent a stalled multiplexed connection from
+        // holding up every subsequent page.
+        let image_recovery = Client::builder()
+            .http1_only()
+            .connect_timeout(Duration::from_secs(8))
+            .pool_idle_timeout(Duration::from_secs(15))
+            .redirect(wreq::redirect::Policy::limited(8))
+            .build()
+            .map_err(|e| SourceError::Config(format!("image recovery client: {e}")))?;
+
         Ok(Self {
+            image_recovery,
+            reader_retry: Arc::new(Semaphore::new(1)),
+            slow_origins: Arc::default(),
             gallery: Arc::default(),
             client,
             fallback_client,
@@ -516,6 +534,39 @@ impl HttpClient {
         source_headers: &HashMap<String, String>,
         base_url: &str,
     ) -> Result<ImageData> {
+        self.fetch_image_inner(page, source_headers, base_url, None, false).await
+    }
+
+    pub(crate) async fn fetch_reader_image(
+        &self,
+        page: &Page,
+        alternate: Option<String>,
+        headers: &HashMap<String, String>,
+        base_url: &str,
+    ) -> Result<ImageData> {
+        let responded = AtomicBool::new(false);
+        let primary = self.fetch_image_inner(page, headers, base_url, Some(&responded), false);
+        let retry = async {
+            // A different host must be explicitly advertised for this exact page.
+            // Never forward source-specific headers to the alternate host.
+            if let Some(url) = alternate {
+                let other = Page { image_url: url, headers: HashMap::new(), ..page.clone() };
+                self.fetch_image_inner(&other, &HashMap::new(), base_url, None, true).await
+            } else {
+                self.fetch_image_inner(page, headers, base_url, None, true).await
+            }
+        };
+        reader_request(primary, retry, &responded, &self.reader_retry, Duration::from_millis(2200)).await
+    }
+
+    async fn fetch_image_inner(
+        &self,
+        page: &Page,
+        source_headers: &HashMap<String, String>,
+        base_url: &str,
+        responded: Option<&AtomicBool>,
+        recovery: bool,
+    ) -> Result<ImageData> {
         let mut merged = source_headers.clone();
         for (k, v) in &page.headers {
             merged.insert(k.clone(), v.clone());
@@ -528,25 +579,54 @@ impl HttpClient {
             HeaderValue::from_static("image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8"),
         );
 
-        let mut resp = match self.active_client(&req_url).get(&req_url).headers(hdrs.clone()).send().await {
-            Ok(r) => r,
-            Err(e) => {
-                let dbg = format!("{e:?}").to_ascii_lowercase();
-                if dbg.contains("certificate") || dbg.contains("tls") || dbg.contains("verify") {
-                    self.insecure_client
-                        .get(&req_url)
-                        .headers(hdrs.clone())
-                        .send()
-                        .await
-                        .map_err(|e2| map_wreq_err(&req_url, e2))?
-                } else {
-                    return Err(map_wreq_err(&req_url, e));
+        // Large images can make steady progress beyond the normal API deadline.
+        // Bound stalled reads separately so the download queue can retry promptly.
+        let image_timeout = Duration::from_secs(90);
+        let idle_timeout = Duration::from_secs(15);
+        let origin = Url::parse(&req_url).ok().filter(|u| {
+            matches!(u.scheme(), "http" | "https") &&
+                Url::parse(base_url).is_ok_and(|base| base.origin() != u.origin())
+        }).map(|u| u.origin().ascii_serialization());
+        let recovering = origin.as_ref().is_some_and(|key| {
+            self.slow_origins.lock().is_ok_and(|m| m.get(key).is_some_and(|t| t.elapsed().as_secs() < 120))
+        });
+        let record_error = |e: wreq::Error| {
+            if e.is_timeout() || e.to_string().contains("timed out") {
+                if let (Some(key), Ok(mut m)) = (&origin, self.slow_origins.lock()) {
+                    m.retain(|_, t| t.elapsed().as_secs() < 120);
+                    m.insert(key.clone(), std::time::Instant::now());
                 }
             }
+            map_wreq_err(&req_url, e)
         };
+        let request = |client: &Client| client.get(&req_url)
+            .timeout(image_timeout).read_timeout(idle_timeout).headers(hdrs.clone());
+        let normal = self.active_client(&req_url);
+        let mut resp = if recovery {
+            request(&self.image_recovery).send().await.map_err(&record_error)?
+        } else if recovering && responded.is_none() {
+            match request(&self.image_recovery).send().await {
+                Ok(r) if r.status().is_success() || r.status().as_u16() == 429 => r,
+                Err(e) if e.is_timeout() => return Err(record_error(e)),
+                _ => {
+                    if let (Some(key), Ok(mut m)) = (&origin, self.slow_origins.lock()) {
+                        m.remove(key);
+                    }
+                    request(normal).send().await.map_err(&record_error)?
+                }
+            }
+        } else {
+            request(normal).send().await.map_err(&record_error)?
+        };
+        if let Some(flag) = responded {
+            flag.store(true, Ordering::Release);
+        }
+        if (responded.is_some() || recovery) && !resp.status().is_success() {
+            resp = check_response(&req_url, resp).await?;
+        }
         if matches!(resp.status().as_u16(), 401 | 403) && req_url.starts_with("http://") {
             let https_url = req_url.replacen("http://", "https://", 1);
-            if let Ok(r_https) = self.active_client(&https_url).get(&https_url).headers(hdrs.clone()).send().await {
+            if let Ok(r_https) = self.active_client(&https_url).get(&https_url).timeout(image_timeout).read_timeout(idle_timeout).headers(hdrs.clone()).send().await {
                 if r_https.status().is_success() {
                     resp = r_https;
                 }
@@ -559,7 +639,7 @@ impl HttpClient {
             if let Ok(hv) = HeaderValue::from_str(&base_slash) {
                 base_hdrs.insert(REFERER, hv);
             }
-            if let Ok(r_base) = self.active_client(&req_url).get(&req_url).headers(base_hdrs).send().await {
+            if let Ok(r_base) = self.active_client(&req_url).get(&req_url).timeout(image_timeout).read_timeout(idle_timeout).headers(base_hdrs).send().await {
                 if r_base.status().is_success() {
                     resp = r_base;
                 }
@@ -569,7 +649,7 @@ impl HttpClient {
             // Retry 2: without Referer (many CDNs reject cross-origin referers)
             let mut no_ref = hdrs.clone();
             no_ref.remove(REFERER);
-            if let Ok(r2) = self.client.get(&req_url).headers(no_ref).send().await {
+            if let Ok(r2) = self.client.get(&req_url).timeout(image_timeout).read_timeout(idle_timeout).headers(no_ref).send().await {
                 if r2.status().is_success() {
                     resp = r2;
                 } else if matches!(r2.status().as_u16(), 401 | 403) {
@@ -584,7 +664,7 @@ impl HttpClient {
                         if let Ok(hv) = HeaderValue::from_str(&origin_ref) {
                             orig_hdrs.insert(REFERER, hv);
                         }
-                        if let Ok(r3) = self.fallback_client.get(&req_url).headers(orig_hdrs).send().await {
+                        if let Ok(r3) = self.fallback_client.get(&req_url).timeout(image_timeout).read_timeout(idle_timeout).headers(orig_hdrs).send().await {
                             if r3.status().is_success() {
                                 resp = r3;
                             }
@@ -602,11 +682,7 @@ impl HttpClient {
         let mut bytes = resp
             .bytes()
             .await
-            .map_err(|e| SourceError::Network {
-                url: page.image_url.clone(),
-                message: e.to_string(),
-                is_dns: false,
-            })?
+            .map_err(record_error)?
             .to_vec();
 
         if let Some(plain) = decrypt_fragment_payload(&page.image_url, &bytes) {
@@ -735,6 +811,136 @@ impl HttpClient {
             };
             return check_response(url, resp).await;
         }
+    }
+}
+
+// Keep the primary transfer alive while trying one independent connection.
+// Only one page per client may do this at a time. Dropping the losing future
+// cancels it without spawning a detached download.
+async fn reader_request<T>(
+    primary: impl std::future::Future<Output = Result<T>>,
+    retry: impl std::future::Future<Output = Result<T>>,
+    responded: &AtomicBool,
+    limit: &Semaphore,
+    delay: Duration,
+) -> Result<T> {
+    tokio::pin!(primary);
+    let spare = async {
+        tokio::time::sleep(delay).await;
+        // Give a transfer that already has headers another window for its body.
+        // The original keeps running even while another page uses the spare.
+        if responded.load(Ordering::Acquire) {
+            tokio::time::sleep(delay).await;
+        }
+        limit.acquire().await
+    };
+    let Ok(_permit) = (tokio::select! {
+        biased;
+        result = &mut primary => {
+            if !matches!(result, Err(SourceError::Network { .. })) {
+                return result;
+            }
+            let Ok(_permit) = limit.try_acquire() else { return result };
+            return retry.await;
+        }
+        permit = spare => permit,
+    }) else { return primary.await };
+    tokio::pin!(retry);
+    tokio::select! {
+        biased;
+        result = &mut primary => match result {
+            Err(SourceError::Network { .. }) => retry.await,
+            other => other,
+        },
+        result = &mut retry => match result {
+            Err(SourceError::Network { .. } | SourceError::InvalidImage { .. }) => primary.await,
+            other => other,
+        }
+    }
+}
+
+#[cfg(test)]
+mod reader_tests {
+    use super::*;
+    use std::future::pending;
+
+    fn network_error() -> SourceError {
+        SourceError::Network { url: String::new(), message: "timeout".into(), is_dns: false }
+    }
+
+    #[tokio::test]
+    async fn stalled_request_uses_one_spare_connection() {
+        let slots = Semaphore::new(1);
+        let result = tokio::time::timeout(Duration::from_secs(1), reader_request(
+            pending(), async { Ok(42) }, &AtomicBool::new(false), &slots, Duration::ZERO,
+        )).await.unwrap().unwrap();
+        assert_eq!(result, 42);
+        assert_eq!(slots.available_permits(), 1);
+    }
+
+    #[tokio::test]
+    async fn no_duplicate_for_normal_body_or_when_spare_is_busy() {
+        for (responded, permits) in [(true, 1), (false, 0)] {
+            let result = reader_request(
+                async { tokio::time::sleep(Duration::from_millis(12)).await; Ok(9) },
+                async { panic!("unnecessary request") },
+                &AtomicBool::new(responded), &Semaphore::new(permits),
+                if responded { Duration::from_millis(100) } else { Duration::ZERO },
+            ).await.unwrap();
+            assert_eq!(result, 9);
+        }
+    }
+
+    #[tokio::test]
+    async fn stalled_body_can_recover_after_receiving_headers() {
+        let result = tokio::time::timeout(Duration::from_secs(1), reader_request(
+            pending(), async { Ok(17) }, &AtomicBool::new(true), &Semaphore::new(1), Duration::ZERO,
+        )).await.unwrap().unwrap();
+        assert_eq!(result, 17);
+    }
+
+    #[tokio::test]
+    async fn busy_spare_becomes_available_during_a_stall() {
+        let slots = Semaphore::new(0);
+        let release = async {
+            tokio::time::sleep(Duration::from_millis(12)).await;
+            slots.add_permits(1);
+        };
+        let responded = AtomicBool::new(false);
+        let request = reader_request(pending(), async { Ok(5) }, &responded, &slots, Duration::ZERO);
+        let (result, ()) = tokio::join!(tokio::time::timeout(Duration::from_secs(1), request), release);
+        assert_eq!(result.unwrap().unwrap(), 5);
+    }
+
+    #[tokio::test]
+    async fn rate_limits_and_denials_do_not_retry() {
+        for status in [401, 403, 429] {
+            let result: Result<()> = reader_request(
+                async { Err(SourceError::HttpStatus { status, url: String::new(), cloudflare: false }) },
+                async { panic!("HTTP status must be respected") },
+                &AtomicBool::new(false), &Semaphore::new(1), Duration::ZERO,
+            ).await;
+            assert!(matches!(result, Err(SourceError::HttpStatus { status: s, .. }) if s == status));
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_recovery_preserves_original_transfer() {
+        let result = reader_request(
+            async { tokio::time::sleep(Duration::from_millis(12)).await; Ok(11) },
+            async { Err(network_error()) },
+            &AtomicBool::new(false), &Semaphore::new(1), Duration::ZERO,
+        ).await.unwrap();
+        assert_eq!(result, 11);
+    }
+
+    #[tokio::test]
+    async fn transient_failure_recovers_without_waiting_for_deadline() {
+        let result = reader_request(
+            async { Err(network_error()) }, async { Ok(7) },
+            &AtomicBool::new(false), &Semaphore::new(1), Duration::from_secs(60),
+        ).await.unwrap();
+        assert_eq!(result, 7);
     }
 }
 

@@ -1,5 +1,7 @@
 package org.koitharu.kotatsu.discover.ui
 
+import kotlinx.coroutines.flow.first
+import org.koitharu.kotatsu.search.domain.MangaSearchRepository
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -57,6 +59,7 @@ import javax.inject.Inject
 @HiltViewModel
 class DiscoverViewModel @Inject constructor(
 	private val repository: DiscoverRepository,
+	private val library: dagger.Lazy<MangaSearchRepository>,
 	private val mapper: MangaListMapper,
 	dismissals: DiscoverDismissals,
 	private val dismisser: MangaDismisser,
@@ -64,12 +67,16 @@ class DiscoverViewModel @Inject constructor(
 ) : BaseViewModel() {
 
 	val tab = MutableStateFlow(DiscoverTab.FOR_YOU)
-	val filter = MutableStateFlow(DiscoverFilter())
-	val window = MutableStateFlow(DiscoverWindow.DAY)
+	private val selection = MutableStateFlow(DiscoverSelection())
+	private val filter = selection.map { it.filter }.distinctUntilChanged()
 	val onOpenManga = MutableEventFlow<Manga>()
 	val onOpenSearch = MutableEventFlow<String>()
 
 	private var resolveJob: Job? = null
+
+	fun knownTitles() = ArrayList(models.values.asSequence().map { it.manga }
+		.filterNot { settings.libraryVisibility.isHidden(it) }.map { it.title.take(140) }
+		.distinct().take(120).toList())
 
 	fun openManga(manga: Manga) {
 		if (manga.source != UnknownMangaSource) {
@@ -78,7 +85,14 @@ class DiscoverViewModel @Inject constructor(
 		}
 		resolveJob?.cancel()
 		resolveJob = launchLoadingJob(Dispatchers.Default) {
-			val resolved = repository.resolveMangaInRandomSource(manga)
+			val search = library.get()
+			val saved = search.suggestions(search.observeIndex().first(), manga.title)
+				.filter { it.title.equals(manga.title, true) || it.altTitles.any { name -> name.equals(manga.title, true) } }
+			if (saved.size > 1) {
+				onOpenSearch.call(manga.title)
+				return@launchLoadingJob
+			}
+			val resolved = saved.singleOrNull() ?: repository.resolveMangaInRandomSource(manga)
 			if (resolved != null) {
 				onOpenManga.call(resolved)
 			} else {
@@ -111,6 +125,9 @@ class DiscoverViewModel @Inject constructor(
 		}
 		.shared()
 
+	val hasDismissals = dismissed.map { !it.isEmpty }.distinctUntilChanged()
+		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(5000), false)
+
 	/** The hint about long pressing a cover, until it is closed. Watched, so closing it anywhere closes it here. */
 	private val isTipOpen: Flow<Boolean> = settings.observeAsFlow(AppSettings.KEY_TIPS_CLOSED) {
 		isTipEnabled(AppSettings.TIP_DISCOVER_DISMISS)
@@ -124,8 +141,10 @@ class DiscoverViewModel @Inject constructor(
 
 	private val isNewTopRefresh = refreshGate()
 
-	private val top: Flow<DiscoverSection> = combine(window, filter, refreshes, ::Triple)
-		.flatMapLatest { (window, filter, refresh) -> repository.observeTop(window, filter, isNewTopRefresh(refresh)).loading() }
+	private val top: Flow<DiscoverSection> = combine(selection, refreshes, ::Pair)
+		.flatMapLatest { (current, refresh) ->
+			repository.observeTop(current.window, current.filter, isNewTopRefresh(refresh)).loading()
+		}
 		.shared()
 
 	private val isNewFindsRefresh = refreshGate()
@@ -204,18 +223,19 @@ class DiscoverViewModel @Inject constructor(
 		}
 		.shared()
 
-	val chips = combine(tab, window, filter, types, genres) { tab, window, filter, types, genres ->
+	val chips = combine(tab, selection, types, genres) { tab, current, types, genres ->
+		val filter = current.filter
 		// A genre or type still in force has to stay there to be tapped off, wherever the list has moved on to
 		val pickedType = filter.type?.takeUnless { it in types }
 		val pickedGenre = filter.genre?.takeUnless { it in genres }
 		DiscoverChips(
 			tab = tab,
-			window = window,
+			window = current.window,
 			filter = filter,
 			types = if (pickedType != null) types + pickedType else types,
 			genres = if (pickedGenre != null) genres + pickedGenre else genres,
 		)
-	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(5000), DiscoverChips(tab.value, window.value, filter.value, emptyList(), emptyList()))
+	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(5000), DiscoverChips(tab.value, selection.value.window, selection.value.filter, emptyList(), emptyList()))
 
 	val forYouContent = combine(
 		combine(filter, hasSources, dismissed, profile, isTipOpen, ::ForYouSetting),
@@ -247,18 +267,8 @@ class DiscoverViewModel @Inject constructor(
 		}
 	}
 
-	/** Tapping the type already picked clears it. */
-	fun toggleType(type: ContentType) = filter.update { it.copy(type = type.takeUnless { _ -> it.type == type }) }
-
-	/** Tapping the genre already picked clears it. */
-	fun toggleGenre(genre: String) = filter.update { it.copy(genre = genre.takeUnless { _ -> it.genre == genre }) }
-
-	fun setWindow(value: DiscoverWindow) {
-		window.value = value
-	}
-
-	fun clearFilters() {
-		filter.value = DiscoverFilter()
+	fun applyFilters(value: DiscoverSelection) {
+		selection.value = value
 	}
 
 	fun onScreenResumed() {
@@ -292,19 +302,6 @@ class DiscoverViewModel @Inject constructor(
 		// Each row leaves out what a row above has already shown: repeating a cover wastes the space
 		val shown = HashSet<String>()
 		val dismissed = snapshot.setting.dismissed
-		// Told once, where the reader will see it, and never after they have passed on anything
-		if (snapshot.setting.showTip && dismissed.isEmpty) {
-			add(
-				TipModel(
-					key = AppSettings.TIP_DISCOVER_DISMISS,
-					title = R.string.not_interested,
-					text = R.string.not_interested_tip,
-					icon = R.drawable.ic_tap,
-					primaryButtonText = R.string.got_it,
-					secondaryButtonText = 0,
-				),
-			)
-		}
 		val readerProfile = snapshot.setting.profile
 		val known = readerProfile?.knownTitles.orEmpty()
 		fun List<Manga>.available() = this.asSequence()

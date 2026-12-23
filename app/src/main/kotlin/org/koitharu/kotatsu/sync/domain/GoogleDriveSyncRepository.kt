@@ -92,7 +92,7 @@ class GoogleDriveSyncRepository @Inject constructor(
 	}
 
 	/** Completes [beginSignIn] with the consent screen's result; throws if access wasn't granted. */
-	suspend fun finishSignIn(data: Intent?) = onAuthorized(auth.resultFromIntent(data))
+	suspend fun finishSignIn(data: Intent?, approved: Boolean) = onAuthorized(auth.resultFromIntent(data, approved))
 
 	private suspend fun onAuthorized(result: AuthorizationResult) {
 		val initialToken = result.accessToken ?: throw SyncSignInRequiredException()

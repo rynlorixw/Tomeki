@@ -106,11 +106,11 @@ class BarBlur(
 			layout(color) uniform half4 topColor;
 			layout(color) uniform half4 bottomColor;
 
-			const float BLUR_RADIUS = 40.0;
+			const float BLUR_RADIUS = 28.0;
 			// The status bar icons sit right on the top fade, so it stays stronger than AirSync's 0.65.
 			const float TOP_ALPHA = 0.85;
 			const float BOTTOM_ALPHA = 0.65;
-			const int SAMPLES = 4;
+			const int SAMPLES = 2;
 
 			float zone(float distance, float height) {
 				return height < 1.0 ? 0.0 : 1.0 - clamp(distance / height, 0.0, 1.0);
@@ -124,11 +124,12 @@ class BarBlur(
 					return content.eval(fragCoord);
 				}
 				float radius = pow(t, 1.5) * BLUR_RADIUS;
-				// Dithered jitter hides the sampling grid.
-				float dither = fract(sin(dot(fragCoord, float2(12.9898, 78.233))) * 43758.5453);
+				// Interleaved gradient noise hides the sampling grid without trig instructions.
+				float dither = fract(52.9829189 * fract(dot(fragCoord, float2(0.06711056, 0.00583715))));
 				float2 jitter = float2(dither - 0.5, fract(dither * 1.618) - 0.5);
 				float offsetScale = radius / float(SAMPLES);
 				float radiusSq = radius * radius;
+				float invRadiusSq = 1.0 / max(radiusSq, 0.0001);
 				half4 accum = half4(0.0);
 				float weightSum = 0.0;
 				for (int x = -SAMPLES; x <= SAMPLES; x++) {
@@ -136,7 +137,8 @@ class BarBlur(
 						float2 offset = (float2(float(x), float(y)) + jitter) * offsetScale;
 						float distSq = dot(offset, offset);
 						if (distSq <= radiusSq) {
-							float weight = exp(-3.0 * distSq / radiusSq);
+							float k = 1.0 - distSq * invRadiusSq;
+							float weight = k * k;
 							accum += content.eval(fragCoord + offset) * weight;
 							weightSum += weight;
 						}

@@ -700,21 +700,10 @@ private fun ParserSourceSettingsScreen(
 		}
 
 		item {
-			var noAutoCaptcha by rememberPrefBoolean(prefs, SourceSettings.KEY_NO_AUTO_CAPTCHA, false)
 			var noCaptcha by rememberPrefBoolean(prefs, SourceSettings.KEY_NO_CAPTCHA, false)
 			var slowdown by rememberPrefBoolean(prefs, SourceSettings.KEY_SLOWDOWN, false)
 
 			SettingsGroup(title = stringResource(R.string.advanced)) {
-				item { pos ->
-					SwitchSettingsItem(
-						title = stringResource(R.string.disable_captcha_auto_solve),
-						subtitle = stringResource(R.string.disable_captcha_auto_solve_summary),
-						icon = R.drawable.ic_disable,
-						shape = pos.shape,
-						checked = noAutoCaptcha,
-						onCheckedChange = { noAutoCaptcha = it },
-					)
-				}
 				item { pos ->
 					SwitchSettingsItem(
 						title = stringResource(R.string.disable_captcha_notifications),
@@ -852,10 +841,10 @@ private fun ConfigKeyItem(
 		}
 
 		is ConfigKey.PreferredImageServer -> {
-			val ctx = LocalContext.current
 			var selected by rememberPrefString(prefs, key.key, key.defaultValue.orEmpty())
-			val entries = remember(key) {
-				key.presetValues.values.map { it ?: ctx.getString(R.string.automatic) }
+			val automatic = stringResource(R.string.automatic)
+			val entries = remember(key, automatic) {
+				key.presetValues.values.map { it ?: automatic }
 			}
 			val entryValues = remember(key) {
 				key.presetValues.keys.map { it.orEmpty() }

@@ -144,6 +144,7 @@ sealed interface SearchSuggestionItem : ListModel {
 		@StringRes val textResId: Int,
 		val error: Throwable?,
 		val titleText: String? = null,
+		val canExpand: Boolean = false,
 		val sectionId: Long = 0L,
 	) : SearchSuggestionItem {
 

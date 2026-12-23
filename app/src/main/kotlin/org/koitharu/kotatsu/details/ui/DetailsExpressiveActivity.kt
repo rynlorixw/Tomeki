@@ -1,11 +1,17 @@
 package org.koitharu.kotatsu.details.ui
 
+import androidx.compose.ui.text.font.createFontFamilyResolver
+import androidx.compose.ui.text.font.FontWeight
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import org.koitharu.kotatsu.settings.compose.GoogleSans
 import android.app.assist.AssistContent
 import android.os.Bundle
 import android.view.View
 import android.widget.Toast
 import androidx.activity.viewModels
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -28,7 +34,6 @@ import org.koitharu.kotatsu.core.nav.router
 import org.koitharu.kotatsu.core.os.AppShortcutManager
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.ui.BaseActivity
-import org.koitharu.kotatsu.core.ui.util.MenuInvalidator
 import org.koitharu.kotatsu.core.ui.util.ReversibleActionObserver
 import org.koitharu.kotatsu.core.util.ext.getThemeColor
 import org.koitharu.kotatsu.core.util.ext.observe
@@ -37,8 +42,6 @@ import org.koitharu.kotatsu.favourites.ui.categories.select.DefaultCategoryDialo
 import org.koitharu.kotatsu.core.util.ext.toUriOrNull
 import org.koitharu.kotatsu.parsers.util.nullIfEmpty
 import org.koitharu.kotatsu.databinding.ActivityDetailsExpressiveBinding
-import org.koitharu.kotatsu.details.service.MangaPrefetchService
-import org.koitharu.kotatsu.details.ui.model.ChapterListItem
 import org.koitharu.kotatsu.details.ui.pager.ChaptersPagesSheet
 import org.koitharu.kotatsu.download.ui.worker.DownloadStartedObserver
 import org.koitharu.kotatsu.parsers.model.ContentRating
@@ -62,6 +65,7 @@ class DetailsExpressiveActivity :
 	@Inject lateinit var settings: AppSettings
 	@Inject lateinit var shortcutManager: AppShortcutManager
 
+	private val readingLog by viewModels<ReadingLogViewModel>()
 	private val viewModel: DetailsViewModel by viewModels()
 
 	/** The quick-add button asked for a default category; the title is added once one is picked. */
@@ -78,12 +82,18 @@ class DetailsExpressiveActivity :
 	private var lastBottomInset = -1
 	private var isDarkTheme = false
 
-	// Pull-to-refresh is only allowed when the content is scrolled to the top, so the gesture never
-	// fires mid-scroll. The chapters list now lives in a modal sheet, so it can't interfere here.
-	private var contentAtTop = true
-
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
+		// Resolve the three variable-font weights used by the title, status and
+		// progress in parallel with view inflation. Compose shares the typeface
+		// cache across activities. Never block first draw waiting for this work.
+		val app = applicationContext
+		lifecycleScope.launch(Dispatchers.Default) {
+			val fonts = createFontFamilyResolver(app)
+			fonts.resolve(GoogleSans, FontWeight.Bold)
+			fonts.resolve(GoogleSans, FontWeight.SemiBold)
+			fonts.resolve(GoogleSans, FontWeight.Normal)
+		}
 		setContentView(ActivityDetailsExpressiveBinding.inflate(layoutInflater))
 		WindowCompat.setDecorFitsSystemWindows(window, false)
 		isDarkTheme = ColorUtils.calculateLuminance(getThemeColor(android.R.attr.colorBackground)) <= 0.5
@@ -92,7 +102,6 @@ class DetailsExpressiveActivity :
 		supportActionBar?.setDisplayShowTitleEnabled(false)
 		setupChaptersPane()
 		setupContent()
-		setupSwipeRefresh()
 
 		menuProvider = DetailsMenuProvider(
 			activity = this,
@@ -102,12 +111,15 @@ class DetailsExpressiveActivity :
 		)
 		addMenuProvider(menuProvider)
 
-		val menuInvalidator = MenuInvalidator(this)
-		viewModel.isStatsAvailable.observe(this, menuInvalidator)
-		viewModel.remoteManga.observe(this, menuInvalidator)
-		viewModel.mangaDetails.observe(this) {
-			it?.let { d -> title = d.toManga().title }
-			invalidateOptionsMenu()
+		viewModel.isStatsAvailable.observe(this) { menuProvider.refreshIfChanged() }
+		viewModel.remoteManga.observe(this) { menuProvider.refreshIfChanged() }
+		viewModel.favouriteCategories.observe(this) { menuProvider.refreshIfChanged() }
+		viewModel.history.observe(this) { menuProvider.refreshIfChanged() }
+		viewModel.dismissedIndex.observe(this) { menuProvider.refreshIfChanged() }
+		viewModel.mangaDetails.observe(this) { details ->
+			val name = details?.toManga()?.title
+			if (name != null && name != title) title = name
+			menuProvider.refreshIfChanged()
 		}
 		viewModel.onTrackingProgressSynced.observeEvent(this) { chapter ->
 			Toast.makeText(
@@ -150,7 +162,6 @@ class DetailsExpressiveActivity :
 		viewModel.onDownloadStarted
 			.filterNot { router.isChapterPagesSheetShown() }
 			.observeEvent(this, DownloadStartedObserver(viewBinding.composeView))
-		viewModel.chapters.observe(this, PrefetchObserver(this, viewModel::getSourceMangaOrNull))
 	}
 
 	override fun onProvideAssistContent(outContent: AssistContent) {
@@ -173,6 +184,7 @@ class DetailsExpressiveActivity :
 					viewModel.getMangaOrNull()?.source ?: return@DetailsExpressiveActions,
 				)
 			},
+			onAlternatives = { router.openAlternatives(it) },
 			onSourceClick = { manga -> router.openList(manga.source, null, null) },
 			onLocalClick = { manga -> router.showLocalInfoDialog(manga) },
 			onFavoriteClick = { manga -> router.showFavoriteDialog(manga) },
@@ -191,6 +203,7 @@ class DetailsExpressiveActivity :
 			onRelatedMore = { manga -> router.openRelated(manga) },
 			onRelatedClick = { manga -> router.openDetails(manga) },
 			onReadClick = { openReader(isIncognitoMode = false) },
+			onReadOnlineClick = { openReader(isIncognitoMode = false, online = true) },
 			onIncognitoClick = { openReader(isIncognitoMode = true) },
 			onForgetHistoryClick = { viewModel.removeFromHistory() },
 			// The two-pane layout always shows the chapters, so there's nothing to open.
@@ -207,44 +220,46 @@ class DetailsExpressiveActivity :
 		viewBinding.composeView.setContent {
 			org.koitharu.kotatsu.settings.compose.KurohaTheme {
 				val density = androidx.compose.ui.platform.LocalDensity.current
-				val details by viewModel.mangaDetails.collectAsState()
-				val history by viewModel.historyInfo.collectAsState()
-				val loading by viewModel.isLoading.collectAsState()
-				val favs by viewModel.favouriteCategories.collectAsState()
-				val scrob by viewModel.scrobblingInfo.collectAsState()
-				val related by viewModel.relatedManga.collectAsState()
-				val localSize by viewModel.localSize.collectAsState()
-				val srcTitle by viewModel.cachedSourceTitle.collectAsState()
-				val coverUrl by viewModel.coverUrl.collectAsState()
-				val coverRefreshes by viewModel.coverRefreshes.collectAsState()
-				val backdropUrl by viewModel.backdropUrl.collectAsState()
-				val tags by viewModel.tags.collectAsState()
+				// Read cover and title from the same snapshot. Independent collectors
+				// previously rebuilt the screen with a stale cover during refresh.
+				val details by viewModel.mangaDetails.collectAsStateWithLifecycle()
+				val history by viewModel.historyInfo.collectAsStateWithLifecycle()
+				val loading by viewModel.showLoading.collectAsStateWithLifecycle()
+				val favs by viewModel.favouriteCategories.collectAsStateWithLifecycle()
+				val scrob by viewModel.scrobblingInfo.collectAsStateWithLifecycle()
+				val related by viewModel.relatedManga.collectAsStateWithLifecycle()
+				val localSize by viewModel.localSize.collectAsStateWithLifecycle()
+				val coverRefreshes by viewModel.coverRefreshes.collectAsStateWithLifecycle()
+				val tags by viewModel.tags.collectAsStateWithLifecycle()
 				val favLabel = remember(favs) { favs.takeIf { it.isNotEmpty() }?.joinToString { it.title } }
 
 				val isBackdropEnabled by rememberBooleanPref(AppSettings.KEY_DETAILS_BACKDROP, false)
-				val backdropBlurAmount by rememberDetailsBackdropBlurPref(AppSettings.KEY_DETAILS_BACKDROP_BLUR_AMOUNT, 2)
+				val backdropBlurAmount = if (isBackdropEnabled) {
+					rememberDetailsBackdropBlurPref(AppSettings.KEY_DETAILS_BACKDROP_BLUR_AMOUNT, 2).value
+				} else 0
 
 				DetailsExpressiveScreen(
+					readingLog = readingLog,
 					details = details,
 					tags = tags,
 					historyInfo = history,
 					isLoading = loading,
+					sourceFailed = viewModel.sourceFailed.collectAsStateWithLifecycle().value,
 					favouriteCount = favs.size,
 					favouriteLabel = favLabel,
 					scrobblings = scrob,
 					related = related,
 					localSize = localSize,
-					sourceTitle = srcTitle,
 					imageLoader = coil,
-					coverUrl = coverUrl,
+					coverUrl = details?.coverUrl,
 					coverRefreshes = coverRefreshes,
-					backdropUrl = backdropUrl,
+					backdropUrl = details?.backdropUrl,
 					isBackdropEnabled = isBackdropEnabled,
 					backdropBlurAmount = backdropBlurAmount,
 					style = settings.detailsUiMode,
 					topInset = with(density) { topInset.intValue.toDp() },
 					bottomContentPadding = with(density) { bottomInset.intValue.toDp() },
-					onScroll = ::onContentScroll,
+					onRefresh = viewModel::reload,
 					actions = actions,
 				)
 			}
@@ -266,21 +281,10 @@ class DetailsExpressiveActivity :
 		}
 	}
 
-	private fun setupSwipeRefresh() {
-		val swipeRefresh = viewBinding.swipeRefreshLayout
-		swipeRefresh.setOnRefreshListener { viewModel.reload() }
-		viewModel.isLoading.observe(this) { swipeRefresh.isRefreshing = it }
-		updateSwipeRefreshEnabled()
-	}
-
-	private fun updateSwipeRefreshEnabled() {
-		viewBinding.swipeRefreshLayout.isEnabled = contentAtTop
-	}
-
 	// Opens the reader for the current/first chapter, mirroring the read button's behaviour: it bails
 	// out with a hint if the last-read chapter is no longer available, and surfaces a toast when an
 	// incognito session is started so the mode change is obvious.
-	private fun openReader(isIncognitoMode: Boolean) {
+	private fun openReader(isIncognitoMode: Boolean, online: Boolean = false) {
 		val manga = viewModel.getMangaOrNull() ?: return
 		if (viewModel.historyInfo.value.isChapterMissing) {
 			Snackbar.make(viewBinding.composeView, R.string.chapter_is_missing, Snackbar.LENGTH_SHORT).show()
@@ -289,24 +293,13 @@ class DetailsExpressiveActivity :
 		val intentBuilder = ReaderIntent.Builder(this)
 			.manga(manga)
 			.branch(viewModel.selectedBranchValue)
+		if (online) intentBuilder.online()
 		if (isIncognitoMode) {
 			intentBuilder.incognito()
 		}
 		router.openReader(intentBuilder.build())
 		if (isIncognitoMode) {
 			Toast.makeText(this, R.string.incognito_mode, Toast.LENGTH_SHORT).show()
-		}
-	}
-
-	// The back button (top-left) and the action (overflow) pill (top-right) both stay pinned/floating
-	// at all times, regardless of scroll position. No surface scrim fades in and the toolbar title
-	// stays hidden, so the bar never turns into a solid bar on scroll. We only track whether the
-	// content is at the top so pull-to-refresh is enabled only there.
-	private fun onContentScroll(scrollY: Int) {
-		val atTop = scrollY <= 0
-		if (atTop != contentAtTop) {
-			contentAtTop = atTop
-			updateSwipeRefreshEnabled()
 		}
 	}
 
@@ -325,9 +318,6 @@ class DetailsExpressiveActivity :
 					it.updatePadding(top = bars.top)
 				}
 			}
-			// Match the rest of the app: rest the refresh indicator just under the status bar (the same
-			// offset the old details screen used), not pushed down below the whole top bar.
-			viewBinding.swipeRefreshLayout.setProgressViewOffset(false, bars.top, bars.top + 180)
 		}
 		return insets
 	}
@@ -336,17 +326,4 @@ class DetailsExpressiveActivity :
 		const val TAG_CHAPTERS_PANE = "chapters_pane"
 	}
 
-	private class PrefetchObserver(
-		private val context: android.content.Context,
-		private val manga: () -> Manga?,
-	) : kotlinx.coroutines.flow.FlowCollector<List<ChapterListItem>?> {
-		private var isCalled = false
-		override suspend fun emit(value: List<ChapterListItem>?) {
-			if (value.isNullOrEmpty() || isCalled) return
-			val manga = manga() ?: return
-			isCalled = true
-			val item = value.find { it.isCurrent } ?: value.first()
-			MangaPrefetchService.prefetchPages(context, item.chapter)
-		}
-	}
 }

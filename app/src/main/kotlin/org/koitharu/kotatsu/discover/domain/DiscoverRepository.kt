@@ -1,5 +1,7 @@
 package org.koitharu.kotatsu.discover.domain
 
+import org.koitharu.kotatsu.parsers.model.ParserMangaSource
+import org.koitharu.kotatsu.core.util.ext.toLocale
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelChildren
@@ -35,7 +37,7 @@ data class DiscoverSection(val manga: List<Manga>, val isFinal: Boolean)
 /**
  * Fetches Explore charts, genres, new releases, and recommendations cleanly from AniList
  * (never hammering installed sources to populate Explore). When the user taps a manga,
- * [resolveMangaInRandomSource] races shuffled installed sources concurrently and opens the
+ * [resolveMangaInRandomSource] races installed sources with pins first concurrently and opens the
  * first source that has the manga.
  */
 class DiscoverRepository @Inject constructor(
@@ -193,17 +195,21 @@ class DiscoverRepository @Inject constructor(
 	}
 
 	/**
-	 * Races up to [RESOLVE_CONCURRENCY] randomly chosen enabled sources in parallel to find
+	 * Races up to [RESOLVE_CONCURRENCY] enabled sources (pinned first) in parallel to find
 	 * [manga] by title/altTitles, returning the very first match immediately. Returns null if
 	 * no sources are installed or none matched within the timeout.
 	 */
 	suspend fun resolveMangaInRandomSource(manga: Manga): Manga? {
 		val enabled = sourcesRepository.getEnabledSources()
-			.filterNot { it.isLocal || (!settings.isNsfwContentDisabled && false) }
+			.filterNot { it.isLocal }
 			.let { list -> if (settings.isNsfwContentDisabled) list.filterNot { it.isNsfw() } else list }
 		if (enabled.isEmpty()) return null
 
-		val candidates = enabled.shuffled().take(RESOLVE_CONCURRENCY)
+		val pinned = sourcesRepository.getPinnedSources().mapTo(hashSetOf()) { it.name }
+		val candidates = enabled.sortedByDescending {
+			val locale = (it as? ParserMangaSource)?.locale?.toLocale()
+			(if (it.name in pinned) 2 else 0) + (if (locale?.language == java.util.Locale.getDefault().language) 1 else 0)
+		}.take(RESOLVE_CONCURRENCY)
 		val queries = (listOf(manga.title) + manga.altTitles)
 			.map { it.trim() }
 			.filter { it.isNotBlank() }
@@ -215,6 +221,7 @@ class DiscoverRepository @Inject constructor(
 			val winner = Channel<Manga>(Channel.CONFLATED)
 			val jobs = candidates.map { source ->
 				launch {
+					if (pinned.isNotEmpty() && source.name !in pinned) kotlinx.coroutines.delay(220)
 					val repo = runCatchingCancellable { repositoryFactory.create(source) }.getOrNull() ?: return@launch
 					for (q in queries) {
 						val results = runCatchingCancellable {
@@ -248,13 +255,7 @@ class DiscoverRepository @Inject constructor(
 			normalizeTitle(candidate.title) in targets ||
 				candidate.altTitles.any { normalizeTitle(it) in targets }
 		}?.let { return it }
-		// 2. Clean prefix/contains match (for subtitle variants like "Title: Subtitle")
-		return results.firstOrNull { candidate ->
-			val norm = normalizeTitle(candidate.title)
-			norm.length >= 4 && targets.any { t ->
-				t.length >= 4 && (norm.startsWith(t) || t.startsWith(norm))
-			}
-		}
+		return null
 	}
 
 	private fun normalizeTitle(raw: String): String = raw

@@ -59,7 +59,7 @@ class LocalMangaDirOutput(
 				ZipOutput(File(rootFile, chapterFileName(chapter) + SUFFIX_TMP))
 			}
 			val name = buildString {
-				append(FILENAME_PATTERN.format(chapter.value.branch.hashCode(), chapter.index + 1, pageNumber))
+				append(PageManifest.pageName(chapter.value.branch.hashCode(), chapter.index + 1, pageNumber))
 				MimeTypes.getExtension(type)?.let { ext ->
 					append('.')
 					append(ext)
@@ -72,8 +72,9 @@ class LocalMangaDirOutput(
 		}
 
 	override suspend fun flushChapter(chapter: MangaChapter): Boolean = mutex.withLock {
-		val output = chaptersOutput.remove(chapter) ?: return@withLock false
+		val output = chaptersOutput[chapter] ?: throw java.io.IOException("No pages saved for chapter")
 		output.flushAndFinish()
+		chaptersOutput.remove(chapter)
 		flushIndex()
 		true
 	}
@@ -135,7 +136,7 @@ class LocalMangaDirOutput(
 		}
 		if (e == null) {
 			val resFile = File(file.absolutePath.removeSuffix(SUFFIX_TMP))
-			file.renameTo(resFile)
+			manifest.verifyAndCommit(file, resFile)
 		} else {
 			file.delete()
 			throw e
@@ -172,6 +173,5 @@ class LocalMangaDirOutput(
 
 	companion object {
 
-		private const val FILENAME_PATTERN = "%08d_%04d%04d"
 	}
 }

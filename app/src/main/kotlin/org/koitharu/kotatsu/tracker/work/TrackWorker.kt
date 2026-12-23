@@ -103,6 +103,7 @@ class TrackWorker @AssistedInject constructor(
 	private val notificationManager by lazy { NotificationManagerCompat.from(applicationContext) }
 
 	override suspend fun doWork(): Result {
+		if (settings.offlineMode) return Result.retry()
 		notificationHelper.updateChannels()
 		val isForeground = trySetForeground()
 		// Full run when manually triggered (TAG_ONESHOT), regardless of whether the
@@ -318,7 +319,8 @@ class TrackWorker @AssistedInject constructor(
 	 * to be kept while the source still answers. Only when something is new, to not rewrite whole lists on every check.
 	 */
 	private suspend fun storeChapters(mangaUpdates: MangaUpdates.Success) {
-		if (!mangaUpdates.isValid || mangaUpdates.newChapters.isEmpty()) {
+		if (mangaUpdates.manga.chapters.isNullOrEmpty() || (mangaUpdates.newChapters.isEmpty() &&
+			(!settings.allLibraryAlerts || mangaUpdates.isValid))) {
 			return
 		}
 		runCatchingCancellable {
@@ -386,8 +388,9 @@ class TrackWorker @AssistedInject constructor(
 			val constraints = createConstraints()
 			val runCount = dbProvider.get().getTracksDao().getTracksCount()
 			val runsPerFullCheck = (runCount / BATCH_SIZE.toFloat()).toIntUp().coerceAtLeast(1)
-			val interval = (18 / runsPerFullCheck / frequency).roundToInt().coerceAtLeast(2)
-			val request = PeriodicWorkRequestBuilder<TrackWorker>(interval.toLong(), TimeUnit.HOURS)
+			val interval = (18f * 60 / runsPerFullCheck / frequency).roundToInt()
+				.coerceAtLeast(if (settings.allLibraryAlerts) 15 else 120)
+			val request = PeriodicWorkRequestBuilder<TrackWorker>(interval.toLong(), TimeUnit.MINUTES)
 				.setConstraints(constraints)
 				.addTag(TAG)
 				.setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.MINUTES)

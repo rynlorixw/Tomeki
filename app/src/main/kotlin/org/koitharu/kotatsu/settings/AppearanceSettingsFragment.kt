@@ -225,15 +225,14 @@ private fun AppearanceScreen(
 	val detailsTabValues = remember { ctx.resources.getStringArray(R.array.details_tabs_values).toList() }
 	val readingIndicatorEntries = remember { ctx.resources.getStringArray(R.array.reading_indicator_modes).toList() }
 	val readingIndicatorValues = remember { ctx.resources.getStringArray(R.array.values_reading_indicator_modes).toList() }
-	val searchSuggestionEntries = remember {
-		SearchSuggestionType.entries.map { ctx.getString(it.titleResId) }
-	}
+	val searchSuggestionEntries = SearchSuggestionType.entries.map { stringResource(it.titleResId) }
 	val searchSuggestionValues = remember { SearchSuggestionType.entries.names().toList() }
 	val locales = remember {
 		ctx.getLocalesConfig().toList().sortedWithSafe(LocaleComparator())
 	}
-	val localeEntries = remember(locales) {
-		listOf(ctx.getString(R.string.follow_system)) + locales.map { it.getDisplayName(it).toTitleCase(it) }
+	val systemLabel = stringResource(R.string.follow_system)
+	val localeEntries = remember(locales, systemLabel) {
+		listOf(systemLabel) + locales.map { it.getDisplayName(it).toTitleCase(it) }
 	}
 	val localeValues = remember(locales) {
 		listOf("") + locales.map { it.toLanguageTag() }

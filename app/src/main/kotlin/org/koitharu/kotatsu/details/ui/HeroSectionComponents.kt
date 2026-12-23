@@ -1,5 +1,16 @@
 package org.koitharu.kotatsu.details.ui
 
+import androidx.compose.foundation.Image
+import org.koitharu.kotatsu.core.parser.favicon.bundledSiteIcon
+import org.koitharu.kotatsu.core.util.ext.galleryCoverData
+import org.koitharu.kotatsu.core.util.ext.mangaExtra
+import org.koitharu.kotatsu.core.ui.motion.pressFeedback
+import org.koitharu.kotatsu.core.ui.motion.TomekiMotion
+import org.koitharu.kotatsu.core.ui.motion.coverEntrance
+import org.koitharu.kotatsu.core.ui.motion.rememberCoverOrigin
+import androidx.compose.animation.animateColor
+import androidx.compose.animation.core.updateTransition
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.runtime.getValue
@@ -8,10 +19,7 @@ import org.koitharu.kotatsu.settings.compose.rememberBooleanPref
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -40,16 +48,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.CachePolicy
@@ -78,7 +82,6 @@ internal fun HeroSection(
 	centered: Boolean,
 	manga: Manga,
 	details: MangaDetails?,
-	sourceTitle: String?,
 	accent: Color,
 	imageLoader: ImageLoader,
 	coverUrl: String?,
@@ -116,7 +119,7 @@ internal fun HeroSection(
 					},
 				corner = 24.dp,
 				nsfwLabel = null,
-				forceRefresh = details?.isLoaded == true,
+				forceRefresh = coverRefreshes > 0 && details?.isLoaded == true,
 				actions = actions,
 			)
 			Spacer(Modifier.height(20.dp))
@@ -126,7 +129,6 @@ internal fun HeroSection(
 				centered = true,
 				showContentRating = true,
 				manga = manga,
-				sourceTitle = sourceTitle,
 				accent = accent,
 				imageLoader = imageLoader,
 				onSourceClick = { actions.onSourceClick(manga) },
@@ -153,7 +155,7 @@ internal fun HeroSection(
 					modifier = Modifier.width(COMPACT_COVER_WIDTH),
 					corner = 20.dp,
 					nsfwLabel = nsfwLabel,
-					forceRefresh = details?.isLoaded == true,
+					forceRefresh = coverRefreshes > 0 && details?.isLoaded == true,
 					actions = actions,
 				)
 				Column {
@@ -163,7 +165,6 @@ internal fun HeroSection(
 						centered = false,
 						showContentRating = false,
 						manga = manga,
-						sourceTitle = sourceTitle,
 						accent = accent,
 						imageLoader = imageLoader,
 						onSourceClick = { actions.onSourceClick(manga) },
@@ -224,23 +225,25 @@ internal fun CoverCard(
 	actions: DetailsExpressiveActions,
 ) {
 	val ctx = LocalContext.current
+	val origin = rememberCoverOrigin(manga.id, imageLoader)
 	Surface(
 		shape = RoundedCornerShape(corner),
 		color = MaterialTheme.colorScheme.surfaceVariant,
 		tonalElevation = 4.dp,
-		shadowElevation = 16.dp,
-		modifier = modifier,
+		shadowElevation = 4.dp,
+		modifier = modifier.coverEntrance(origin),
 	) {
 		// `manga` already has the user's override applied, so the shared `cover:$id` disk slot must be
 		// decided against the pristine manga - otherwise a custom cover is stored under the source
 		// cover's key and keeps showing in lists after the override is reverted.
 		val keyManga = sourceManga ?: manga
 		val isSourceCover = coverUrl == keyManga.coverUrl || coverUrl == keyManga.largeCoverUrl
-		val coverRequest = remember(coverUrl, manga.id, manga.source, keyManga, coverRefreshes) {
+		val coverRequest = remember(coverUrl, manga.id, manga.source, isSourceCover, coverRefreshes) {
 			ImageRequest.Builder(ctx)
-				.data(coverUrl)
-				.crossfade(true)
-				.mangaSourceExtra(manga.source)
+				.data(galleryCoverData(coverUrl, manga))
+				.apply { if (origin != null) placeholderMemoryCacheKey(origin.image.data) }
+				.crossfade(origin == null)
+				.mangaExtra(manga)
 				.stableMangaCoverKey(keyManga, coverUrl)
 				.build()
 		}
@@ -251,7 +254,7 @@ internal fun CoverCard(
 		// the details request. Like in Mihon, pulling the page down downloads them again instead.
 		val refreshUrl = if (isSourceCover) coverUrl else keyManga.coverUrl
 		if (forceRefresh && isRemoteCoverUrl(refreshUrl) && !manga.source.name.startsWith("MIHON_")) {
-			LaunchedEffect(manga.id, refreshUrl) {
+			LaunchedEffect(manga.id, refreshUrl, coverRefreshes) {
 				imageLoader.enqueue(
 					ImageRequest.Builder(ctx)
 						.data(refreshUrl)
@@ -341,66 +344,55 @@ internal fun HeroTexts(
 	}
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StatPills(
 	centered: Boolean,
 	showContentRating: Boolean,
 	manga: Manga,
-	sourceTitle: String?,
 	accent: Color,
 	imageLoader: ImageLoader,
 	onSourceClick: () -> Unit,
 ) {
 	val ctx = LocalContext.current
-	FlowRow(
-		modifier = Modifier.fillMaxWidth(),
-		horizontalArrangement = if (centered) {
-			Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-		} else {
-			Arrangement.spacedBy(8.dp)
-		},
-		verticalArrangement = Arrangement.spacedBy(8.dp),
-	) {
-		val hasContentRating = showContentRating && (manga.contentRating == ContentRating.SUGGESTIVE || manga.contentRating == ContentRating.ADULT)
-		if (hasContentRating || manga.state != null || !manga.isLocal) {
-			Row(
-				modifier = Modifier.fillMaxWidth(),
-				horizontalArrangement = if (centered) {
-					Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-				} else {
-					Arrangement.spacedBy(8.dp)
-				},
-				verticalAlignment = Alignment.CenterVertically,
-			) {
-				if (hasContentRating) {
-					when (manga.contentRating) {
-						ContentRating.SUGGESTIVE -> Pill(text = "16+", accent = accent)
-						ContentRating.ADULT -> Pill(text = "18+", accent = accent)
-						else -> Unit
-					}
+	val hasContentRating = showContentRating && (manga.contentRating == ContentRating.SUGGESTIVE || manga.contentRating == ContentRating.ADULT)
+	if (hasContentRating || manga.state != null || !manga.isLocal) {
+		Row(
+			modifier = Modifier.fillMaxWidth(),
+			horizontalArrangement = if (centered) {
+				Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+			} else {
+				Arrangement.spacedBy(8.dp)
+			},
+			verticalAlignment = Alignment.CenterVertically,
+		) {
+			if (hasContentRating) {
+				when (manga.contentRating) {
+					ContentRating.SUGGESTIVE -> Pill(text = "16+", accent = accent)
+					ContentRating.ADULT -> Pill(text = "18+", accent = accent)
+					else -> Unit
 				}
-				manga.state?.let { state ->
-					Pill(text = stringResource(state.titleResId), accent = accent)
+			}
+			manga.state?.let { state ->
+				Pill(text = stringResource(state.titleResId), accent = accent)
+			}
+			if (!manga.isLocal) {
+				val srcText = remember(ctx, manga.source) { manga.source.getTitle(ctx) }
+				val bundled = bundledSiteIcon(manga.source.name)
+				val faviconRequest = if (bundled != null) null else remember(ctx, manga.source) {
+					ImageRequest.Builder(ctx)
+						.data(manga.source.faviconUri())
+						.mangaSourceExtra(manga.source)
+						.crossfade(true)
+						.build()
 				}
-				if (!manga.isLocal) {
-					val srcText = sourceTitle?.takeUnless { it.isBlank() } ?: manga.source.getTitle(ctx)
-					val faviconRequest = remember(manga.source) {
-						ImageRequest.Builder(ctx)
-							.data(manga.source.faviconUri())
-							.mangaSourceExtra(manga.source)
-							.crossfade(true)
-							.build()
-					}
-					SourcePill(
-						text = srcText,
-						faviconRequest = faviconRequest,
-						imageLoader = imageLoader,
-						autoResize = !centered,
-						onClick = onSourceClick,
-						modifier = if (centered) Modifier else Modifier.weight(1f, fill = false),
-					)
-				}
+				SourcePill(
+					text = srcText,
+					bundled = bundled,
+					faviconRequest = faviconRequest,
+					imageLoader = imageLoader,
+					onClick = onSourceClick,
+					modifier = if (centered) Modifier else Modifier.weight(1f, fill = false),
+				)
 			}
 		}
 	}
@@ -409,9 +401,9 @@ internal fun StatPills(
 @Composable
 internal fun SourcePill(
 	text: String,
-	faviconRequest: ImageRequest,
+	bundled: Int?,
+	faviconRequest: ImageRequest?,
 	imageLoader: ImageLoader,
-	autoResize: Boolean,
 	onClick: () -> Unit,
 	modifier: Modifier = Modifier,
 ) {
@@ -425,75 +417,29 @@ internal fun SourcePill(
 			verticalAlignment = Alignment.CenterVertically,
 			horizontalArrangement = Arrangement.spacedBy(6.dp),
 		) {
-			AsyncImage(
+			val icon = Modifier.size(16.dp).clip(RoundedCornerShape(4.dp))
+			if (bundled != null) {
+				Image(painterResource(bundled), contentDescription = null, modifier = icon)
+			} else AsyncImage(
 				model = faviconRequest,
 				imageLoader = imageLoader,
 				contentDescription = null,
 				error = painterResource(R.drawable.ic_manga_source),
 				fallback = painterResource(R.drawable.ic_manga_source),
-				modifier = Modifier
-					.size(16.dp)
-					.clip(RoundedCornerShape(4.dp)),
+				modifier = icon,
 			)
 			val labelStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium)
 			val contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-			if (autoResize) {
-				AutoResizeText(
-					text = text,
-					color = contentColor,
-					baseStyle = labelStyle,
-					minTextSize = 9.sp,
-					modifier = Modifier.weight(1f, fill = false),
-				)
-			} else {
-				Text(
-					text = text,
-					style = labelStyle,
-					color = contentColor,
-					maxLines = 1,
-					overflow = TextOverflow.Ellipsis,
-				)
-			}
+			// Measure once at the user's font size. Keep the full name in semantics.
+			Text(
+				text = text,
+				style = labelStyle,
+				color = contentColor,
+				maxLines = 1,
+				overflow = TextOverflow.Ellipsis,
+				modifier = Modifier.weight(1f, fill = false),
+			)
 		}
-	}
-}
-
-@Composable
-internal fun AutoResizeText(
-	text: String,
-	color: Color,
-	baseStyle: TextStyle,
-	minTextSize: TextUnit,
-	modifier: Modifier = Modifier,
-) {
-	val measurer = rememberTextMeasurer()
-	val density = LocalDensity.current
-	BoxWithConstraints(modifier) {
-		val maxWidthPx = with(density) { maxWidth.toPx() }
-		val fontSize = remember(text, maxWidthPx, baseStyle) {
-			var size = baseStyle.fontSize
-			if (maxWidthPx > 0f && size.isSp) {
-				while (size.value > minTextSize.value) {
-					val width = measurer.measure(
-						text = text,
-						style = baseStyle.copy(fontSize = size),
-						maxLines = 1,
-						softWrap = false,
-					).size.width
-					if (width <= maxWidthPx) break
-					size = (size.value - 1f).sp
-				}
-			}
-			size
-		}
-		Text(
-			text = text,
-			color = color,
-			style = baseStyle.copy(fontSize = fontSize),
-			maxLines = 1,
-			softWrap = false,
-			overflow = TextOverflow.Ellipsis,
-		)
 	}
 }
 
@@ -506,11 +452,12 @@ internal fun FavouriteButton(
 	onQuickClick: () -> Unit = {},
 	horizontalPadding: Dp = SCREEN_PADDING,
 ) {
-	val color = if (isFavourite) accent else accent.copy(alpha = 0.16f)
-	val contentColor = if (isFavourite) {
-		if (accent.luminanceIsLight()) Color.Black else Color.White
-	} else {
-		accent
+	val transition = updateTransition(isFavourite, label = "Favourite")
+	val color by transition.animateColor(transitionSpec = { TomekiMotion.select() }, label = "Fill") {
+		if (it) accent else accent.copy(alpha = 0.16f)
+	}
+	val contentColor by transition.animateColor(transitionSpec = { TomekiMotion.select() }, label = "Ink") {
+		if (!it) accent else if (accent.luminanceIsLight()) Color.Black else Color.White
 	}
 	// Tap adds straight to the default category, hold opens the category picker. Once the title is a
 	// favourite, or quick add is off (the default, switched on in manage categories), tap opens the picker.
@@ -524,6 +471,7 @@ internal fun FavouriteButton(
 			.fillMaxWidth()
 			.padding(horizontal = horizontalPadding)
 			.height(52.dp)
+			.pressFeedback()
 			.clip(shape)
 			.combinedClickable(
 				role = Role.Button,
@@ -538,6 +486,8 @@ internal fun FavouriteButton(
 			verticalAlignment = Alignment.CenterVertically,
 			horizontalArrangement = Arrangement.Center,
 		) {
+			// The fill and ink already animate. A fixed-size icon avoids a second
+			// content transition and remeasurement when membership arrives from Room.
 			Icon(
 				painter = painterResource(if (isFavourite) R.drawable.ic_check else R.drawable.ic_add),
 				contentDescription = null,

@@ -39,6 +39,12 @@ abstract class BookmarksDao {
 	)
 	abstract fun observe(): Flow<Map<MangaWithTags, List<BookmarkEntity>>>
 
+	@Query("SELECT DISTINCT manga_id FROM bookmarks WHERE chapter_id = :marker AND manga_id IN (:ids)")
+	abstract suspend fun markedTitles(ids: List<Long>, marker: Long): List<Long>
+
+	@Query("DELETE FROM bookmarks WHERE manga_id = :mangaId AND chapter_id = :marker")
+	abstract suspend fun clearTitleMarker(mangaId: Long, marker: Long)
+
 	@Insert
 	abstract suspend fun insert(entity: BookmarkEntity)
 

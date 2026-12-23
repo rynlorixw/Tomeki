@@ -1,6 +1,7 @@
 package org.koitharu.kotatsu.details.ui.model
 
 import org.koitharu.kotatsu.core.model.MangaHistory
+import org.koitharu.kotatsu.core.model.isLocal
 import org.koitharu.kotatsu.details.data.MangaDetails
 import org.koitharu.kotatsu.details.data.ReadingTime
 
@@ -12,6 +13,8 @@ data class HistoryInfo(
 	val isChapterMissing: Boolean,
 	val canDownload: Boolean,
 	val estimatedTime: ReadingTime?,
+	val hasDownload: Boolean = false,
+	val canReadOnline: Boolean = false,
 ) {
 	val isValid: Boolean
 		get() = totalChapters >= 0
@@ -52,5 +55,7 @@ fun HistoryInfo(
 		isChapterMissing = history != null && manga?.isLoaded == true && manga.allChapters.none { it.id == history.chapterId },
 		canDownload = manga?.isLocal == false,
 		estimatedTime = estimatedTime,
+		hasDownload = chapters?.getOrNull(currentChapter.coerceAtLeast(0))?.source?.isLocal == true,
+		canReadOnline = manga?.local != null && !manga.isLocal,
 	)
 }

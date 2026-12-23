@@ -158,7 +158,7 @@ class DownloadNotificationFactory @AssistedInject constructor(
 				builder.setWhen(System.currentTimeMillis())
 			}
 
-			state.isStopped -> {
+			state.isStopped || (state.isQueued && state.error == null) -> {
 				builder.setProgress(0, 0, false)
 				builder.setContentText(context.getString(R.string.queued))
 				builder.setCategory(NotificationCompat.CATEGORY_PROGRESS)
@@ -223,9 +223,19 @@ class DownloadNotificationFactory @AssistedInject constructor(
 				}
 			}
 
+			state.isVerifying -> {
+				builder.setProgress(0, 0, true)
+				builder.setContentText(context.getString(R.string.smart_verifying))
+				builder.setCategory(NotificationCompat.CATEGORY_PROGRESS)
+				builder.setOngoing(true)
+				builder.addAction(actionCancel)
+			}
+
 			else -> {
 				builder.setProgress(state.max, state.progress, false)
-				builder.setContentText(getProgressString(state.percent, state.eta, state.isStuck))
+				builder.setContentText(listOfNotNull(getProgressString(state.percent, state.eta),
+					if (state.isStuck && state.bytesPerSecond == 0L) context.getString(R.string.download_waiting_data)
+					else formatRate(state.bytesPerSecond).takeIf { state.max > 0 }).joinToString(" · "))
 				builder.setCategory(NotificationCompat.CATEGORY_PROGRESS)
 				builder.setStyle(null)
 				builder.setOngoing(true)
@@ -236,7 +246,7 @@ class DownloadNotificationFactory @AssistedInject constructor(
 		return builder.build()
 	}
 
-	private fun getProgressString(percent: Float, eta: Long, isStuck: Boolean): CharSequence? {
+	private fun getProgressString(percent: Float, eta: Long): CharSequence? {
 		val percentString = if (percent >= 0f) {
 			context.getString(R.string.percent_string_pattern, (percent * 100).format())
 		} else {
@@ -244,7 +254,6 @@ class DownloadNotificationFactory @AssistedInject constructor(
 		}
 		val etaString = when {
 			eta <= 0L -> null
-			isStuck -> context.getString(R.string.stuck)
 			else -> DateUtils.getRelativeTimeSpanString(
 				eta,
 				System.currentTimeMillis(),

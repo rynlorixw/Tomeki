@@ -46,6 +46,12 @@ abstract class ScrobblingDao {
 	@Query("SELECT COUNT(*) FROM scrobblings WHERE scrobbler = :scrobbler AND target_id = :targetId AND manga_id != :mangaId")
 	abstract suspend fun countOtherLinks(scrobbler: Int, targetId: Long, mangaId: Long): Int
 
+	@Query("UPDATE scrobblings SET status = :status WHERE scrobbler = 0 AND manga_id = :mangaId AND id = 0")
+	abstract suspend fun setLocalStatus(mangaId: Long, status: String?): Int
+
+	@Query("DELETE FROM scrobblings WHERE scrobbler = 0 AND id = 0 AND manga_id = :mangaId")
+	abstract suspend fun deleteLocalStatusRow(mangaId: Long)
+
 	@Upsert
 	abstract suspend fun upsert(entity: ScrobblingEntity)
 

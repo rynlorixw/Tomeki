@@ -1,9 +1,9 @@
 package org.koitharu.kotatsu.download.ui.list
 
+import org.koitharu.kotatsu.download.ui.worker.formatRate
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -14,7 +14,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -61,12 +60,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -633,9 +635,12 @@ private fun DownloadCard(
 
 	val statusText = when {
 		isRunning && item.isPaused -> stringResource(R.string.paused)
-		isRunning && item.isStuck -> stringResource(R.string.stuck)
+		isRunning && item.isVerifying -> stringResource(R.string.smart_verifying)
+		isRunning && item.isStuck && item.bytesPerSecond == 0L -> stringResource(R.string.download_waiting_data)
+		isRunning && item.chapterPages > 0 -> stringResource(R.string.smart_saved_pages, item.savedPages, item.chapterPages)
 		isRunning -> stringResource(R.string.manga_downloading_)
 		isQueued -> stringResource(R.string.queued)
+		isSucceeded && item.chapterPages > 0 -> stringResource(R.string.smart_verified)
 		isSucceeded -> stringResource(R.string.download_complete)
 		isCancelled -> stringResource(R.string.canceled)
 		isFailed -> item.error ?: stringResource(R.string.error)
@@ -740,8 +745,22 @@ private fun DownloadCard(
 						overflow = TextOverflow.Ellipsis,
 					)
 
-					val etaText = remember(item.eta, item.workState, item.isPaused) { item.getEtaString()?.toString() }
+					val transferring = isRunning && !item.isPaused && !item.isVerifying
 					val metaParts = buildList {
+						if (transferring && item.bytesPerSecond > 0) {
+							add(formatRate(item.bytesPerSecond))
+							val remaining = item.eta - System.currentTimeMillis()
+							if (remaining > 0) {
+								val duration = android.text.format.DateUtils.formatElapsedTime((remaining + 999) / 1000)
+								add(stringResource(R.string.smart_time_left, duration))
+							}
+						}
+						if ((isFailed || item.isPaused || item.isVerifying || item.isStuck && item.bytesPerSecond == 0L) && item.chapterPages > 0) {
+							add(stringResource(R.string.smart_saved_pages, item.savedPages, item.chapterPages))
+						}
+						if (isRunning && item.restoredPages > 0) {
+							add(stringResource(R.string.smart_reused_pages, item.restoredPages))
+						}
 						if (item.chaptersDownloaded > 0) {
 							add(
 								context.resources.getQuantityString(
@@ -751,7 +770,6 @@ private fun DownloadCard(
 								),
 							)
 						}
-						if (!etaText.isNullOrEmpty()) add(etaText)
 					}
 					if (metaParts.isNotEmpty()) {
 						Text(
@@ -762,14 +780,14 @@ private fun DownloadCard(
 					}
 				}
 
-				if ((isRunning || isQueued) && item.max > 0) {
+				if ((isRunning || isQueued) && item.max > 0 && !item.isVerifying) {
 					Surface(
 						shape = RoundedCornerShape(50),
 						color = if (item.canPause) colors.primaryContainer else colors.surfaceContainerHigh,
 						contentColor = if (item.canPause) colors.onPrimaryContainer else colors.onSurfaceVariant,
 					) {
 						Text(
-							text = "${(item.percent * 100f).roundToInt()}%",
+							text = "${(item.percent * 100f).roundToInt().coerceAtMost(99)}%",
 							style = MaterialTheme.typography.labelMedium,
 							fontWeight = FontWeight.Bold,
 							modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -789,7 +807,7 @@ private fun DownloadCard(
 				Spacer(Modifier.height(10.dp))
 				WavyProgressBar(
 					progress = item.percent.coerceIn(0f, 1f),
-					isIndeterminate = item.isIndeterminate && isRunning && !item.isPaused,
+					isIndeterminate = (item.isIndeterminate || item.isVerifying) && isRunning && !item.isPaused,
 					isWavy = item.canPause,
 					indicatorColor = if (isFailed) colors.error else colors.primary,
 					trackColor = colors.surfaceContainerLowest,
@@ -847,7 +865,7 @@ private fun DownloadCard(
 						) {
 							Icon(painterResource(R.drawable.ic_retry), contentDescription = null, modifier = Modifier.size(16.dp))
 							Spacer(Modifier.width(6.dp))
-							Text(stringResource(R.string.retry), style = MaterialTheme.typography.labelMedium)
+							Text(stringResource(if (item.savedPages > 0) R.string.smart_retry else R.string.retry), style = MaterialTheme.typography.labelMedium)
 						}
 					}
 					if (item.canPrioritize) {
@@ -1131,102 +1149,62 @@ private fun WavyProgressBar(
 	trackColor: Color,
 	modifier: Modifier = Modifier,
 ) {
-	val transition = rememberInfiniteTransition(label = "wavyProgress")
-	val phase by transition.animateFloat(
-		initialValue = 0f,
-		targetValue = (2.0 * PI).toFloat(),
-		animationSpec = infiniteRepeatable(
-			animation = tween(durationMillis = 1100, easing = LinearEasing),
-			repeatMode = RepeatMode.Restart,
-		),
-		label = "wavePhase",
-	)
-	val indeterminateOffset by transition.animateFloat(
-		initialValue = -0.35f,
-		targetValue = 1.0f,
-		animationSpec = infiniteRepeatable(
-			animation = tween(durationMillis = 1300, easing = LinearEasing),
-			repeatMode = RepeatMode.Restart,
-		),
-		label = "indeterminateOffset",
+	// Read changing values in the drawing pass. Idle rows need no animation clock.
+	val wave = if (isWavy) {
+		rememberInfiniteTransition(label = "downloadWave").animateFloat(
+			initialValue = 0f,
+			targetValue = 1f,
+			animationSpec = infiniteRepeatable(tween(1795, easing = LinearEasing)),
+			label = "waveCycle",
+		)
+	} else null
+	val sweep = if (isIndeterminate) {
+		rememberInfiniteTransition(label = "downloadSweep").animateFloat(
+			initialValue = -0.35f,
+			targetValue = 1f,
+			animationSpec = infiniteRepeatable(tween(1300, easing = LinearEasing)),
+			label = "indeterminateOffset",
+		)
+	} else null
+	val fraction = animateFloatAsState(
+		targetValue = progress.coerceIn(0f, 1f),
+		animationSpec = tween(if (isWavy) 120 else 0, easing = FastOutSlowInEasing),
+		label = "downloadProgress",
 	)
 
-	Canvas(
-		modifier = modifier.height(10.dp),
-	) {
-		val strokePx = 4.dp.toPx()
+	Spacer(modifier.height(12.dp).drawWithCache {
+		val strokePx = 5.5.dp.toPx()
 		val cy = size.height / 2f
 		val width = size.width
-		if (width <= 0f) return@Canvas
-
-		val startX: Float
-		val endX: Float
-		if (isIndeterminate) {
-			startX = (indeterminateOffset * width).coerceIn(0f, width)
-			endX = ((indeterminateOffset + 0.35f) * width).coerceIn(0f, width)
-		} else {
-			startX = 0f
-			endX = (progress.coerceIn(0f, 1f) * width)
-		}
-
-		// Background track
-		if (endX < width) {
-			val trackStart = if (endX > 0f) (endX + 4.dp.toPx()).coerceAtMost(width) else 0f
-			if (trackStart < width) {
-				drawLine(
-					color = trackColor,
-					start = Offset(trackStart, cy),
-					end = Offset(width, cy),
-					strokeWidth = strokePx,
-					cap = StrokeCap.Round,
-				)
+		val amplitude = 3.dp.toPx()
+		val period = 42.dp.toPx()
+		val style = Stroke(width = strokePx)
+		// Cache one extra period so translation wraps seamlessly at the end of each cycle.
+		val strip = if (wave != null) Path().apply {
+			moveTo(0f, cy)
+			for (i in 1..(width / period * 32).toInt() + 33) {
+				lineTo(i * period / 32f, cy + amplitude * sin(i * PI / 16).toFloat())
 			}
-		}
-		if (isIndeterminate && startX > 4.dp.toPx()) {
-			drawLine(
-				color = trackColor,
-				start = Offset(0f, cy),
-				end = Offset(startX - 4.dp.toPx(), cy),
-				strokeWidth = strokePx,
-				cap = StrokeCap.Round,
-			)
-		}
-
-		// Active indicator (wavy when active, flat when paused/failed)
-		if (endX - startX > 1f) {
-			if (isWavy) {
-				val amplitude = 2.5.dp.toPx()
-				val wavelength = 20.dp.toPx()
-				val path = Path()
-				var x = startX
-				var first = true
-				val step = 2.5f
-				while (x <= endX) {
-					val y = cy + amplitude * sin((x / wavelength) * (2f * PI.toFloat()) - phase)
-					if (first) {
-						path.moveTo(x, y)
-						first = false
-					} else {
-						path.lineTo(x, y)
+		} else null
+		onDrawBehind {
+			if (width <= 0f) return@onDrawBehind
+			val offset = sweep?.value
+			val startX = (offset ?: 0f).coerceIn(0f, 1f) * width
+			val endX = (if (offset == null) fraction.value else offset + 0.35f).coerceIn(0f, 1f) * width
+			drawLine(trackColor, Offset(0f, cy), Offset(width, cy), strokePx, StrokeCap.Round)
+			if (endX <= startX) return@onDrawBehind
+			if (strip != null && wave != null) {
+				val shift = wave.value * period
+				clipRect(left = startX, right = endX) {
+					translate(left = -shift) {
+						drawPath(strip, indicatorColor, style = style)
 					}
-					x += step
 				}
-				val endY = cy + amplitude * sin((endX / wavelength) * (2f * PI.toFloat()) - phase)
-				path.lineTo(endX, endY)
-				drawPath(
-					path = path,
-					color = indicatorColor,
-					style = Stroke(width = strokePx, cap = StrokeCap.Round),
-				)
+				val startY = cy + amplitude * sin((startX + shift) / period * 2 * PI).toFloat()
+				drawCircle(indicatorColor, strokePx / 2, Offset(startX, startY))
 			} else {
-				drawLine(
-					color = indicatorColor,
-					start = Offset(startX, cy),
-					end = Offset(endX, cy),
-					strokeWidth = strokePx,
-					cap = StrokeCap.Round,
-				)
+				drawLine(indicatorColor, Offset(startX, cy), Offset(endX, cy), strokePx, StrokeCap.Round)
 			}
 		}
-	}
+	})
 }

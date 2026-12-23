@@ -58,7 +58,8 @@ class RustImageFetcher(
 				dataSource = DataSource.DISK,
 			)
 		}
-		// Cache hits above and explicit reader page requests remain available.
+		// Offline mode still permits disk cache hits above.
+		org.koitharu.kotatsu.core.network.OfflineMode.requireOnline()
 		if (captchaHandler.isBackgroundPaused(source)) {
 			throw java.io.IOException("Cover refresh paused until source verification")
 		}

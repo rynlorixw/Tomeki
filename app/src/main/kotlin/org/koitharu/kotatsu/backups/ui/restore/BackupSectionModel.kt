@@ -10,6 +10,7 @@ data class BackupSectionModel(
 	val section: BackupSection,
 	val isChecked: Boolean,
 	val isEnabled: Boolean,
+	val records: Int = 0,
 ) : ListModel {
 
 	@get:StringRes

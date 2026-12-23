@@ -29,6 +29,10 @@ value class ReaderIntent private constructor(
 			intent.setData(AppRouter.shortMangaUrl(mangaId))
 		}
 
+		fun online() = apply {
+			intent.putExtra(EXTRA_ONLINE, true)
+		}
+
 		fun incognito() = apply {
 			intent.putExtra(EXTRA_INCOGNITO, true)
 		}
@@ -56,6 +60,7 @@ value class ReaderIntent private constructor(
 
 	companion object {
 		const val ACTION_MANGA_READ = "${BuildConfig.APPLICATION_ID}.action.READ_MANGA"
+		const val EXTRA_ONLINE = "online_only"
 		const val EXTRA_STATE = "state"
 		const val EXTRA_BRANCH = "branch"
 		const val EXTRA_INCOGNITO = "incognito"

@@ -132,7 +132,7 @@ interface AppModule {
 			}
 			return ImageLoader.Builder(context)
 				.fetcherCoroutineContext(Dispatchers.IO.limitedParallelism(8))
-				.decoderCoroutineContext(Dispatchers.IO.limitedParallelism(3))
+				.decoderCoroutineContext(Dispatchers.IO.limitedParallelism(if (context.isLowRamDevice()) 1 else 3))
 				.diskCache(diskCacheFactory)
 				.allowRgb565(context.isLowRamDevice())
 				.eventListener(captchaHandler)

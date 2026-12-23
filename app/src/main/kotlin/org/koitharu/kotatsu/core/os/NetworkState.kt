@@ -18,6 +18,9 @@ class NetworkState(
 ) : MediatorStateFlow<Boolean>(connectivityManager.isOnline(settings)), ConnectivityChecker {
 
 	private val callback = NetworkCallbackImpl()
+	private val preferenceChange = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+		if (key == null || key == AppSettings.KEY_OFFLINE_MODE || key == AppSettings.KEY_OFFLINE_DISABLED) invalidate()
+	}
 
 	override val value: Boolean
 		get() = connectivityManager.isOnline(settings)
@@ -28,6 +31,7 @@ class NetworkState(
 
 	@Synchronized
 	override fun onActive() {
+		settings.subscribe(preferenceChange)
 		invalidate()
 		val request = NetworkRequest.Builder()
 			.addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
@@ -40,6 +44,7 @@ class NetworkState(
 
 	@Synchronized
 	override fun onInactive() {
+		settings.unsubscribe(preferenceChange)
 		connectivityManager.unregisterNetworkCallback(callback)
 	}
 
@@ -77,6 +82,7 @@ class NetworkState(
 	private companion object {
 
 		fun ConnectivityManager.isOnline(settings: AppSettings): Boolean {
+			if (settings.offlineMode) return false
 			if (settings.isOfflineCheckDisabled) {
 				return true
 			}

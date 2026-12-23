@@ -19,6 +19,8 @@ sealed class LocalMangaOutput(
 	val rootFile: File,
 ) : Closeable {
 
+	internal val manifest = PageManifest()
+
 	abstract suspend fun mergeWithExisting()
 
 	abstract suspend fun addCover(file: File, type: MimeType?)
