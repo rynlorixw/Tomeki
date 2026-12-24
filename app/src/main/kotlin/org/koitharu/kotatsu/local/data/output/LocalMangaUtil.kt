@@ -21,7 +21,7 @@ class LocalMangaUtil(
 				output.finish()
 			}
 		} else {
-			LocalMangaZipOutput.filterChapters(file, manga, ids)
+			LocalMangaZipOutput.filterChapters(file, ids)
 		}
 	}
 }

@@ -10,6 +10,9 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.toList
@@ -61,6 +64,8 @@ internal class LibraryToolsViewModel @Inject constructor(
     private val mutable = MutableStateFlow(ReviewState())
     val state = mutable.asStateFlow()
     private var scanJob: Job? = null
+    // Resume a cancelled scan within this screen only. Reloading or editing resets ReviewState.
+    private val interrupted = mutableSetOf<Field>()
     private var pendingBackup: Pair<Set<Long>, Set<Long>>? = null
 
     init { refresh() }
@@ -143,14 +148,35 @@ internal class LibraryToolsViewModel @Inject constructor(
         mutable.update { it.copy(scan = field) }
         scanJob = work("Starting checks…") {
             val checker = LinkChecker()
-            for ((index, book) in books.withIndex()) {
-                val result = checker.check(book, field)
+            val previous = if (field == Field.LINK) state.value.links else state.value.covers
+            val done = if (field in interrupted) previous.filterValues { it == Verdict.OK || it == Verdict.LOCAL }
+                else emptyMap()
+            interrupted.add(field)
+            mutable.update {
+                if (field == Field.LINK) it.copy(links = done) else it.copy(covers = done)
+            }
+            val remaining = books.filterNot { it.id in done }
+            var checked = books.size - remaining.size
+            val queues = remaining.groupBy { webUrl(it.value(field))?.host?.removePrefix("www.") }
+                .values.mapTo(ArrayDeque()) { ArrayDeque(it) }
+            while (queues.isNotEmpty()) {
+                val batch = List(minOf(4, queues.size)) {
+                    val queue = queues.removeFirst()
+                    val book = queue.removeFirst()
+                    if (queue.isNotEmpty()) queues.addLast(queue)
+                    book
+                }
+                val results = coroutineScope {
+                    batch.map { book -> async { book.id to checker.check(book, field) } }.awaitAll()
+                }
+                checked += batch.size
                 mutable.update {
-                    val count = "Checked " + (index + 1) + " of " + books.size
-                    if (field == Field.LINK) it.copy(links = it.links + (book.id to result), busy = count)
-                    else it.copy(covers = it.covers + (book.id to result), busy = count)
+                    val count = "Checked $checked of ${books.size}"
+                    if (field == Field.LINK) it.copy(links = it.links + results, busy = count)
+                    else it.copy(covers = it.covers + results, busy = count)
                 }
             }
+            interrupted.remove(field)
             val count = resources.getQuantityString(R.plurals.tools_titles, books.size, books.size)
             mutable.update { it.copy(notice = "Finished checking " + count) }
         }

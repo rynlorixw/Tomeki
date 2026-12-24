@@ -78,7 +78,14 @@ import org.koitharu.kotatsu.tracker.data.TrackEntity
 import org.koitharu.kotatsu.tracker.data.TrackLogEntity
 import org.koitharu.kotatsu.tracker.data.TracksDao
 
-const val DATABASE_VERSION = 29
+@androidx.room.Entity(tableName = "reading_dates")
+data class ReadingDates(
+    @androidx.room.PrimaryKey val mangaId: Long,
+    val started: String?,
+    val finished: String?,
+)
+
+const val DATABASE_VERSION = 30
 
 @Database(
 	entities = [
@@ -86,7 +93,7 @@ const val DATABASE_VERSION = 29
 		FavouriteCategoryEntity::class, FavouriteEntity::class, MangaPrefsEntity::class, TrackEntity::class,
 		TrackLogEntity::class, SuggestionEntity::class, BookmarkEntity::class, ScrobblingEntity::class,
 		MangaSourceEntity::class, StatsEntity::class, LocalMangaIndexEntity::class,
-		SourcePresetEntity::class,
+		SourcePresetEntity::class, ReadingDates::class,
 		SyncRowEntity::class, SyncPrefEntity::class, SyncRemoteEntity::class,
 	],
 	version = DATABASE_VERSION,
@@ -158,6 +165,11 @@ fun getDatabaseMigrations(context: Context): Array<Migration> = arrayOf(
 	Migration26To27(),
 	Migration27To28(),
 	Migration28To29(),
+    object : Migration(29, 30) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS reading_dates (mangaId INTEGER NOT NULL PRIMARY KEY, started TEXT, finished TEXT)")
+        }
+    },
 )
 
 fun MangaDatabase(context: Context): MangaDatabase = Room

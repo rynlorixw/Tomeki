@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -25,6 +26,7 @@ public partial class MainWindow : Window
     public record Row(int Columns,List<Book> Books);
     int columns;
     string? drawnStatus;
+    TextBlock? favoriteCount;
     Brush Accent=>(Brush)Resources["Peach"];
     Brush Muted=>(Brush)Resources["Muted"];
     static Visibility Show(bool yes)=>yes?Visibility.Visible:Visibility.Collapsed;
@@ -33,6 +35,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        PreviewMouseDown+=(_,e)=>{if(busy)e.Handled=true;};
         SourceInitialized+=(_,_)=>{int yes=1;DwmSetWindowAttribute(new WindowInteropHelper(this).Handle,20,ref yes,4);};
         if(prefs.Width>=MinWidth && prefs.Height>=MinHeight)
         {
@@ -84,9 +87,12 @@ public partial class MainWindow : Window
             if(count!=null){
                 var n=new TextBlock{Text=count.Value.ToString("N0"),FontSize=12,VerticalAlignment=VerticalAlignment.Center,Foreground=active?Accent:Muted};
                 DockPanel.SetDock(n,Dock.Right);line.Children.Add(n);
+                if(panel==Nav&&name=="Favorites")favoriteCount=n;
             }
             line.Children.Add(new TextBlock{Text=name,TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(0,0,5,0)});
             var btn=new Button{Style=(Style)Resources["Flat"],Content=line,HorizontalContentAlignment=HorizontalAlignment.Stretch,Margin=new Thickness(0,2,0,2),ToolTip=name};
+            AutomationProperties.SetName(btn,name);
+            if(active)AutomationProperties.SetItemStatus(btn,"Selected");
             if(active){btn.Background=(Brush)Resources["NavActiveBg"];btn.Foreground=Accent;}
             btn.Click+=(_,_)=>action();panel.Children.Add(btn);
         }
@@ -134,11 +140,22 @@ public partial class MainWindow : Window
         FilterText.Text=count>0?$"Filter · {count}":"Filter";
         Filter.Foreground=count>0?Accent:Muted;
         Empty.Visibility=Show(results.Count==0);
-        EmptyText.Text=visible.Count==0?(books.Any(b=>b.InLibrary)?"All types hidden · open Settings":"Add your first title"):view=="Duplicates"?"No matching duplicates":"No matching titles";
+        if(results.Count==0){
+            bool first=visible.Count==0&&!books.Any(b=>b.InLibrary);
+            EmptyImport.Visibility=Show(first);
+            EmptyAction.Content=first?"Add title":visible.Count==0?"Open settings":Filtering?"Clear filters":"Show library";
+            EmptyText.Text=first?"Start your library":visible.Count==0?"All saved types are hidden":Filtering?"No matching titles":view switch {
+                "Favorites"=>"Use the star to save a favorite",
+                "Duplicates"=>"No duplicates found",
+                "Missing links"=>"All titles have links",
+                _=>"No titles here"
+            };
+        }
         if(drawnStatus!=status)BuildTabs();
         if(previous.SequenceEqual(results)&&Shelf.ItemsSource!=null)return;
         LayoutBooks(true);
-        if(results.Count>0)Shelf.ScrollIntoView(Shelf.Items[0]);
+        // ScrollIntoView forces an immediate row realization on every query. Let WPF batch layout.
+        if(results.Count>0&&FindScroll(Shelf) is {VerticalOffset:>0} scroll)scroll.ScrollToTop();
     }
     void BuildTabs()
     {
@@ -146,6 +163,7 @@ public partial class MainWindow : Window
         Tabs.Children.Clear();
         foreach(var s in new[]{"All"}.Concat(Store.Statuses)){
             var tab=new Button{Style=(Style)Resources["Tab"],Content=s,FontSize=13,Margin=new Thickness(0,0,17,0),Padding=new Thickness(1,8,1,10),Foreground=s==status?Accent:Muted,BorderBrush=Accent,BorderThickness=new Thickness(0,0,0,s==status?2:0)};
+            if(s==status)AutomationProperties.SetItemStatus(tab,"Selected");
             tab.Click+=(_,_)=>{status=s;Refresh();}; Tabs.Children.Add(tab);
         }
     }
@@ -157,17 +175,27 @@ public partial class MainWindow : Window
         if(!force && columns==n)return;
         columns=n;
         GridMode.Foreground=prefs.ListView?Muted:Accent;ListMode.Foreground=prefs.ListView?Accent:Muted;
+        AutomationProperties.SetItemStatus(GridMode,prefs.ListView?"":"Selected");
+        AutomationProperties.SetItemStatus(ListMode,prefs.ListView?"Selected":"");
         Shelf.ItemTemplate=(DataTemplate)Resources[prefs.ListView?"Line":"ShelfRow"];
         Shelf.ItemsSource=prefs.ListView?results:results.Chunk(n).Select(c=>new Row(n,c.ToList())).ToList();
     }
     void ResizeShelf(object s,SizeChangedEventArgs e){if(IsInitialized)LayoutBooks(false);}
     void ViewMode(object s,RoutedEventArgs e){prefs.ListView=s==ListMode;LayoutBooks(true);}
     void ToggleRail(object s,RoutedEventArgs e){prefs.SidebarHidden=!prefs.SidebarHidden;Navigate();}
-    void Reset(object s,RoutedEventArgs e){if(visible.Count==0&&books.Any(b=>b.InLibrary))Settings();else Go("Library");}
+    bool Filtering=>status!="All"||source!=""||kind!=""||tag!=""||!string.IsNullOrWhiteSpace(Search.Text);
+    void Reset(object s,RoutedEventArgs e)
+    {
+        if(visible.Count==0){if(books.Any(b=>b.InLibrary))Settings();else Editor(null);}
+        else if(Filtering)Go(view,group);
+        else Go("Library");
+    }
+    void ImportFirst(object s,RoutedEventArgs e)=>Import(null,false);
     void Query(object s,TextChangedEventArgs e)
     {
         if(!IsInitialized)return;
         Hint.Visibility=Show(Search.Text.Length==0);Clear.Content=Search.Text.Length==0?"Ctrl F":"✕";
+        AutomationProperties.SetName(Clear,Search.Text.Length==0?"Focus search":"Clear search");
         debounce.Stop();debounce.Start();
     }
     void ClearQuery(object s,RoutedEventArgs e){Search.Clear();Search.Focus();}
@@ -205,15 +233,34 @@ public partial class MainWindow : Window
     void Options(object s,RoutedEventArgs e)
     {
         var b=Target(s);
-        Menu((FrameworkElement)s,[("Open in browser",()=>Open(b)),("Edit details",()=>Editor(b)),(b.Favorite?"Remove favorite":"Add to favorites",()=>Favorite(b)),
+        Menu((FrameworkElement)s,[("Open in browser",()=>Open(b)),("Edit details    F2",()=>Editor(b)),(b.Favorite?"Remove favorite":"Add to favorites",()=>_ = Favorite(b)),
             ("Change status",()=>StatusPick(s,e)),("Copy link",()=>Clipboard.SetText(b.Link)),("Remove from library",()=>Remove(b))]);
     }
     void StatusPick(object s,RoutedEventArgs e)
     {
-        var b=Target(s);Pick((FrameworkElement)s,Store.Statuses,b.Status,x=>Modify(b,c=>c.Status=x));
+        var b=Target(s);Pick((FrameworkElement)s,Store.Statuses,b.Status,x=>_ = ChangeStatus(b,x));
     }
-    void Star(object s,RoutedEventArgs e)=>Try(()=>Favorite(Target(s)));
-    void Favorite(Book b)=>Modify(b,c=>c.Favorite=!c.Favorite);
+    async void Star(object s,RoutedEventArgs e)=>await Favorite(Target(s));
+    Task Favorite(Book b)=>QuickUpdate(b,!b.Favorite,b.Status);
+    Task ChangeStatus(Book b,string next)=>QuickUpdate(b,b.Favorite,next);
+    Task QuickUpdate(Book b,bool favorite,string next)=>Run(async()=>{
+        var old=(b.Favorite,b.Status);
+        if(old==(favorite,next)||!index.ContainsKey(b))return;
+        void Set(bool star,string state){
+            b.SetReadingState(star,state);
+            if(favoriteCount!=null&&favorite!=old.Favorite)favoriteCount.Text=visible.Count(x=>x.Favorite).ToString("N0");
+        }
+        // Neither field affects the search index, sort keys or collection membership.
+        Set(favorite,next);
+        try{await Task.Run(()=>Store.Save(books));}
+        catch{Set(old.Favorite,old.Status);Refresh();throw;}
+        if((view=="Favorites"&&!favorite)||(status!="All"&&status!=next)){
+            var scroll=FindScroll(Shelf);
+            var offset=scroll?.VerticalOffset??0;
+            Refresh();
+            scroll?.ScrollToVerticalOffset(offset);
+        }
+    },quick:true);
     void Remove(Book b)
     {
         if(Confirm($"Remove “{b.Title}” from your library? Your files and reading record will stay on this PC."))Modify(b,x=>x.InLibrary=false);
@@ -272,13 +319,13 @@ public partial class MainWindow : Window
     }
     T Put<T>(T element) where T:FrameworkElement {Fields.Children.Add(element);return element;}
     void Label(string text)=>Put(new TextBlock{Text=text,TextWrapping=TextWrapping.Wrap,Foreground=Muted,Margin=new Thickness(0,10,0,5),FontSize=13});
-    TextBox Input(string label,string text){Label(label);return Put(new TextBox{Text=text,Height=40});}
+    TextBox Input(string label,string text){Label(label);var input=Put(new TextBox{Text=text,Height=40});AutomationProperties.SetName(input,label);return input;}
     CheckBox Toggle(string title,bool value)=>Put(new CheckBox{Content=title,IsChecked=value});
     Button Choice(string label,string active,IEnumerable<string> choices)
     {
         Label(label);
         var button=Put(new Button{HorizontalContentAlignment=HorizontalAlignment.Left});
-        void Set(string x){button.Tag=x;button.Content=new TextBlock{Text="⌄    "+x,TextTrimming=TextTrimming.CharacterEllipsis};}
+        void Set(string x){button.Tag=x;AutomationProperties.SetName(button,label+", "+x);button.Content=new TextBlock{Text="⌄    "+x,TextTrimming=TextTrimming.CharacterEllipsis};}
         Set(active);button.Click+=(_,_)=>Pick(button,choices,(string)button.Tag,Set);return button;
     }
     void Filters(object s,RoutedEventArgs e)
@@ -333,7 +380,6 @@ public partial class MainWindow : Window
         };
     }
     void Add(object s,RoutedEventArgs e)=>Editor(null);
-    void Edit(object s,RoutedEventArgs e)=>Editor(Target(s));
     void Editor(Book? existing,string url="")
     {
         var b=existing==null?new Book{Id=Catalog.NewId(),InLibrary=true,Added=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),Status="Plan to read",Link=url,Category=group,Kind=Preferences.Types.FirstOrDefault(t=>!prefs.Hidden.Contains(t))??"Manga"}:Catalog.Copy(existing);
@@ -348,12 +394,16 @@ public partial class MainWindow : Window
         var tags=Input("Tags · comma separated",b.Tags);
         var cover=Input("Cover URL",b.Cover);
         byte[]? image=null;
+        Label("Use an HTTPS image from a supported source, or choose a cover from your PC.");
+        var preview=Put(new Image{Height=108,Visibility=Visibility.Collapsed,Margin=new Thickness(0,4,0,4)});
         var browse=Put(new Button{Content="Choose cover from PC…",Margin=new Thickness(0,6,0,0)});
         browse.Click+=(_,_)=>Try(()=>{
             var open=new OpenFileDialog{Filter="Cover images|*.png;*.jpg;*.jpeg;*.webp"};
             if(open.ShowDialog(this)!=true)return;
             if(new FileInfo(open.FileName).Length>10*1024*1024)throw new InvalidDataException("Choose an image smaller than 10 MiB.");
-            var bytes=File.ReadAllBytes(open.FileName);Images.Decode(bytes,288);
+            var bytes=File.ReadAllBytes(open.FileName);
+            preview.Source=Images.Decode(bytes,288);preview.Visibility=Visibility.Visible;
+            cover.Text=b.Cover;cover.IsReadOnly=true;
             image=bytes;browse.Content=Path.GetFileName(open.FileName);
         });
         var rating=Choice("Rating",b.Rating.ToString(),Enumerable.Range(0,11).Select(i=>i.ToString()));
@@ -365,6 +415,8 @@ public partial class MainWindow : Window
             var address=link.Text.Trim();
             if(title.Text.Trim()=="" || (address!=""&&address!=b.Link&&!IsWeb(address)))throw new InvalidDataException("Enter a title and use HTTP or HTTPS for the link.");
             foreach(var date in new[]{started.Text,finished.Text})if(date!=""&&!DateOnly.TryParseExact(date,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))throw new InvalidDataException("Use YYYY-MM-DD or leave dates blank.");
+            if(started.Text!=""&&finished.Text!=""&&string.CompareOrdinal(started.Text,finished.Text)>0)
+                throw new InvalidDataException("The finish date cannot be earlier than the start date.");
             if(address!=b.Link){b.Site=address==""?"PC":new Uri(address).Host;b.DerivedLink=false;}
             b.Title=title.Text.Trim();b.Link=address;b.Artist=artist.Text.Trim();b.Status=(string)state.Tag;b.Favorite=favorite.IsChecked==true;b.Kind=(string)series.Tag;
             if(category.Text!=string.Join(", ",b.Collections)){b.Groups=Split(category.Text).ToList();b.Category=string.Join(", ",b.Groups);}
@@ -377,18 +429,22 @@ public partial class MainWindow : Window
             if(existing==null&&books.Any(x=>x.InLibrary&&x.Title.Equals(b.Title,StringComparison.OrdinalIgnoreCase))&&!Confirm("Another title has this name. Save a separate entry?"))throw new InvalidDataException("Title not added.");
             var newCover=cover.Text.Trim();
             bool changed=newCover!=(existing?.Cover??"");
-            if(changed&&newCover!=""&&(!IsWeb(newCover)||new Uri(newCover).Scheme!="https"))throw new InvalidDataException("Use an HTTPS cover URL.");
+            if(changed&&newCover!=""&&!Images.CanFetch(newCover,out _)){
+                cover.Focus();cover.BringIntoView();
+                throw new InvalidDataException("Unsupported cover address. Use an HTTPS image from ToonGod, Toonily or NHentai, or choose a cover from your PC.");
+            }
             b.Cover=newCover;
             var backup=b.CoverFile+"."+Guid.NewGuid().ToString("N")+".previous";
             if(changed||image!=null){
-                if(File.Exists(b.CoverFile))File.Move(b.CoverFile,backup);
                 Images.Reset();
+                if(File.Exists(b.CoverFile))File.Move(b.CoverFile,backup);
             }
             try{
                 if(image!=null)Store.SaveCover(b,image);
                 Commit(existing==null?[..books,b]:books.Select(x=>x==existing?b:x).ToList());
             }catch{
                 if(File.Exists(backup))File.Move(backup,b.CoverFile,true);
+                else if(image!=null)File.Delete(b.CoverFile);
                 throw;
             }
             if(existing==null)Go("Library");
@@ -397,12 +453,14 @@ public partial class MainWindow : Window
     void FileMenu(object s,RoutedEventArgs e)=>Menu((FrameworkElement)s,[
         ("Find duplicates",()=>Go("Duplicates")),("Missing links",()=>Go("Missing links")),("Import library…",()=>Import(null,false)),("Export library…",()=>Export(false)),
         ("Back up library…",()=>Export(true)),("Restore backup…",()=>Import(null,true)),("Settings",Settings)]);
-    async Task Run(Func<Task> task)
+    async Task Run(Func<Task> task,bool quick=false)
     {
         if(busy)return;
-        busy=true;IsEnabled=false;Mouse.OverrideCursor=Cursors.Wait;
+        busy=true;
+        // Keep scroll, keyboard focus and the selected item's feedback visible during a quick save.
+        if(!quick){IsEnabled=false;Mouse.OverrideCursor=Cursors.Wait;}
         try{await task();}catch(Exception ex){MessageBox.Show(this,ex.Message,"Tomeki");}
-        finally{busy=false;IsEnabled=true;Mouse.OverrideCursor=null;}
+        finally{busy=false;if(!quick){IsEnabled=true;Mouse.OverrideCursor=null;}}
     }
     async void Export(bool desktop)
     {
@@ -425,8 +483,10 @@ public partial class MainWindow : Window
         await Run(async()=>batch=await Task.Run(()=>Catalog.Read(path,books,replace)));
         if(batch==null)return;
         var data=batch;
+        if(data.NoChanges){MessageBox.Show(this,data.Message,"Tomeki");return;}
         if(!Confirm(data.Message))return;
         await Run(async()=>{
+            Images.Reset();
             await Task.Run(()=>data.Save(books));
             Images.Reset();books=Store.Load();Reindex();Go("Library");
         });
@@ -439,8 +499,10 @@ public partial class MainWindow : Window
     }
     void Keys(object s,KeyEventArgs e)
     {
+        if(busy){e.Handled=true;return;}
         if(e.Key==Key.Escape){if(apply!=null)Dismiss(s,e);else ClearQuery(s,e);e.Handled=true;return;}
         if(apply!=null){if(e.Key==Key.Enter&&Keyboard.Modifiers==ModifierKeys.Control)Submit(s,e);return;}
+        if(e.Key==Key.F2&&Keyboard.FocusedElement is FrameworkElement {DataContext:Book b}){Editor(b);e.Handled=true;return;}
         if(e.Key==Key.Enter&&Search.IsKeyboardFocused){Refresh();if(results.Count>0)Try(()=>Open(results[0]));return;}
         if(Keyboard.Modifiers!=ModifierKeys.Control)return;
         switch(e.Key){

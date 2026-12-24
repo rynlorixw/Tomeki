@@ -74,7 +74,6 @@ class ReaderSettingsFragment : BaseComposeSettingsFragment(R.string.reader_setti
 			KurohaTheme {
 				ReaderScreen(
 					onTapActions = router::openReaderTapGridSettings,
-					onOpenCategories = router::openFavoriteCategories,
 					onReaderBar = {
 						(activity as? SettingsActivity)?.openFragment(
 							ReaderBarSettingsFragment::class.java,
@@ -93,7 +92,6 @@ class ReaderSettingsFragment : BaseComposeSettingsFragment(R.string.reader_setti
 private fun ReaderScreen(
 	onTapActions: () -> Unit,
 	onReaderBar: () -> Unit,
-	onOpenCategories: () -> Unit,
 ) {
 	val ctx = LocalContext.current
 	val colors = CategoryPalette.forKey("reader")
@@ -159,7 +157,6 @@ private fun ReaderScreen(
 	)
 	var pagesNumbers by rememberBooleanPref(AppSettings.KEY_PAGES_NUMBERS, false)
 	var titleTapToRead by rememberBooleanPref(AppSettings.KEY_TITLE_TAP_TO_READ, false)
-	var checkDuplicates by rememberBooleanPref(AppSettings.KEY_CHECK_DUPLICATES, true)
 
 	val isWebtoonMode = readerMode == ReaderMode.WEBTOON.name
 
@@ -197,25 +194,6 @@ private fun ReaderScreen(
 						icon = R.drawable.ic_read,
 
 						shape = pos.shape,
-					)
-				}
-				item { pos ->
-					SwitchSettingsItem(
-						title = stringResource(R.string.duplicates_check),
-						subtitle = stringResource(R.string.duplicates_check_summary),
-						checked = checkDuplicates,
-						onCheckedChange = { checkDuplicates = it },
-						icon = R.drawable.ic_duplicate,
-
-						shape = pos.shape,
-					)
-				}
-				item { pos ->
-					NavigationSettingsItem(
-						title = stringResource(R.string.manage_categories),
-						icon = R.drawable.ic_label,
-						shape = pos.shape,
-						onClick = onOpenCategories,
 					)
 				}
 			}

@@ -34,6 +34,8 @@ import org.koitharu.kotatsu.scrobbling.common.data.ScrobblingEntity
 import org.koitharu.kotatsu.scrobbling.common.domain.model.ScrobblingStatus
 import org.koitharu.kotatsu.tracker.data.TrackEntity
 
+data class ShelfStatusCount(val statusIndex: Int, val total: Int)
+
 data class ShelfChapter(
     val mangaId: Long, val latest: Float?, val progress: Int?, val finished: Boolean,
     val newCount: Int, val score: Float?, val status: String?,
@@ -553,6 +555,49 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 
 	@RawQuery
 	protected abstract suspend fun readFilterValues(query: SupportSQLiteQuery): List<String>
+
+	@RawQuery
+	protected abstract suspend fun readStatusCounts(query: SupportSQLiteQuery): List<ShelfStatusCount>
+
+	/** Count distinct visible books before pagination. A book can have several tracker records. */
+	suspend fun statusCounts(
+		tracking: Boolean,
+		filters: Set<ListFilterOption>,
+		search: String,
+	): Map<ListFilterOption, Int> {
+		val base = if (tracking) {
+			MangaQueryBuilder("manga", MangaQueryBuilder.ConditionCallback { getTrackingCondition(it) })
+				.where("EXISTS(SELECT 1 FROM scrobblings WHERE scrobblings.manga_id = manga.manga_id)")
+				.apply {
+					if (search.isNotEmpty()) {
+						val pattern = sqlEscapeString("%$search%")
+						where("(manga.title LIKE $pattern OR manga.alt_title LIKE $pattern ${sourceCondition(search)})")
+					}
+				}
+		} else {
+			MangaQueryBuilder(TABLE_FAVOURITES, this)
+				.join("JOIN manga ON favourites.manga_id = manga.manga_id")
+				.where("favourites.deleted_at = 0")
+				.where("favourites.category_id IN (SELECT category_id FROM favourite_categories WHERE show_in_lib = 1)")
+				.apply { if (search.isNotEmpty()) where(searchCondition(search)) }
+		}
+		val eligible = base.filters(filters.filterNot { it is ListFilterOption.TrackingStatus ||
+			it == ListFilterOption.Downloaded || it == ListFilterOption.All }).build().sql
+			.replaceFirst("SELECT *", "SELECT DISTINCT manga.manga_id")
+		val statuses = ScrobblingStatus.entries
+		val query = buildString {
+			append("WITH eligible AS (").append(eligible).append(") ")
+			append("SELECT -1 AS statusIndex, COUNT(*) AS total FROM eligible")
+			statuses.forEachIndexed { index, status ->
+				append(" UNION ALL SELECT $index, COUNT(*) FROM eligible AS favourites WHERE ")
+				append(trackingStatusCondition(status))
+			}
+		}
+		return readStatusCounts(SimpleSQLiteQuery(query)).associate { row ->
+			val status = statuses.getOrNull(row.statusIndex)
+			(if (status == null) ListFilterOption.All else ListFilterOption.TrackingStatus(status)) to row.total
+		}
+	}
 
 	/** Read only labels from visible books. Keep large covers and relation objects out of the sheet. */
 	suspend fun filterValues(

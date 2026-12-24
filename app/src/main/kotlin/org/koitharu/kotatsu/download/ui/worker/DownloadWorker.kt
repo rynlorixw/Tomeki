@@ -57,7 +57,7 @@ import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.util.MimeTypes
 import org.koitharu.kotatsu.core.util.Throttler
 import org.koitharu.kotatsu.core.util.ext.MimeType
-import org.koitharu.kotatsu.core.util.ext.awaitFinishedWorkInfosByTag
+import org.koitharu.kotatsu.core.util.ext.awaitSuccessfulWorkInfosByTag
 import org.koitharu.kotatsu.core.util.ext.awaitUpdateWork
 import org.koitharu.kotatsu.core.util.ext.awaitWorkInfosByTag
 import org.koitharu.kotatsu.core.util.ext.deleteAwait
@@ -150,7 +150,7 @@ class DownloadWorker @AssistedInject constructor(
 				pausingHandle.pause()
 			}
 			withContext(pausingHandle) {
-				downloadMangaImpl(manga, task, getDoneChapters(manga))
+				downloadMangaImpl(manga, task)
 			}
 			Result.success(currentState.toWorkData())
 		} catch (_: CancellationException) {
@@ -193,10 +193,8 @@ class DownloadWorker @AssistedInject constructor(
 	private suspend fun downloadMangaImpl(
 		subject: Manga,
 		task: DownloadTask,
-		excludedIds: Set<Long>,
 	) {
 		var manga = subject
-		val chaptersToSkip = excludedIds.toMutableSet()
 		val pausingReceiver = PausingReceiver(id, PausingHandle.current())
 		mangaLock.withLock(manga) {
 			ContextCompat.registerReceiver(
@@ -205,8 +203,6 @@ class DownloadWorker @AssistedInject constructor(
 				PausingReceiver.createIntentFilter(id),
 				ContextCompat.RECEIVER_NOT_EXPORTED,
 			)
-			val destination = localMangaRepository.getOutputDir(manga, task.destination)
-			checkNotNull(destination) { applicationContext.getString(R.string.cannot_find_available_storage) }
 			val tempFiles = ConcurrentLinkedQueue<File>()
 			var output: LocalMangaOutput? = null
 			try {
@@ -215,8 +211,23 @@ class DownloadWorker @AssistedInject constructor(
 					manga = localMangaRepository.getRemoteManga(manga)
 						?: error("Cannot obtain remote manga instance")
 				}
+				// Recheck inside the lock: another queued job may have just saved these chapters.
+				val saved = localMangaRepository.findSavedManga(manga, withDetails = true)
+				val chaptersToSkip = saved?.manga?.chapters?.ids().orEmpty()
+				val requested = task.chaptersIds
+				if (saved != null && requested != null && requested.isNotEmpty() && requested.all { it in chaptersToSkip }) {
+					publishState(currentState.alreadySaved(saved, requested.size))
+					return@withLock
+				}
 				val repo = mangaRepositoryFactory.create(manga.source)
 				val mangaDetails = if (manga.chapters.isNullOrEmpty() || manga.description.isNullOrEmpty()) repo.getDetails(manga) else manga
+				val chapters = getChapters(mangaDetails, task)
+				if (saved != null && chapters.all { it.value.id in chaptersToSkip }) {
+					publishState(currentState.alreadySaved(saved, chapters.size))
+					return@withLock
+				}
+				val destination = localMangaRepository.getOutputDir(manga, task.destination)
+				checkNotNull(destination) { applicationContext.getString(R.string.cannot_find_available_storage) }
 				output = LocalMangaOutput.getOrCreate(
 					root = destination,
 					manga = mangaDetails,
@@ -229,11 +240,10 @@ class DownloadWorker @AssistedInject constructor(
 						file.deleteAwait()
 					}
 				}
-				val chapters = getChapters(mangaDetails, task)
 				val pendingCommit = ArrayList<PageCheckpoint>()
 				for ((chapterIndex, chapter) in chapters.withIndex()) {
 					checkIsPaused()
-					if (chaptersToSkip.remove(chapter.value.id)) {
+					if (chapter.value.id in chaptersToSkip) {
 						publishState(currentState.copy(downloadedChapters = currentState.downloadedChapters + 1))
 						continue
 					}
@@ -537,10 +547,6 @@ class DownloadWorker @AssistedInject constructor(
 		setProgress(state.toWorkData())
 	}
 
-	private suspend fun getDoneChapters(manga: Manga): Set<Long> = runCatchingCancellable {
-		localMangaRepository.getDetails(manga).chapters?.ids()
-	}.getOrNull().orEmpty()
-
 	private fun getChapters(
 		manga: Manga,
 		task: DownloadTask,
@@ -633,8 +639,8 @@ class DownloadWorker @AssistedInject constructor(
 		}
 
 		suspend fun removeCompleted() {
-			val finishedWorks = workManager.awaitFinishedWorkInfosByTag(TAG)
-			workManager.deleteWorks(finishedWorks.mapToSet { it.id })
+			val successfulWorks = workManager.awaitSuccessfulWorkInfosByTag(TAG)
+			workManager.deleteWorks(successfulWorks.mapToSet { it.id })
 		}
 
 		suspend fun updateConstraints(allowMeteredNetwork: Boolean) {

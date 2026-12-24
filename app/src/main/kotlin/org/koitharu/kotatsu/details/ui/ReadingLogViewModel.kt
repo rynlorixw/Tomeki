@@ -1,13 +1,11 @@
 package org.koitharu.kotatsu.details.ui
 
-import android.content.Context
+import org.koitharu.kotatsu.core.db.ReadingDates
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.preference.PreferenceManager
 import androidx.room.withTransaction
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -32,40 +30,37 @@ internal data class ImportState(val changes: List<LogChange> = emptyList(), val 
 
 @HiltViewModel
 class ReadingLogViewModel @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     private val db: MangaDatabase,
 ) : ViewModel() {
-    private val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+    private val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
     private val dao = db.getScrobblingDao()
     private val revision = MutableStateFlow(0)
     private val state = MutableStateFlow(ImportState())
     internal val preview = state.asStateFlow()
     private var input: Map<Pair<String, String>, ReadingLog> = emptyMap()
 
-    private fun current(id: Long, row: ScrobblingEntity?): ReadingLog = ReadingLog(
-        prefs.getString("tomeki_started_$id", null)?.let { LocalDate.parse(it) },
-        prefs.getString("tomeki_finished_$id", null)?.let { LocalDate.parse(it) },
+    private suspend fun current(id: Long, row: ScrobblingEntity?, stored: ReadingDates?): ReadingLog = ReadingLog(
+        (if (stored != null) stored.started else prefs.getString("tomeki_started_$id", null))?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+        (if (stored != null) stored.finished else prefs.getString("tomeki_finished_$id", null))?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
         ((row?.rating ?: 0f) * 10).roundToInt().coerceIn(0, 10),
     )
 
     // The lazy details list can recreate this row repeatedly. Only the visible row owns a collector.
-    internal fun observe(id: Long) = combine(dao.observe(0, id), revision) { row, _ -> current(id, row) }
+    internal fun observe(id: Long) = combine(dao.observe(0, id), dao.observeDates(id), revision) { row, dates, _ -> current(id, row, dates) }
         .distinctUntilChanged().flowOn(Dispatchers.IO)
 
     private suspend fun saveChanges(changes: List<LogChange>) {
-        val edit = prefs.edit()
         for ((id, _, before, after) in changes) {
             val row = dao.find(0, id)
-            check(current(id, row) == before && after.valid)
+            check(current(id, row, dao.dates(id)) == before && after.valid)
             if (before.rating != after.rating) {
                 val value = after.rating / 10f
                 dao.upsert(row?.copy(row.status, row.comment, value)
                     ?: ScrobblingEntity(0, 0, id, id, null, 0, null, value))
             }
-            if (before.start != after.start) edit.putString("tomeki_started_$id", after.start?.toString())
-            if (before.finish != after.finish) edit.putString("tomeki_finished_$id", after.finish?.toString())
+            dao.saveDates(ReadingDates(id, after.start?.toString(), after.finish?.toString()))
         }
-        check(edit.commit())
     }
 
     internal fun save(id: Long, before: ReadingLog, after: ReadingLog, done: (Boolean) -> Unit) {
@@ -107,7 +102,7 @@ class ReadingLogViewModel @Inject constructor(
             .groupBy { it.source to Uri.parse(it.publicUrl).lastPathSegment.orEmpty().lowercase() }
         return input.mapNotNull { (key, log) ->
             val book = books[key]?.singleOrNull() ?: return@mapNotNull null
-            val before = current(book.id, dao.find(0, book.id))
+            val before = current(book.id, dao.find(0, book.id), dao.dates(book.id))
             val after = before.fill(log)
             if (before == after) null else LogChange(book.id, book.title, before, after)
         }

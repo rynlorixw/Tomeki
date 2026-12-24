@@ -444,7 +444,7 @@
     <string name="enable">Enable</string>
     <string name="no_thanks">No thanks</string>
     <string name="cancel_all_downloads_confirm">All active downloads will be cancelled, partially downloaded data will be lost</string>
-    <string name="remove_completed_downloads_confirm">Your downloads history will be permanently deleted. No downloaded files will be affected</string>
+    <string name="remove_completed_downloads_confirm">Remove completed downloads from the list? Failed and cancelled entries and all downloaded files will stay.</string>
     <string name="text_downloads_list_holder">You don\'t have any downloads</string>
     <string name="downloads_resumed">Downloads have been resumed</string>
     <string name="downloads_paused">Downloads have been paused</string>

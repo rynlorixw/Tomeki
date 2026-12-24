@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="tmk_shelf_all_statuses">All statuses</string>
+    <string name="tmk_review_visibility">Review visibility</string>
+    <string name="tmk_shelf_visibility_hint">Library types or hidden titles may be keeping books off this shelf.</string>
     <string name="tmk_shelf_loaded">Select loaded (%1$d)</string>
     <string name="tmk_shelf_source_score">Source rating</string>
     <string name="tmk_shelf_my_score">My rating</string>

@@ -23,6 +23,20 @@ public sealed class Book : System.ComponentModel.INotifyPropertyChanged
     [JsonIgnore] public IEnumerable<string> Collections => Groups ?? Category.Split(',', StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries).ToList();
     [JsonExtensionData] public Dictionary<string,JsonElement>? Extra {get;set;}
     [JsonIgnore] public string Star => Favorite ? "★" : "☆";
+    [JsonIgnore] public string StarAction => Favorite ? $"Remove {Title} from favorites" : $"Add {Title} to favorites";
+    [JsonIgnore] public string OpenAction => string.IsNullOrWhiteSpace(Link) ? $"Add a link for {Title}" : $"Open {Title} in browser";
+    [JsonIgnore] public string OpenHint => $"{Title}\n{(string.IsNullOrWhiteSpace(Link)?"Add a link":Link)}\nF2 · Edit details";
+    [JsonIgnore] public string ShortSource => Source switch
+    {
+        "comic.naver.com" or "m.comic.naver.com" => "NAVER",
+        var host when host.StartsWith("www.",StringComparison.OrdinalIgnoreCase) => host[4..],
+        var name => name
+    };
+    public void SetReadingState(bool favorite,string status)
+    {
+        Favorite=favorite;Status=status;
+        PropertyChanged?.Invoke(this,new(string.Empty));
+    }
     [JsonIgnore] public string Subtitle => Source + "   ·   " + Status;
     bool picked;
     [JsonIgnore] public bool Picked

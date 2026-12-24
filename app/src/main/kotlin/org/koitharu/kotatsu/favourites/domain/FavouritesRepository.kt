@@ -129,6 +129,9 @@ class FavouritesRepository @Inject constructor(
 			.flatMapLatest { order -> observeAll(categoryId, order, filterOptions, limit, searchQuery) }
 	}
 
+	suspend fun statusCounts(tracking: Boolean, filters: Set<ListFilterOption>, search: String) =
+		db.getFavouritesDao().statusCounts(tracking, filters, search)
+
 	fun observeMangaCount(): Flow<Int> {
 		return db.getFavouritesDao().observeMangaCount()
 			.distinctUntilChanged()

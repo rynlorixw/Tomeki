@@ -119,6 +119,23 @@ class MangaIndex(source: String?) {
 		}
 	}
 
+	/** Saved entries carry the original, branch-specific chapter position used in page names. */
+	internal fun mergeArchiveChapters(previous: MangaIndex) {
+		val chapters = json.getJSONObject(KEY_CHAPTERS)
+		val old = previous.json.getJSONObject(KEY_CHAPTERS)
+		val patterns = HashSet<String>()
+		for (id in chapters.keys()) {
+			check(patterns.add(chapters.getJSONObject(id).getString(KEY_ENTRIES))) { "Duplicate chapter page prefix" }
+		}
+		for (id in old.keys()) {
+			if (chapters.has(id)) continue
+			val chapter = old.getJSONObject(id)
+			check(patterns.add(chapter.getString(KEY_ENTRIES))) { "Conflicting chapter page prefix" }
+			chapters.put(id, chapter)
+		}
+		if (getCoverEntry() == null) previous.getCoverEntry()?.let(::setCoverEntry)
+	}
+
 	fun removeChapter(id: Long): Boolean {
 		return json.has(KEY_CHAPTERS) && json.getJSONObject(KEY_CHAPTERS).remove(id.toString()) != null
 	}

@@ -2,6 +2,9 @@ package org.koitharu.kotatsu.favourites.ui.tools
 
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.ensureActive
 import okhttp3.Dns
 import okhttp3.HttpUrl
@@ -25,8 +28,9 @@ internal class LinkChecker {
                 }.ifEmpty { throw UnknownHostException() }
             }).build()
     }
-    private val limited = mutableSetOf<String>()
-    private val results = mutableMapOf<String, Verdict>()
+    private val limited = ConcurrentHashMap.newKeySet<String>()
+    private val gates = ConcurrentHashMap<String, Mutex>()
+    private val results = ConcurrentHashMap<String, Verdict>()
 
     suspend fun check(book: LibraryEntry, field: Field): Verdict {
         if (book.manga.source == "LOCAL") return Verdict.LOCAL
@@ -35,7 +39,13 @@ internal class LinkChecker {
         if (field == Field.COVER && value.startsWith("data:image/")) return Verdict.LOCAL
         if (value.startsWith("content:") || value.startsWith("file:") || value.startsWith("zip:")) return Verdict.LOCAL
         val url = webUrl(value) ?: return Verdict.INVALID
-        results[value]?.let { return it }
+        return gates.computeIfAbsent(url.host.removePrefix("www.")) { Mutex() }.withLock {
+            results[value]?.let { return@withLock it }
+            checkOnce(url, value, field)
+        }
+    }
+
+    private suspend fun checkOnce(url: HttpUrl, value: String, field: Field): Verdict {
         val result = try {
             request(url, field == Field.COVER)
         } catch (_: IOException) {
@@ -50,7 +60,7 @@ internal class LinkChecker {
         var url = start
         var useHead = true
         repeat(6) {
-            if (url.host in limited) return Verdict.LIMITED
+            if (limited.contains(url.host)) return Verdict.LIMITED
             delay(400)
             val request = Request.Builder().url(url).apply {
                 if (useHead) head() else header("Range", "bytes=0-511")

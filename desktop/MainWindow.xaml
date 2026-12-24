@@ -169,6 +169,26 @@
   <Style x:Key="Flat" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
    <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="{StaticResource NavInk}"/><Setter Property="Padding" Value="11,9"/>
   </Style>
+  <Style x:Key="OpenBook" TargetType="Button" BasedOn="{StaticResource Flat}">
+   <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+   <Setter Property="ToolTip" Value="{Binding OpenHint}"/>
+   <Setter Property="ToolTipService.ShowsToolTipOnKeyboardFocus" Value="True"/>
+   <Setter Property="AutomationProperties.Name" Value="{Binding OpenAction}"/>
+   <Setter Property="AutomationProperties.HelpText" Value="{Binding OpenHint}"/>
+  </Style>
+  <Style x:Key="OpenCover" TargetType="Button" BasedOn="{StaticResource OpenBook}">
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Border x:Name="Rim" CornerRadius="11" BorderThickness="2" BorderBrush="Transparent"><ContentPresenter/></Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Rim" Property="BorderBrush" Value="{StaticResource Peach}"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Rim" Property="BorderBrush" Value="{StaticResource Peach}"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="BookTitle" TargetType="TextBlock">
+   <Setter Property="TextWrapping" Value="Wrap"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+   <Setter Property="LineHeight" Value="20"/><Setter Property="LineStackingStrategy" Value="BlockLineHeight"/><Setter Property="MaxHeight" Value="40"/>
+  </Style>
   <DataTemplate x:Key="Cover">
    <Grid>
     <Border CornerRadius="9" Background="{Binding Tint}">
@@ -181,19 +201,16 @@
   <DataTemplate x:Key="Tile">
    <Grid Margin="8,4,8,17">
     <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <Button Height="{Binding CardHeight, RelativeSource={RelativeSource AncestorType=Window}}" Content="{Binding}" ContentTemplate="{StaticResource Cover}" Style="{StaticResource Flat}" Padding="0" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Click="Launch" ToolTip="{Binding Title}" AutomationProperties.Name="{Binding Title}" PreviewMouseRightButtonUp="Context">
-     <Button.Template><ControlTemplate TargetType="Button"><Border x:Name="Rim" CornerRadius="11" BorderThickness="2" BorderBrush="Transparent"><ContentPresenter/></Border>
-     <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Rim" Property="BorderBrush" Value="{StaticResource Peach}"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Rim" Property="BorderBrush" Value="{StaticResource Peach}"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Button.Template>
-    </Button>
-    <Button Content="{Binding Star}" Foreground="#FFD4DF" FontFamily="Segoe UI Symbol" FontSize="17" Width="30" Height="30" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="9" Padding="0" Background="#D41D151D" Click="Star" ToolTip="Toggle favorite"/>
+    <Button Height="{Binding CardHeight, RelativeSource={RelativeSource AncestorType=Window}}" Content="{Binding}" ContentTemplate="{StaticResource Cover}" Style="{StaticResource OpenCover}" Click="Launch" PreviewMouseRightButtonUp="Context"/>
+    <Button Content="{Binding Star}" Foreground="#FFD4DF" FontFamily="Segoe UI Symbol" FontSize="17" Width="30" Height="30" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="9" Padding="0" Background="#D41D151D" Click="Star" ToolTip="{Binding StarAction}" AutomationProperties.Name="{Binding StarAction}"/>
     <Grid Grid.Row="1" Margin="2,5,0,1"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <Button Style="{StaticResource Flat}" Padding="0,2" Click="Edit" HorizontalContentAlignment="Stretch" ToolTip="Edit details" PreviewMouseRightButtonUp="Context"><TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/></Button>
-      <Button Grid.Column="1" Style="{StaticResource Flat}" Padding="5,2" FontFamily="Segoe MDL2 Assets" Content="&#xE712;" Click="Options" ToolTip="More actions"/>
+      <Button Style="{StaticResource OpenBook}" Padding="0,2" Click="Launch" PreviewMouseRightButtonUp="Context"><TextBlock Text="{Binding Title}" Style="{StaticResource BookTitle}"/></Button>
+      <Button Grid.Column="1" Style="{StaticResource Flat}" Padding="5,2" FontFamily="Segoe MDL2 Assets" Content="&#xE712;" Click="Options" ToolTip="More actions" AutomationProperties.Name="{Binding Title, StringFormat='More actions for {0}'}"/>
     </Grid>
     <DockPanel Grid.Row="2" Margin="2,0,1,0">
       <TextBlock Text="{Binding Caption}" DockPanel.Dock="Right" Foreground="{StaticResource Peach}" FontSize="12" Margin="5,0,0,0" VerticalAlignment="Center"/>
       <Image Loaded="Logo" DataContextChanged="RefreshLogo" Width="15" Height="15" Margin="0,0,5,0"/>
-      <TextBlock Text="{Binding Source}" FontSize="12" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+      <TextBlock Text="{Binding ShortSource}" ToolTip="{Binding Source}" FontSize="12" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
     </DockPanel>
    </Grid>
   </DataTemplate>
@@ -205,12 +222,12 @@
   <DataTemplate x:Key="Line">
    <Grid Margin="9,4,10,4" Background="Transparent" PreviewMouseRightButtonUp="Context">
     <Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/><ColumnDefinition Width="112"/><ColumnDefinition Width="115"/><ColumnDefinition Width="46"/><ColumnDefinition Width="40"/></Grid.ColumnDefinitions>
-    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Cover}" Height="69" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
-    <Button Grid.Column="1" Style="{StaticResource Flat}" Click="Launch" HorizontalContentAlignment="Stretch"><StackPanel><TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Source}" Style="{StaticResource SmallLabel}"/></StackPanel></Button>
+    <Button Content="{Binding}" ContentTemplate="{StaticResource Cover}" Height="69" Style="{StaticResource OpenCover}" Click="Launch"/>
+    <Button Grid.Column="1" Style="{StaticResource OpenBook}" Click="Launch"><StackPanel><TextBlock Text="{Binding Title}" Style="{StaticResource BookTitle}"/><TextBlock Text="{Binding ShortSource}" ToolTip="{Binding Source}" TextTrimming="CharacterEllipsis" Style="{StaticResource SmallLabel}"/></StackPanel></Button>
     <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="{Binding Caption}" Foreground="{StaticResource Peach}" TextTrimming="CharacterEllipsis"/>
-    <Button Grid.Column="3" Style="{StaticResource Flat}" Click="StatusPick" Content="{Binding Status}" FontSize="13"/>
-    <Button Grid.Column="4" Style="{StaticResource Flat}" FontSize="18" Foreground="{StaticResource Peach}" Content="{Binding Star}" Click="Star" ToolTip="Toggle favorite"/>
-    <Button Grid.Column="5" Style="{StaticResource Flat}" Content="•••" Click="Options" ToolTip="More actions"/>
+    <Button Grid.Column="3" Style="{StaticResource Flat}" Click="StatusPick" Content="{Binding Status}" FontSize="13" AutomationProperties.Name="{Binding Title, StringFormat='Change status for {0}'}" AutomationProperties.ItemStatus="{Binding Status}"/>
+    <Button Grid.Column="4" Style="{StaticResource Flat}" FontSize="18" Foreground="{StaticResource Peach}" Content="{Binding Star}" Click="Star" ToolTip="{Binding StarAction}" AutomationProperties.Name="{Binding StarAction}"/>
+    <Button Grid.Column="5" Style="{StaticResource Flat}" Content="•••" Click="Options" ToolTip="More actions" AutomationProperties.Name="{Binding Title, StringFormat='More actions for {0}'}"/>
    </Grid>
   </DataTemplate>
  </Window.Resources>
@@ -232,23 +249,23 @@
    <Grid Grid.Column="1" Margin="24,20,24,0">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
     <DockPanel Height="44">
-     <Button Style="{StaticResource IconButton}" Background="Transparent" Content="&#xE700;" Click="ToggleRail" ToolTip="Sidebar  Ctrl+B" Margin="0,0,9,0"/>
-     <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" Content="•••" Click="FileMenu" ToolTip="Import, export and settings"/>
+     <Button Style="{StaticResource IconButton}" Background="Transparent" Content="&#xE700;" Click="ToggleRail" ToolTip="Sidebar  Ctrl+B" AutomationProperties.Name="Toggle sidebar" AutomationProperties.AcceleratorKey="Ctrl+B" Margin="0,0,9,0"/>
+     <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" Content="•••" Click="FileMenu" ToolTip="Import, export and settings" AutomationProperties.Name="Import, export and settings"/>
      <Button DockPanel.Dock="Right" Style="{StaticResource Action}" Content="＋  Add title" Click="Add" Margin="14,0,8,0"/>
      <Grid>
       <TextBox x:Name="Search" Padding="42,9,64,9" Background="#25232C" TextChanged="Query" AutomationProperties.Name="Search library"/>
       <TextBlock VerticalAlignment="Center" IsHitTestVisible="False" Margin="15,0" FontFamily="Segoe MDL2 Assets" Text="&#xE721;" Foreground="{StaticResource Muted}"/>
       <TextBlock x:Name="Hint" Text="Search titles, artists, tags or links" Margin="42,0,60,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
-      <Button x:Name="Clear" Content="Ctrl F" FontSize="12" Style="{StaticResource Flat}" Click="ClearQuery" HorizontalAlignment="Right" Margin="2"/>
+      <Button x:Name="Clear" Content="Ctrl F" FontSize="12" Style="{StaticResource Flat}" Click="ClearQuery" HorizontalAlignment="Right" Margin="2" AutomationProperties.Name="Focus search"/>
      </Grid>
     </DockPanel>
     <DockPanel Grid.Row="1" Margin="8,23,8,12">
      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-      <Button x:Name="Filter" Click="Filters" Style="{StaticResource Flat}" Margin="0,0,5,0" ToolTip="Filter by type, source and tag"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE71C;" FontFamily="Segoe MDL2 Assets" Margin="0,0,7,0" VerticalAlignment="Center"/><TextBlock x:Name="FilterText" Text="Filter"/></StackPanel></Button>
+      <Button x:Name="Filter" Click="Filters" Style="{StaticResource Flat}" Margin="0,0,5,0" ToolTip="Filter by type, source and tag" AutomationProperties.Name="Filter by type, source and tag"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE71C;" FontFamily="Segoe MDL2 Assets" Margin="0,0,7,0" VerticalAlignment="Center"/><TextBlock x:Name="FilterText" Text="Filter"/></StackPanel></Button>
       <Button x:Name="Order" Click="SortMenu" Style="{StaticResource Flat}" FontSize="13"/>
       <Border Background="#27252D" CornerRadius="10" Margin="10,0,0,0" Padding="3"><StackPanel Orientation="Horizontal">
-       <Button x:Name="GridMode" Content="&#xE80A;" Style="{StaticResource IconButton}" ToolTip="Grid  Ctrl+1" Click="ViewMode" Padding="9"/>
-       <Button x:Name="ListMode" Content="&#xE8FD;" Style="{StaticResource IconButton}" ToolTip="List  Ctrl+2" Click="ViewMode" Padding="9"/>
+       <Button x:Name="GridMode" Content="&#xE80A;" Style="{StaticResource IconButton}" ToolTip="Grid  Ctrl+1" AutomationProperties.Name="Grid view" AutomationProperties.AcceleratorKey="Ctrl+1" Click="ViewMode" Padding="9"/>
+       <Button x:Name="ListMode" Content="&#xE8FD;" Style="{StaticResource IconButton}" ToolTip="List  Ctrl+2" AutomationProperties.Name="List view" AutomationProperties.AcceleratorKey="Ctrl+2" Click="ViewMode" Padding="9"/>
       </StackPanel></Border>
      </StackPanel>
      <TextBlock x:Name="Count" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="10,0"/>
@@ -260,7 +277,10 @@
     <ListBox Grid.Row="3" x:Name="Shelf" SizeChanged="ResizeShelf"/>
     <StackPanel Grid.Row="3" x:Name="Empty" HorizontalAlignment="Center" VerticalAlignment="Center">
      <TextBlock x:Name="EmptyText" Text="No matches" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-     <Button Content="Show library" Click="Reset" Margin="0,14"/>
+     <StackPanel HorizontalAlignment="Center" Orientation="Horizontal">
+      <Button x:Name="EmptyAction" Style="{StaticResource Action}" Click="Reset" Margin="5,14"/>
+      <Button x:Name="EmptyImport" Content="Import library…" Click="ImportFirst" Margin="5,14"/>
+     </StackPanel>
     </StackPanel>
    </Grid>
   </Grid>
@@ -268,7 +288,7 @@
    <Border Width="412" HorizontalAlignment="Right" Background="#201E26" Padding="24">
     <DockPanel>
      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,16">
-      <Button DockPanel.Dock="Right" Content="&#xE711;" Style="{StaticResource IconButton}" Click="Dismiss" ToolTip="Cancel"/>
+      <Button DockPanel.Dock="Right" Content="&#xE711;" Style="{StaticResource IconButton}" Click="Dismiss" ToolTip="Cancel" AutomationProperties.Name="Cancel"/>
       <TextBlock x:Name="PanelTitle" FontSize="23" FontWeight="SemiBold" VerticalAlignment="Center"/>
      </DockPanel>
      <StackPanel DockPanel.Dock="Bottom">

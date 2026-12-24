@@ -140,6 +140,9 @@ internal fun QuickFilterRow(
 						fontWeight = FontWeight.Medium,
 					)
 				},
+				trailingIcon = if (chip.titleResId == R.string.tmk_shelf_all_statuses) {
+					{ Icon(painterResource(R.drawable.ic_expand_more), null, Modifier.size(18.dp)) }
+				} else null,
 				leadingIcon = if (!shelf && chip.icon != 0) {
 					{
 						Icon(

@@ -18,6 +18,8 @@ import org.koitharu.kotatsu.core.ui.list.ListSelectionController
 import org.koitharu.kotatsu.core.util.ext.withArgs
 import org.koitharu.kotatsu.databinding.FragmentListBinding
 import org.koitharu.kotatsu.list.ui.MangaListFragment
+import org.koitharu.kotatsu.favourites.ui.container.LibraryVisibilityDialog
+import org.koitharu.kotatsu.list.domain.ListFilterOption
 
 @AndroidEntryPoint
 class FavouritesListFragment : MangaListFragment() {
@@ -38,9 +40,29 @@ class FavouritesListFragment : MangaListFragment() {
 	override fun onScrolledToEnd() = viewModel.requestMoreItems()
 
 	override fun onEmptyActionClick() {
-		if (viewModel.content.value.any { it is EmptyState && it.actionStringRes == org.koitharu.kotatsu.R.string.find_title }) {
-			startActivity(android.content.Intent(requireContext(), BrowserActivity::class.java).putExtra(BrowserActivity.SMART, true))
-		} else viewModel.clearFilter()
+		when (val action = viewModel.content.value.filterIsInstance<EmptyState>().firstOrNull()?.actionStringRes) {
+			R.string.find_title -> startActivity(android.content.Intent(requireContext(), BrowserActivity::class.java)
+				.putExtra(BrowserActivity.SMART, true))
+			R.string.tmk_review_visibility, R.string.tomeki_hidden_titles -> {
+				if (childFragmentManager.findFragmentByTag(LibraryVisibilityDialog.TAG) == null) {
+					LibraryVisibilityDialog().apply {
+						arguments = androidx.core.os.bundleOf(LibraryVisibilityDialog.HIDDEN to (action == R.string.tomeki_hidden_titles))
+					}.show(childFragmentManager, LibraryVisibilityDialog.TAG)
+				}
+			}
+			R.string.reset_filter -> viewModel.clearFilter()
+		}
+	}
+
+	override fun onFilterOptionClick(option: ListFilterOption) {
+		if (option != ListFilterOption.All || (categoryId != NO_ID &&
+				categoryId != org.koitharu.kotatsu.favourites.ui.container.FavouritesContainerViewModel.ID_TRACKING)) {
+			super.onFilterOptionClick(option)
+			return
+		}
+		if (childFragmentManager.findFragmentByTag("statusChooser") == null) {
+			ShelfStatusDialog().show(childFragmentManager, "statusChooser")
+		}
 	}
 
 	override fun onFilterClick(view: View?) {

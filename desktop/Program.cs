@@ -92,17 +92,23 @@ internal static class Images
     static readonly Dictionary<long,BitmapSource> Cache = new();
     static readonly Dictionary<long,long> RetryAfter = new();
     static readonly Dictionary<long,Task<BitmapSource?>> Running = new();
+    // Accessed on the dispatcher. Only decoding and temporary files run off-thread.
+    static long generation;
     public static bool Online => !File.Exists(Path.Combine(Store.Root,"offline"));
     public static void SetOnline(bool online)
     {
         var file = Path.Combine(Store.Root,"offline");
-        if (online) { File.Delete(file); RetryAfter.Clear(); } else File.WriteAllText(file,"");
+        if(online==Online)return;
+        if (online) File.Delete(file); else File.WriteAllText(file,"");
+        Reset();
     }
-    public static void Reset(){ Cache.Clear(); RetryAfter.Clear(); }
+    public static void Reset(){generation++;Running.Clear();Cache.Clear();RetryAfter.Clear();}
     public static async Task<BitmapSource?> Cover(Book book)
     {
         if (Cache.TryGetValue(book.Id,out var image)) return image;
-        if (Running.TryGetValue(book.Id,out var task)) try {return await task;} catch {return null;}
+        var request=generation;
+        if (Running.TryGetValue(book.Id,out var task))
+            try {var shared=await task;return request==generation?shared:null;}catch{return null;}
         if (RetryAfter.TryGetValue(book.Id,out var retry))
         {
             // A local restore can arrive while the website is unavailable.
@@ -111,9 +117,10 @@ internal static class Images
         }
         try
         {
-            var loading = GetCover(book);
+            var loading = GetCover(book,request);
             Running[book.Id] = loading;
             var result = await loading;
+            if(request!=generation)return null;
             if (result!=null)
             {
                 if (Cache.Count>=96) Cache.Remove(Cache.Keys.First());
@@ -123,14 +130,19 @@ internal static class Images
         }
         catch(Exception error)
         {
+            if(request!=generation)return null;
             var delay=error is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Forbidden }
                 ? TimeSpan.FromMinutes(30) : TimeSpan.FromMinutes(2);
             RetryAfter[book.Id]=Environment.TickCount64+(long)delay.TotalMilliseconds;
             return null;
         }
-        finally { Running.Remove(book.Id); }
+        finally { if(request==generation)Running.Remove(book.Id); }
     }
-    static async Task<BitmapSource?> GetCover(Book b)
+    public static bool CanFetch(string url,[System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? uri)=>
+        Uri.TryCreate(url,UriKind.Absolute,out uri)&&uri.Scheme=="https"&&uri.IsDefaultPort&&uri.UserInfo==""&&
+            uri.Host is ("t1.nhentai.net" or "t2.nhentai.net" or "t3.nhentai.net" or "t4.nhentai.net" or "t.nhentai.net"
+                or "static.tnlycdn.com" or "www.toongod.org" or "toonily.com");
+    static async Task<BitmapSource?> GetCover(Book b,long requestId)
     {
         if (File.Exists(b.CoverFile))
         {
@@ -139,20 +151,27 @@ internal static class Images
             finally { Disk.Release(); }
         }
         if(b.ParentId is long parentId)return await Cover(new Book{Id=parentId,Cover=b.Cover});
-        if (!Online || !Uri.TryCreate(b.Cover,UriKind.Absolute,out var uri) || uri.Scheme!="https" ||
-            !uri.IsDefaultPort || uri.UserInfo!="" ||
-            uri.Host is not ("t1.nhentai.net" or "t2.nhentai.net" or "t3.nhentai.net" or "t4.nhentai.net" or "t.nhentai.net"
-                or "static.tnlycdn.com" or "www.toongod.org" or "toonily.com")) return null;
+        if (!Online || !CanFetch(b.Cover,out var uri))return null;
         await Network.WaitAsync();
         try
         {
-            if (!Online) return null;
+            if (requestId!=generation||!Online) return null;
             using var request = new HttpRequestMessage(HttpMethod.Get,uri);
             request.Headers.UserAgent.ParseAdd("TomekiDesktop/0.1");
             using var response = await Http.SendAsync(request);
             response.EnsureSuccessStatusCode();
             var bytes=await response.Content.ReadAsByteArrayAsync();
-            return await Task.Run(()=> { var image=Decode(bytes,360); Store.SaveCover(b,bytes); return image; });
+            if(requestId!=generation)return null;
+            var image=await Task.Run(()=>Decode(bytes,360));
+            var tmp=b.CoverFile+"."+Guid.NewGuid().ToString("N");
+            try{
+                await File.WriteAllBytesAsync(tmp,bytes);
+                // Never replace a restored or manually chosen cover with an older request.
+                if(requestId!=generation||!Online||File.Exists(b.CoverFile))return null;
+                File.Move(tmp,b.CoverFile);
+                return image;
+            }
+            finally{File.Delete(tmp);}
         }
         finally { Network.Release(); }
     }

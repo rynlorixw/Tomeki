@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.flowOf
 import org.koitharu.kotatsu.list.ui.model.MangaGridModel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
@@ -85,6 +87,11 @@ class FavouritesListViewModel @Inject constructor(
 	val appliedFilterOptions: StateFlow<Set<ListFilterOption>> = quickFilter.appliedOptions
 
 	suspend fun getAvailableFilterOptions(): List<ListFilterOption> = quickFilter.availableOptions()
+
+	suspend fun statusCounts() = withContext(Dispatchers.Default) {
+		repository.statusCounts(categoryId == ID_TRACKING, libraryFilters.first(),
+			screenSearchQuery.query(SearchSuggestionScope.FAVOURITES).value)
+	}
 
 	var favoritesListMode: ListMode
 		get() = appSettings.favoritesListMode
@@ -297,11 +304,16 @@ class FavouritesListViewModel @Inject constructor(
 			// list is empty rather than that nothing matched.
 			val hasFilters = filters.isNotEmpty() || appSettings.libraryGenreFilters.isNotEmpty() ||
 				appSettings.shelfSelection.value.count > 0 || screenSearchQuery.query(SearchSuggestionScope.FAVOURITES).value.isNotEmpty()
-			return if (!hasFilters) {
-				listOfNotNull(headerChipBar, getEmptyState(hasFilters = false))
-			} else {
-				listOfNotNull(headerChipBar, getEmptyState(hasFilters = true))
-			}
+			val visibility = appSettings.libraryVisibility
+			val empty = if (!hasFilters && (visibility.hiddenTypes.isNotEmpty() || visibility.hiddenTitles.isNotEmpty())) {
+				EmptyState(
+					icon = R.drawable.ic_empty_favourites,
+					textPrimary = R.string.nothing_found,
+					textSecondary = R.string.tmk_shelf_visibility_hint,
+					actionStringRes = if (visibility.hiddenTypes.isEmpty()) R.string.tomeki_hidden_titles else R.string.tmk_review_visibility,
+				)
+			} else getEmptyState(hasFilters)
+			return listOfNotNull(headerChipBar, empty)
 		}
 		val pinnedIds = repository.getPinnedIds(categoryId)
 		val result = ArrayList<ListModel>(size + 1)

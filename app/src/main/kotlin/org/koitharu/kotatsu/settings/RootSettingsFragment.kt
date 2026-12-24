@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
@@ -35,6 +36,10 @@ import org.koitharu.kotatsu.BuildConfig
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.github.AppUpdateRepository
 import org.koitharu.kotatsu.core.nav.router
+import org.koitharu.kotatsu.core.prefs.AppSettings
+import org.koitharu.kotatsu.settings.compose.NavigationSettingsItem
+import org.koitharu.kotatsu.settings.compose.SwitchSettingsItem
+import org.koitharu.kotatsu.settings.compose.rememberBooleanPref
 import org.koitharu.kotatsu.settings.about.AboutSettingsFragment
 import org.koitharu.kotatsu.settings.compose.BaseComposeSettingsFragment
 import org.koitharu.kotatsu.settings.compose.CategoryPalette
@@ -75,6 +80,7 @@ class RootSettingsFragment : BaseComposeSettingsFragment(R.string.settings) {
 					updateAvailable = update != null,
 					onSectionClick = { section -> openSection(section) },
 					onUpdateClick = { router.openAppUpdate() },
+					onOpenCategories = router::openFavoriteCategories,
 
 				)
 			}
@@ -167,7 +173,9 @@ private fun RootSettingsContent(
 	updateAvailable: Boolean,
 	onSectionClick: (SettingsSection) -> Unit,
 	onUpdateClick: () -> Unit,
+	onOpenCategories: () -> Unit,
 ) {
+	var checkDuplicates by rememberBooleanPref(AppSettings.KEY_CHECK_DUPLICATES, true)
 	SettingsScaffold {
 		if (updateAvailable) {
 			item {
@@ -182,6 +190,26 @@ private fun RootSettingsContent(
 					modifier = if (standalone) Modifier.padding(top = 12.dp) else Modifier,
 					title = if (standalone) null else stringResource(heading),
 				) {
+					if (heading == R.string.tmk_settings_library) {
+						item { pos ->
+							NavigationSettingsItem(
+								title = stringResource(R.string.manage_categories),
+								icon = R.drawable.ic_label,
+								shape = pos.shape,
+								onClick = onOpenCategories,
+							)
+						}
+						item { pos ->
+							SwitchSettingsItem(
+								title = stringResource(R.string.duplicates_check),
+								subtitle = stringResource(R.string.duplicates_check_summary),
+								checked = checkDuplicates,
+								onCheckedChange = { checkDuplicates = it },
+								icon = R.drawable.ic_duplicate,
+								shape = pos.shape,
+							)
+						}
+					}
 					sections.filter { it.fragmentClass != null }.forEach { section ->
 						item { pos ->
 							val subtitle = if (section == SettingsSection.ABOUT) {

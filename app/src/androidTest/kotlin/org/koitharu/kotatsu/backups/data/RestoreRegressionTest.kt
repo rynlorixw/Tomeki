@@ -73,6 +73,62 @@ class RestoreRegressionTest {
 		}
 	}
 
+    // Unmodified synthetic dates.bak from the Windows companion's VerifyArchives test.
+    @Test
+    fun windowsExportSurvivesSelectiveAndroidBackup() = runBlocking {
+        val assets = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().context.assets
+        assets.open("desktop-dates-fixture.zip").use { input ->
+            file.outputStream().use { input.copyTo(it) }
+        }
+        val preview = inspectBackup(file)
+        assertTrue(preview.unreadable.isEmpty())
+        repo.restoreVerified(file, preview.counts.keys, FlowCollector {}) { _, _ -> }
+        val dates = db.getScrobblingDao().allDates().single { it.started == "2026-03-04" }
+        assertEquals("2026-04-05", dates.finished)
+        assertEquals(null, db.getScrobblingDao().find(0, dates.mangaId))
+        ZipOutputStream(file.outputStream()).use { repo.exportLibrary(it, setOf(dates.mangaId), emptySet()) }
+        val exported = inspectBackup(file)
+        assertTrue(exported.unreadable.isEmpty())
+        assertEquals(1, exported.counts[BackupSection.FAVOURITES])
+        assertEquals(1, exported.counts[BackupSection.SCROBBLING])
+        db.getScrobblingDao().saveDates(dates.copy(started = null, finished = null))
+        repo.restoreVerified(file, exported.counts.keys, FlowCollector {}) { _, _ -> }
+        assertEquals(dates, db.getScrobblingDao().dates(dates.mangaId))
+    }
+
+    private suspend fun restoreLogs(rows: String) {
+        ZipOutputStream(file.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("scrobbling"))
+            zip.write(rows.toByteArray())
+            zip.closeEntry()
+        }
+        repo.restoreVerified(file, setOf(BackupSection.SCROBBLING), FlowCollector {}) { _, _ -> }
+    }
+
+    @Test
+    fun datesAloneDoNotCreateStatusOrResetProgress() = runBlocking {
+        val dao = db.getScrobblingDao()
+        restoreLogs("""[{"scrobbler":0,"id":0,"manga_id":17,"target_id":17,"status":"reading","chapter":14,"comment":null,"rating":0.7}]""")
+        restoreLogs("""[{"scrobbler":0,"id":0,"manga_id":17,"target_id":17,"status":null,"chapter":0,"comment":null,"rating":0,"started_at":"2026-02-03","dates_only":true},
+            {"scrobbler":0,"id":0,"manga_id":18,"target_id":18,"status":null,"chapter":0,"comment":null,"rating":0,"finished_at":"2026-03-04","dates_only":true}]""")
+        assertEquals(14, dao.find(0,17)?.chapter)
+        assertEquals(0.7f, dao.find(0,17)?.rating)
+        assertEquals("2026-02-03", dao.dates(17)?.started)
+        assertEquals(null, dao.find(0,18))
+        assertEquals("2026-03-04", dao.dates(18)?.finished)
+    }
+
+    @Test
+    fun invalidDatesRollBackRatingsAndDatesTogether() = runBlocking {
+        val result = runCatching {
+            restoreLogs("""[{"scrobbler":0,"id":0,"manga_id":17,"target_id":17,"status":null,"chapter":0,"comment":null,"rating":0.8,"started_at":"2026-03-02"},
+                {"scrobbler":0,"id":0,"manga_id":18,"target_id":18,"status":null,"chapter":0,"comment":null,"rating":0.5,"started_at":"2026-03-05","finished_at":"2026-03-01"}]""")
+        }
+        assertTrue(result.isFailure)
+        assertEquals(null, db.getScrobblingDao().dates(17))
+        assertEquals(null, db.getScrobblingDao().find(0,17))
+    }
+
 	@Test
 	fun successfulCommitReportsBothRows() = runBlocking {
 		restore()

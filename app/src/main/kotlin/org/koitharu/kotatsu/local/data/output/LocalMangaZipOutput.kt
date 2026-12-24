@@ -5,7 +5,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import okhttp3.internal.closeQuietly
 import org.koitharu.kotatsu.core.model.isLocal
 import org.koitharu.kotatsu.core.util.MimeTypes
 import org.koitharu.kotatsu.core.util.ext.MimeType
@@ -65,7 +64,7 @@ class LocalMangaZipOutput(
 				}
 			}
 			runInterruptible(Dispatchers.IO) {
-				output.put(name, file)
+				check(output.put(name, file)) { "Duplicate page in archive" }
 			}
 			index.addChapter(chapter, null)
 		}
@@ -75,7 +74,7 @@ class LocalMangaZipOutput(
 	override suspend fun finish() = mutex.withLock {
 		runInterruptible(Dispatchers.IO) {
 			output.use { output ->
-				output.put(ENTRY_NAME_INDEX, index.toString())
+				check(output.put(ENTRY_NAME_INDEX, index.toString()))
 				output.finish()
 			}
 		}
@@ -94,77 +93,59 @@ class LocalMangaZipOutput(
 
 	@WorkerThread
 	private fun mergeWith(other: File) {
-		var otherIndex: MangaIndex? = null
 		ZipFile(other).use { zip ->
+			val previous = MangaIndex(zip.readText(requireNotNull(zip.getEntry(ENTRY_NAME_INDEX))))
+			index.mergeArchiveChapters(previous)
 			for (entry in zip.entries()) {
-				if (entry.name == ENTRY_NAME_INDEX) {
-					otherIndex = MangaIndex(
-						zip.getInputStream(entry).use {
-							it.reader().readText()
-						},
-					)
+				if (entry.name == ENTRY_NAME_INDEX) continue
+				if (output.copyEntryFrom(zip, entry)) {
+					if (!entry.isDirectory) manifest.expectCopy(entry)
 				} else {
-					output.copyEntryFrom(zip, entry)
+					check(entry.name == index.getCoverEntry()) { "Conflicting saved page in archive" }
 				}
-			}
-		}
-		otherIndex?.getMangaInfo()?.chapters?.withIndex()?.let { chapters ->
-			for (chapter in chapters) {
-				index.addChapter(chapter, null)
 			}
 		}
 	}
 
 	companion object {
-
-
-		suspend fun filterChapters(file: File, manga: Manga, idsToRemove: Set<Long>) =
+		suspend fun filterChapters(file: File, idsToRemove: Set<Long>) =
 			runInterruptible(Dispatchers.IO) {
-				val subject = LocalMangaZipOutput(file, manga)
+				val temp = File.createTempFile("filter-", SUFFIX_TMP, file.absoluteFile.parentFile)
+				val manifest = PageManifest()
 				try {
-					ZipFile(subject.rootFile).use { zip ->
+					ZipFile(file).use { zip ->
 						val index = MangaIndex(zip.readText(zip.getEntry(ENTRY_NAME_INDEX)))
-						idsToRemove.forEach { id -> index.removeChapter(id) }
-						val patterns = requireNotNull(index.getMangaInfo()?.chapters).map {
-							index.getChapterNamesPattern(it)
-						}
-						val coverEntryName = index.getCoverEntry()
-						for (entry in zip.entries()) {
-							when {
-								entry.name == ENTRY_NAME_INDEX -> {
-									subject.output.put(ENTRY_NAME_INDEX, index.toString())
+						val chapters = requireNotNull(index.getMangaInfo()?.chapters)
+						val removed = chapters.filter { it.id in idsToRemove }.map(index::getChapterNamesPattern)
+						val retained = chapters.filterNot { it.id in idsToRemove }.map(index::getChapterNamesPattern)
+						require(removed.size == idsToRemove.size) { "Chapter missing from archive" }
+						idsToRemove.forEach { index.removeChapter(it) }
+						val missing = retained.toMutableSet()
+						ZipOutput(temp).use { output ->
+							for (entry in zip.entries()) {
+								if (entry.name == ENTRY_NAME_INDEX) continue
+								if (entry.isDirectory) {
+									output.addDirectory(entry.name)
+									continue
 								}
-
-								entry.isDirectory -> {
-									subject.output.addDirectory(entry.name)
-								}
-
-								entry.name == coverEntryName -> {
-									subject.output.copyEntryFrom(zip, entry)
-								}
-
-								else -> {
-									val name = entry.name.substringBefore('.')
-									if (patterns.any { it.matches(name) }) {
-										subject.output.copyEntryFrom(zip, entry)
-									}
-								}
+								val name = entry.name.substringBeforeLast('.')
+								val kept = retained.firstOrNull { it.matches(name) }
+								if (kept != null) missing.remove(kept)
+								// Preserve the cover, unrecognized metadata, and any page still in use.
+								if (kept == null && entry.name != index.getCoverEntry() && removed.any { it.matches(name) }) continue
+								manifest.expectCopy(entry)
+								check(output.copyEntryFrom(zip, entry))
 							}
+							check(missing.isEmpty()) { "Missing pages for a retained chapter" }
+							check(output.put(ENTRY_NAME_INDEX, index.toString()))
+							output.finish()
 						}
-						subject.output.finish()
-						subject.output.close()
-						subject.rootFile.delete()
-						subject.output.file.renameTo(subject.rootFile)
 					}
-				} catch (e: Throwable) {
-					subject.closeQuietly()
-					try {
-						subject.output.file.delete()
-					} catch (e2: Throwable) {
-						e.addSuppressed(e2)
-					}
-					throw e
+					manifest.verifyAndCommit(temp, file)
+				} finally {
+					temp.delete()
 				}
+				Unit
 			}
 	}
 }

@@ -29,9 +29,32 @@ class MangaDatabaseTest {
 		})
 	}
 
+    @Test
+    fun migrateExistingLogs() {
+        val name = "test-logs-from-29"
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        try {
+            helper.createDatabase(name, 29).use {
+                it.execSQL("INSERT INTO scrobblings(scrobbler,id,manga_id,target_id,status,chapter,comment,rating) " +
+                    "VALUES(0,0,11,11,'reading',23,NULL,0.5)")
+            }
+            helper.runMigrationsAndValidate(name, DATABASE_VERSION, true, *migrations).use { db ->
+                db.execSQL("INSERT INTO reading_dates(mangaId,started,finished) VALUES(11,'2026-01-10',NULL)")
+                db.query("SELECT chapter,rating,started FROM scrobblings JOIN reading_dates ON manga_id=mangaId").use {
+                    check(it.moveToFirst())
+                    assertEquals(23, it.getInt(0))
+                    assertEquals(0.5f, it.getFloat(1), 0.001f)
+                    assertEquals("2026-01-10", it.getString(2))
+                }
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
 	@Test
 	fun migrateAll() {
-		// Only the current Room schema is exported in this checkout. Exercise the actual
+		// The original v1 schema is unavailable in this checkout. Exercise the actual
 		// upgrade path on a populated v1 fixture, then validate every table against that export.
 		val context = InstrumentationRegistry.getInstrumentation().targetContext
 		val name = "test-upgrade-from-one"

@@ -1,6 +1,7 @@
 package org.koitharu.kotatsu.scrobbling.common.data
 
 import androidx.room.*
+import org.koitharu.kotatsu.core.db.ReadingDates
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -8,6 +9,18 @@ import kotlinx.coroutines.isActive
 
 @Dao
 abstract class ScrobblingDao {
+    @Query("SELECT * FROM reading_dates WHERE mangaId = :id")
+    abstract suspend fun dates(id: Long): ReadingDates?
+
+    @Query("SELECT * FROM reading_dates WHERE mangaId = :id")
+    abstract fun observeDates(id: Long): Flow<ReadingDates?>
+
+    @Query("SELECT * FROM reading_dates")
+    abstract suspend fun allDates(): List<ReadingDates>
+
+    @Upsert
+    abstract suspend fun saveDates(dates: ReadingDates)
+
 
 	@Query("SELECT * FROM scrobblings WHERE scrobbler = :scrobbler AND manga_id = :mangaId")
 	abstract suspend fun find(scrobbler: Int, mangaId: Long): ScrobblingEntity?

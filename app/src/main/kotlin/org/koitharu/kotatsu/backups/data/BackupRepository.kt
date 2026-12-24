@@ -2,6 +2,8 @@ package org.koitharu.kotatsu.backups.data
 
 import androidx.collection.ArrayMap
 import androidx.room.withTransaction
+import org.koitharu.kotatsu.core.db.ReadingDates
+import kotlinx.coroutines.flow.flow
 import dagger.Reusable
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -107,8 +109,7 @@ class BackupRepository @Inject constructor(
             .filter { it.manga.id in ids }.map { HistoryBackup(it) }, serializer())
         output.writeJsonArray(BackupSection.BOOKMARKS, database.getBookmarksDao().dump()
             .filter { it.first.manga.id in ids }.map { BookmarkBackup(it.first, it.second) }, serializer())
-        output.writeJsonArray(BackupSection.SCROBBLING, database.getScrobblingDao().dumpEnabled()
-            .filter { it.mangaId in ids }.map { ScrobblingBackup(it) }, serializer())
+        output.writeJsonArray(BackupSection.SCROBBLING, trackingRows(ids), serializer())
     }
 
     suspend fun createBackup(
@@ -172,7 +173,7 @@ class BackupRepository @Inject constructor(
 
                 BackupSection.SCROBBLING -> output.writeJsonArray(
                     section = BackupSection.SCROBBLING,
-                    data = database.getScrobblingDao().dumpEnabled().map { ScrobblingBackup(it) },
+                    data = trackingRows(null),
                     serializer = serializer(),
                 )
 
@@ -301,7 +302,8 @@ class BackupRepository @Inject constructor(
                     }
 
                     BackupSection.SCROBBLING -> input.readJsonArray<ScrobblingBackup>(serializer()).restoreToDb {
-                        getScrobblingDao().upsert(it.toEntity())
+                        if (!it.datesOnly) getScrobblingDao().upsert(it.toEntity())
+                        it.dates()?.let { dates -> getScrobblingDao().saveDates(dates) }
                     }
 
                     BackupSection.STATS -> input.readJsonArray<StatisticBackup>(serializer()).restoreToDb {
@@ -448,8 +450,39 @@ class BackupRepository @Inject constructor(
         community.hasSeenOnboarding = true
     }
 
-    private fun dumpSettings(): String {
+    // Old installs stored dates in preferences. A Room row, even a cleared one,
+    // takes precedence so old dates never reappear when a log is edited.
+    private fun trackingRows(ids: Set<Long>?): Flow<ScrobblingBackup> = flow {
+        val dao = database.getScrobblingDao()
+        val dates = dao.allDates().associateByTo(mutableMapOf()) { it.mangaId }
+        val prefs = settings.getAllValues()
+        for (key in prefs.keys) {
+            if (!key.startsWith("tomeki_started_") && !key.startsWith("tomeki_finished_")) continue
+            val id = key.substringAfterLast('_').toLongOrNull() ?: continue
+            dates.putIfAbsent(id, ReadingDates(id, prefs["tomeki_started_$id"] as? String,
+                prefs["tomeki_finished_$id"] as? String))
+        }
+        dao.dumpEnabled().collect { row ->
+            if (ids == null || row.mangaId in ids) {
+                val log = if (row.scrobbler == 0 && row.id == 0) dates.remove(row.mangaId) else null
+                emit(ScrobblingBackup(row, log))
+            }
+        }
+        for ((id, log) in dates) {
+            if ((ids == null || id in ids) && (log.started != null || log.finished != null)) {
+                emit(ScrobblingBackup(0, 0, id, id, null, 0, null, 0f, log.started, log.finished, true))
+            }
+        }
+    }
+
+    private suspend fun dumpSettings(): String {
         val map = settings.getAllValues().toMutableMap()
+        for (log in database.getScrobblingDao().allDates()) {
+            val start = "tomeki_started_${log.mangaId}"
+            val end = "tomeki_finished_${log.mangaId}"
+            if (log.started != null) map[start] = log.started else map.remove(start)
+            if (log.finished != null) map[end] = log.finished else map.remove(end)
+        }
         map.remove(AppSettings.KEY_APP_PASSWORD)
         map.remove(AppSettings.KEY_PROXY_PASSWORD)
         map.remove(AppSettings.KEY_PROXY_LOGIN)

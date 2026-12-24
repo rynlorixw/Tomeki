@@ -48,13 +48,13 @@ suspend fun WorkManager.awaitWorkInfosByTag(tag: String): List<WorkInfo> {
 	return getWorkInfosByTag(tag).await()
 }
 
-@SuppressLint("RestrictedApi")
-suspend fun WorkManager.awaitFinishedWorkInfosByTag(tag: String): List<WorkInfo> {
-	val query = WorkQuery.Builder.fromTags(listOf(tag))
-		.addStates(listOf(WorkInfo.State.SUCCEEDED, WorkInfo.State.CANCELLED, WorkInfo.State.FAILED))
+internal fun successfulWorkQuery(tag: String): WorkQuery =
+	WorkQuery.Builder.fromTags(listOf(tag))
+		.addStates(listOf(WorkInfo.State.SUCCEEDED))
 		.build()
-	return getWorkInfos(query).await()
-}
+
+suspend fun WorkManager.awaitSuccessfulWorkInfosByTag(tag: String): List<WorkInfo> =
+	getWorkInfos(successfulWorkQuery(tag)).await()
 
 @SuppressLint("RestrictedApi")
 suspend fun WorkManager.awaitWorkInfoById(id: UUID): WorkInfo? {

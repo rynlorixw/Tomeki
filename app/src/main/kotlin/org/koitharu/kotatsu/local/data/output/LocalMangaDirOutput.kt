@@ -66,7 +66,8 @@ class LocalMangaDirOutput(
 				}
 			}
 			runInterruptible(Dispatchers.IO) {
-				output.put(name, file)
+				check(rootFile.isDirectory || rootFile.mkdirs()) { "Could not create download folder" }
+				check(output.put(name, file)) { "Duplicate page in chapter" }
 			}
 			index.addChapter(chapter, chapterFileName(chapter))
 		}
@@ -113,8 +114,14 @@ class LocalMangaDirOutput(
 			val chapterFile = index.getChapterFileName(chapter.value.id)?.let {
 				File(rootFile, it)
 			} ?: chapter.value.url.toUri().toFile()
-			chapterFile.deleteAwait()
+			runInterruptible(Dispatchers.IO) {
+				check(chapterFile.canonicalFile.parentFile == rootFile.canonicalFile && chapterFile.isFile) {
+					"Invalid chapter file"
+				}
+				check(chapterFile.delete()) { "Could not delete chapter" }
+			}
 			index.removeChapter(chapter.value.id)
+			flushIndex()
 		}
 		check(victimsIds.isEmpty()) {
 			"${victimsIds.size} of ${ids.size} chapters was not removed: not found"
@@ -168,7 +175,13 @@ class LocalMangaDirOutput(
 	}
 
 	private suspend fun flushIndex() = runInterruptible(Dispatchers.IO) {
-		File(rootFile, ENTRY_NAME_INDEX).writeText(index.toString())
+		val temp = File.createTempFile("index-", SUFFIX_TMP, rootFile)
+		try {
+			temp.writeText(index.toString())
+			check(temp.renameTo(File(rootFile, ENTRY_NAME_INDEX))) { "Could not replace chapter index" }
+		} finally {
+			temp.delete()
+		}
 	}
 
 	companion object {

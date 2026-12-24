@@ -41,6 +41,9 @@ data class DownloadState(
 	val isParticularProgress: Boolean
 		get() = localManga == null && error == null && !isPaused && !isStopped && max > 0 && !isIndeterminate
 
+	internal fun alreadySaved(local: LocalManga, count: Int) =
+		copy(totalChapters = count, downloadedChapters = count).completed(local)
+
 	internal fun completed(local: LocalManga) = copy(
 		localManga = local,
 		error = null,
