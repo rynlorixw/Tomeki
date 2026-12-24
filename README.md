@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/rynlorixw/Tomeki/releases/tag/v2.5.0">Release notes</a> ·
+  <a href="https://github.com/rynlorixw/Tomeki/releases/tag/v2.5.0">Release notes</a> · <a href="#screenshots">Screenshots</a> ·
   <a href="https://github.com/rynlorixw/Tomeki/blob/v2.5.0/packages/SHA256SUMS.txt">SHA-256 checksums</a> ·
   <a href="https://tomekiapp.pages.dev/">Try the sample library</a>
 </p>
@@ -34,6 +34,27 @@ Open the APK to install. If you already have Tomeki, back up your library and ch
 Install the [.NET 9 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/9.0), extract the ZIP and open `Tomeki.exe`. Keep both DLLs beside it. [Desktop guide](desktop/README.md)
 
 <p align="center"><img src="docs/readme/divider.svg" width="184" alt=""></p>
+
+## Screenshots
+
+### Android
+
+| Library | Reader settings | Browse | Appearance |
+| :---: | :---: | :---: | :---: |
+| [![Empty library with status filters](docs/readme/screens/android-library.png)](docs/readme/screens/android-library.png) | [![Reading directions and Webtoon mode](docs/readme/screens/android-reader.png)](docs/readme/screens/android-reader.png) | [![Browse recommendations on a fresh install](docs/readme/screens/android-discover.png)](docs/readme/screens/android-discover.png) | [![Tomeki color scheme and theme options](docs/readme/screens/android-palette.png)](docs/readme/screens/android-palette.png) |
+
+### Windows
+
+[![Tomeki Desktop in grid view with ten sample titles](docs/readme/screens/windows-grid.png)](docs/readme/screens/windows-grid.png)
+
+<details>
+<summary>View the same collection as a list</summary>
+
+[![Windows list view with chapter progress and reading status](docs/readme/screens/windows-list.png)](docs/readme/screens/windows-list.png)
+
+</details>
+
+<sub>Android screenshots show a fresh installation. Windows uses the <a href="https://tomekiapp.pages.dev/">website’s sample collection</a> with fictional progress and favorites. Windows cover art comes from <a href="https://comic.naver.com/">NAVER WEBTOON</a>. All artwork belongs to its respective creators and rights holders.</sub>
 
 ## Inside Tomeki
 
