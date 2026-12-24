@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#110e11">
+  <meta name="description" content="Read manga, manhwa and manhua on Android and organize your personal collection on Windows with Tomeki.">
+  <title>Tomeki — Your manga, your way.</title>
+  <link rel="icon" href="assets/tomeki.svg">
+  <link rel="preload" href="assets/fonts/bodoni-moda-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/bodoni-moda-italic-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="site.js"></script>
+</head>
+<body id="top">
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="android" viewBox="0 0 24 24"><g stroke="none" fill="currentColor"><rect x="5" y="9" width="14" height="10" rx="1.5"/><rect x="1.5" y="9" width="2.5" height="8.5" rx="1.25"/><rect x="20" y="9" width="2.5" height="8.5" rx="1.25"/><rect x="7.5" y="17" width="3" height="6.5" rx="1.5"/><rect x="13.5" y="17" width="3" height="6.5" rx="1.5"/><path fill-rule="evenodd" d="M5 8a7 6 0 0 1 14 0ZM9 4.6a.8.8 0 1 0 .01 0m6 0a.8.8 0 1 0 .01 0"/></g><path stroke-width="1" d="m7 1 2 3m8-3-2 3"/></symbol>
+  <symbol id="windows" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M1 4 10 2.8v8.5H1zm10.2-1.4L23 1v10.3H11.2zM1 12.6h9v8.6L1 20zm10.2 0H23V23l-11.8-1.6z"/></symbol>
+  <symbol id="github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .5a11.8 11.8 0 0 0-3.73 23c.59.11.81-.26.81-.57v-2.2c-3.31.73-4-1.41-4-1.41-.53-1.38-1.32-1.74-1.32-1.74-1.08-.74.08-.72.08-.72 1.2.08 1.83 1.23 1.83 1.23 1.07 1.82 2.8 1.29 3.48.98.11-.77.41-1.29.76-1.59-2.64-.3-5.42-1.32-5.42-5.88 0-1.3.46-2.36 1.23-3.19-.13-.3-.54-1.51.11-3.15 0 0 1-.32 3.27 1.22a11.35 11.35 0 0 1 5.95 0C17.33 4.94 18.33 5.26 18.33 5.26c.65 1.64.24 2.85.12 3.15.76.83 1.22 1.89 1.22 3.19 0 4.57-2.78 5.58-5.43 5.88.43.37.8 1.08.8 2.19v3.27c0 .31.21.68.82.57A11.8 11.8 0 0 0 12 .5Z"/></symbol>
+  <symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+  <symbol id="books" viewBox="0 0 24 24"><path d="M12 6C9 3.5 5 3.5 2 4v15c4-.6 7 .1 10 2 3-1.9 6-2.6 10-2V4c-3-.5-7-.5-10 2v15"/></symbol>
+  <symbol id="heart" viewBox="0 0 24 24"><path d="M20.5 5.5C18 3 14.4 3 12 6 9.6 3 6 3 3.5 5.5s-2.1 6 .2 8.4L12 22l8.3-8.1c2.3-2.4 2.7-5.9.2-8.4Z"/></symbol>
+  <symbol id="stack" viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7.5"/><path d="m16 16 6 6"/></symbol>
+  <symbol id="prev" viewBox="0 0 24 24"><path d="M21 12H3m8-8-8 8 8 8"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+  <symbol id="bars" viewBox="0 0 24 24"><path d="M2 7h20M2 17h20"/></symbol>
+</svg>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <div class="bar">
+    <a class="logo" href="#top"><img alt="" src="assets/tomeki.svg">Tomeki</a>
+    <nav id="navigation" aria-label="Main">
+      <a href="#features">Features</a><a href="#guide">Guide</a><a href="#faq">FAQ</a>
+    </nav>
+    <div class="actions">
+      <a class="github" href="https://github.com/rynlorixw/Tomeki" target="_blank" rel="noopener" aria-label="Tomeki on GitHub"><svg><use href="#github"/></svg><span>GitHub</span><svg><use href="#out"/></svg></a>
+      <button class="outline" id="choose" aria-haspopup="dialog">Download</button>
+      <button class="menu" aria-label="Toggle navigation" aria-controls="navigation" aria-expanded="false"><svg><use href="#bars"/></svg></button>
+    </div>
+  </div>
+</header>
+<main id="main">
+  <section class="hero" aria-labelledby="title">
+    <div class="intro">
+      <h1 id="title"><span>Your manga,</span> <em>your way.</em></h1>
+      <p>Read on Android. Organize your collection on Windows.</p>
+      <div class="buttons">
+        <a class="solid" href="https://github.com/rynlorixw/Tomeki/releases/download/v2.5.0/Tomeki-V2.5.0-debug.apk"><svg><use href="#android"/></svg>Download APK</a>
+        <a class="outline" href="https://github.com/rynlorixw/Tomeki/releases/download/v2.5.0/Tomeki-Desktop-0.5.0-win-x64.zip"><svg><use href="#windows"/></svg>Get for Windows</a>
+      </div>
+    </div>
+    <figure aria-label="Interactive Tomeki preview with sample chapter progress">
+      <div class="devices">
+        <section class="desktop" aria-label="Windows library demo">
+          <div class="window"><span class="logo"><img src="assets/tomeki.svg" alt="">Tomeki</span><svg aria-hidden="true" viewBox="0 0 100 14"><path d="M1 7h11M44 2h10v10H44zM88 2l10 10M98 2 88 12"/></svg></div>
+          <div class="app">
+            <div class="rail" role="group" aria-label="Library filters">
+              <button data-filter="all" aria-pressed="true"><svg><use href="#books"/></svg>Library</button>
+              <button data-filter="favorites" aria-pressed="false"><svg><use href="#heart"/></svg>Favorites</button>
+              <button data-filter="collections" aria-pressed="false"><svg><use href="#stack"/></svg>Collections</button>
+            </div>
+            <div class="shelf">
+              <div class="shelf-tools">
+                <h2>My library</h2>
+                <div class="query">
+                  <label class="search"><svg><use href="#search"/></svg><input type="search" placeholder="Search your library..." aria-label="Search sample library"></label>
+                  <button id="sort" aria-label="Sort by title" title="Sort by title" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 5h10M3 11h7M3 17h4M18 4v16m-4-4 4 4 4-4"/></svg></button>
+                </div>
+              </div>
+              <div class="groups" hidden><button aria-pressed="true">Action</button><button aria-pressed="false">Fantasy</button></div>
+              <div class="books"></div>
+              <div class="empty" hidden><p>No matching titles</p><button>Show all titles</button></div>
+            </div>
+          </div>
+        </section>
+        <div class="handset">
+          <section class="phone" aria-label="Selected title">
+            <div class="status" aria-hidden="true">10:24<i></i><svg viewBox="0 0 50 12" fill="currentColor" stroke="none"><path d="M0 3q7-6 14 0l-7 8zM18 11 28 1v10zM37 2h8v9h-8zM39 0h4v2h-4z"/></svg></div>
+            <div class="phone-tools">
+              <button id="previous" aria-label="Previous title"><svg><use href="#prev"/></svg></button>
+              <button id="favorite" aria-label="Favorite this title" aria-pressed="false"><svg><use href="#heart"/></svg></button>
+            </div>
+            <div class="jacket"><img src="assets/covers/641253.jpg" alt=""></div>
+            <div class="details">
+              <h3 aria-live="polite">Lookism</h3>
+              <a class="solid" id="source" href="https://comic.naver.com/webtoon/list?titleId=641253" target="_blank" rel="noopener"><svg><use href="#out"/></svg>Open series</a>
+              <div class="chapter">Last read <strong>Ch. 128</strong></div>
+            </div>
+          </section>
+          <div class="browse" role="group" aria-label="Choose a title">
+            <button aria-label="Previous cover"><svg><use href="#prev"/></svg></button><span></span><button aria-label="Next cover"><svg><use href="#prev"/></svg></button>
+          </div>
+        </div>
+      </div>
+      <figcaption>Interactive preview · Sample library and reading progress · <button id="credits">Cover credits</button></figcaption>
+    </figure>
+  </section>
+  <section class="spread" id="features">
+    <h2>Keep your <em>place.</em></h2>
+    <div class="copy">
+      <h3>Read offline on Android</h3>
+      <p>Find a series in Smart Browser and add it to your library. Save a chapter before you head out, then tap Downloaded to read it offline.</p>
+      <h3>Sort your shelves on Windows</h3>
+      <p>Search by title, mark favorites and group series into collections. Open a series in your preferred browser when you’re ready to read.</p>
+    </div>
+  </section>
+  <section class="spread" id="guide">
+    <h2>Getting <em>started.</em></h2>
+    <div class="copy">
+      <p>Download the Android APK or Windows ZIP from <a href="https://github.com/rynlorixw/Tomeki/releases/tag/v2.5.0">GitHub Releases</a>. No account required.</p>
+      <details><summary>Android installation</summary>
+        <p>On Android 8.0 or later, download and open the APK. If Tomeki is already installed, choose Update. If the signatures don’t match, keep the existing app installed and back up your library first.</p>
+        <a class="solid" href="https://github.com/rynlorixw/Tomeki/releases/download/v2.5.0/Tomeki-V2.5.0-debug.apk">Download APK</a>
+      </details>
+      <details><summary>Windows installation</summary>
+        <p>On Windows x64, install the <a href="https://dotnet.microsoft.com/en-us/download/dotnet/9.0" target="_blank" rel="noopener">.NET 9 Desktop Runtime</a>. Extract the ZIP and keep both DLL files beside Tomeki.exe. Double-click Tomeki.exe to start.</p>
+        <a class="solid" href="https://github.com/rynlorixw/Tomeki/releases/download/v2.5.0/Tomeki-Desktop-0.5.0-win-x64.zip">Get for Windows</a>
+      </details>
+    </div>
+  </section>
+  <section class="spread" id="faq">
+    <h2>Common <em>questions.</em></h2>
+    <div class="copy">
+      <details><summary>Does Tomeki come with manga?</summary><p>A fresh install starts with an empty library. The covers above show a sample collection. Add titles from your own sources or restore a compatible backup.</p></details>
+      <details><summary>Will my phone and PC stay in sync?</summary><p>Each device keeps its own library and reading progress. You can move data with a compatible backup. Changes don’t sync automatically.</p></details>
+      <details><summary>How do I find my offline chapters?</summary><p>On Android, open Library and tap Downloaded. You can also open Offline library from the Library menu and turn on Offline mode. The Windows companion opens titles in your web browser.</p></details>
+      <details><summary>Where can I find other versions?</summary><p>See <a href="https://github.com/rynlorixw/Tomeki/releases">all releases on GitHub</a> for version notes and available downloads.</p></details>
+    </div>
+  </section>
+</main>
+<footer>
+  <a class="logo" href="#top"><img src="assets/tomeki.svg" alt="">Tomeki</a>
+  <p>Vibe-coded by Rynlorix. Based on <a href="https://github.com/xrnix/Kuroha">Kuroha by xrnix</a> and <a href="https://github.com/KotatsuApp/Kotatsu">Kotatsu</a>.</p>
+  <a href="https://github.com/rynlorixw/Tomeki/releases/tag/v2.5.0">Release notes <svg><use href="#out"/></svg></a>
+</footer>
+<dialog aria-labelledby="modal-title">
+  <button class="dismiss" aria-label="Close"><svg><use href="#close"/></svg></button>
+  <h2 id="modal-title">Get Tomeki</h2>
+  <div id="downloads">
+    <p>Choose the Android reader or the Windows library companion.</p>
+    <a class="file" id="apk" href="https://github.com/rynlorixw/Tomeki/releases/download/v2.5.0/Tomeki-V2.5.0-debug.apk" target="_blank" rel="noopener"><svg><use href="#android"/></svg><span>Download APK<small>2.5.0 debug · Android 8.0+ · 77.9 MiB</small></span><svg><use href="#out"/></svg></a>
+    <a class="file" id="zip" href="https://github.com/rynlorixw/Tomeki/releases/download/v2.5.0/Tomeki-Desktop-0.5.0-win-x64.zip" target="_blank" rel="noopener"><svg><use href="#windows"/></svg><span>Get the Windows ZIP<small>0.5.0 · Windows x64 · 6.9 MiB</small></span><svg><use href="#out"/></svg></a>
+    <a class="help" href="#guide">Installation guide</a>
+  </div>
+  <div id="art" hidden><p>Cover art from NAVER WEBTOON. Each title links to its original series. Artwork belongs to the respective creators and rights holders.</p><ul></ul></div>
+</dialog>
+</body>
+</html>
