@@ -249,6 +249,15 @@ private fun AboutScreen(
 			SettingsGroup(title = stringResource(R.string.tmk_about_project)) {
 				item { pos ->
 					ActionSettingsItem(
+						title = stringResource(R.string.website),
+						subtitle = stringResource(R.string.url_tomeki_website),
+						icon = R.drawable.ic_language,
+						shape = pos.shape,
+						onClick = { onOpenLink(R.string.url_tomeki_website, R.string.website) },
+					)
+				}
+				item { pos ->
+					ActionSettingsItem(
 						title = stringResource(R.string.source_code),
 						subtitle = stringResource(R.string.url_github),
 						icon = R.drawable.ic_github,

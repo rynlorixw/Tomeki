@@ -6,8 +6,7 @@
 
 [![Download Android APK](https://img.shields.io/badge/Download-Android_APK-259D68?style=for-the-badge&logo=android&logoColor=white)](https://github.com/rynlorixw/Tomeki/releases/download/v2.5.0/Tomeki-V2.5.0-debug.apk)
 [![Download Windows ZIP](https://img.shields.io/badge/Download-Windows_x64-3476B8?style=for-the-badge)](https://github.com/rynlorixw/Tomeki/releases/download/v2.5.0/Tomeki-Desktop-0.5.0-win-x64.zip)
-
-Sign in to GitHub with access to this private repository to download the builds.
+[![Tomeki website](https://img.shields.io/badge/Website-Tomeki-9E4051?style=for-the-badge&logo=cloudflarepages&logoColor=white)](https://tomekiapp.pages.dev/)
 
 [Release notes](https://github.com/rynlorixw/Tomeki/releases/tag/v2.5.0) · [SHA-256 checksums](https://github.com/rynlorixw/Tomeki/blob/v2.5.0/packages/SHA256SUMS.txt)
 
