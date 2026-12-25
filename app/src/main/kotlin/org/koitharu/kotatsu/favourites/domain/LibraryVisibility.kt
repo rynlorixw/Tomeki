@@ -41,12 +41,14 @@ data class LibraryVisibility(
 	val hiddenTypes: Set<LibraryType> = emptySet(),
 	val hiddenTitles: Set<Long> = emptySet(),
 ) {
-	fun isHidden(manga: Manga): Boolean {
+	fun isHidden(manga: Manga): Boolean = manga.id in hiddenTitles || typeOf(manga) in hiddenTypes
+
+	internal fun typeOf(manga: Manga, fallback: LibraryType = LibraryType.OTHER): LibraryType {
 		val source = manga.source.unwrap() as? ParserMangaSource
-		val sourceType = LibraryType.forSource(source)
+		val sourceType = if (source == null) fallback else LibraryType.forSource(source)
 		val adult = manga.contentRating == ContentRating.ADULT || source?.contentType == ContentType.HENTAI
 		fun tagged(name: String) = manga.tags.any { it.title.equals(name, ignoreCase = true) }
-		val type = when {
+		return when {
 			tagged("doujinshi") -> LibraryType.DOUJINSHI
 			tagged("adult manhwa") -> LibraryType.ADULT_MANHWA
 			tagged("manhua") -> LibraryType.MANHUA
@@ -57,7 +59,6 @@ data class LibraryVisibility(
 			adult && sourceType == LibraryType.MANHWA -> LibraryType.ADULT_MANHWA
 			else -> sourceType
 		}
-		return manga.id in hiddenTitles || type in hiddenTypes
 	}
 }
 

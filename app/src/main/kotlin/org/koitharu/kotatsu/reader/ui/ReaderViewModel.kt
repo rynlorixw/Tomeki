@@ -62,6 +62,9 @@ import org.koitharu.kotatsu.details.ui.pager.EmptyMangaReason
 import org.koitharu.kotatsu.download.ui.worker.DownloadWorker
 import org.koitharu.kotatsu.history.data.HistoryRepository
 import org.koitharu.kotatsu.history.domain.HistoryUpdateUseCase
+import org.koitharu.kotatsu.history.data.reachedSingleChapterEnd
+import org.koitharu.kotatsu.core.util.ext.processLifecycleScope
+import kotlinx.coroutines.launch
 import org.koitharu.kotatsu.list.domain.ReadingProgress
 import org.koitharu.kotatsu.list.domain.ReadingProgress.Companion.PROGRESS_NONE
 import org.koitharu.kotatsu.local.data.LocalStorageChanges
@@ -159,6 +162,8 @@ class ReaderViewModel @Inject constructor(
 
     val content = MutableStateFlow(ReaderContent(emptyList(), null))
     private val contentLock = Mutex()
+    @Volatile private var soleChapterId: Long? = null
+    private var completionRequested = false
 
     val pageAnimation = settings.observeAsStateFlow(
         scope = viewModelScope + Dispatchers.Default,
@@ -414,6 +419,19 @@ class ReaderViewModel @Inject constructor(
         val pages = content.value.pages
         if (lowerPos !in 0..upperPos || upperPos !in pages.indices) return
         val first = pages[lowerPos]
+        val last = pages[upperPos]
+        if (!completionRequested && upperPos == pages.lastIndex &&
+            reachedSingleChapterEnd(isIncognitoMode.value, soleChapterId, last.chapterId,
+                computePercent(last.chapterId, last.index))) {
+            getMangaOrNull()?.let { book ->
+                completionRequested = true
+                // A quick Back immediately after the final page must not cancel the status write.
+                processLifecycleScope.launch(Dispatchers.IO) {
+                    runCatchingCancellable { historyRepository.completeDoujinshi(book, last.chapterId) }
+                        .onFailure { it.printStackTraceDebug() }
+                }
+            }
+        }
         val previous = previousFirstPage
         if (first === previous && pages[upperPos].id == previousLastId && prevJob?.isActive == true) return
         // Chapter insertions can shift every adapter position. Compare page indices within a chapter.
@@ -506,6 +524,8 @@ class ReaderViewModel @Inject constructor(
                             captchaAutoResolveCoordinator.resolveIfEnabled(cf)
                     }
                     .collect { details ->
+                        // Check all branches before the reader narrows the list to one translation.
+                        soleChapterId = details.allChapters.singleOrNull()?.id
                         loadedDetails = details
                         if (mangaDetails.value == null) {
                             mangaDetails.value = details

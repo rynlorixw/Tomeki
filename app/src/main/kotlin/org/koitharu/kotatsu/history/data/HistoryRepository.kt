@@ -294,6 +294,10 @@ class HistoryRepository @Inject constructor(
 		return db.getHistoryDao().findPopularSources(limit).toMangaSources()
 	}
 
+	internal suspend fun completeDoujinshi(manga: Manga, chapterId: Long) {
+		if (!shouldSkip(manga)) db.completeSavedDoujinshi(manga.id, chapterId)
+	}
+
 	fun shouldSkip(manga: Manga): Boolean = settings.isIncognitoModeEnabled(manga.isNsfw())
 
 	fun observeShouldSkip(manga: Manga): Flow<Boolean> {
