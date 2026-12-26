@@ -39,22 +39,21 @@ Install the [.NET 9 Desktop Runtime](https://dotnet.microsoft.com/en-us/download
 
 ### Android
 
-| Library | Reader settings | Browse | Appearance |
+| Library | Reading statuses | Reader settings | Appearance |
 | :---: | :---: | :---: | :---: |
-| [![Empty library with status filters](docs/readme/screens/android-library.png)](docs/readme/screens/android-library.png) | [![Reading directions and Webtoon mode](docs/readme/screens/android-reader.png)](docs/readme/screens/android-reader.png) | [![Browse recommendations on a fresh install](docs/readme/screens/android-discover.png)](docs/readme/screens/android-discover.png) | [![Tomeki color scheme and theme options](docs/readme/screens/android-palette.png)](docs/readme/screens/android-palette.png) |
+| [![Dark library with chapter progress below each cover](docs/readme/screens/android-library.png)](docs/readme/screens/android-library.png) | [![All statuses showing how many titles are in each group](docs/readme/screens/android-status.png)](docs/readme/screens/android-status.png) | [![Page direction, Webtoon mode and zoom controls](docs/readme/screens/android-reader.png)](docs/readme/screens/android-reader.png) | [![Tomeki colors, themes and launcher icons](docs/readme/screens/android-palette.png)](docs/readme/screens/android-palette.png) |
 
 ### Windows
 
-[![Tomeki Desktop in grid view with ten sample titles](docs/readme/screens/windows-grid.png)](docs/readme/screens/windows-grid.png)
+[![Grid view with ten sample titles, collections and reading progress bars](docs/readme/screens/windows-grid.png)](docs/readme/screens/windows-grid.png)
 
-<details>
-<summary>View the same collection as a list</summary>
+| List view | Settings |
+| :---: | :---: |
+| [![Chapter progress, reading status and favorites in list view](docs/readme/screens/windows-list.png)](docs/readme/screens/windows-list.png) | [![Desktop settings with animations enabled only in Tomeki](docs/readme/screens/windows-settings.png)](docs/readme/screens/windows-settings.png) |
 
-[![Windows list view with chapter progress and reading status](docs/readme/screens/windows-list.png)](docs/readme/screens/windows-list.png)
+[View all seven screenshots](https://tomekiapp.pages.dev/#screenshots)
 
-</details>
-
-<sub>Android screenshots show a fresh installation. Windows uses the <a href="https://tomekiapp.pages.dev/">website’s sample collection</a> with fictional progress and favorites. Windows cover art comes from <a href="https://comic.naver.com/">NAVER WEBTOON</a>. All artwork belongs to its respective creators and rights holders.</sub>
+<sub>Both apps show a sample library with fictional reading progress and favorites. Cover art comes from <a href="https://comic.naver.com/">NAVER WEBTOON</a> and belongs to the respective creators and rights holders.</sub>
 
 ## Inside Tomeki
 
