@@ -157,3 +157,37 @@ document.addEventListener('keydown', e => {
     $('.menu').focus();
   }
 });
+
+// The links also open the originals without JavaScript.
+const shots = all('.shots a');
+const viewer = $('#viewer');
+const photo = viewer.querySelector('img');
+const [back, forward, closeViewer] = viewer.querySelectorAll('button');
+let current = 0;
+function showShot(index) {
+  current = (index + shots.length) % shots.length;
+  const link = shots[current];
+  const title = link.textContent.trim();
+  photo.alt = link.querySelector('img')?.alt || title;
+  photo.src = link.href;
+  photo.parentElement.href = link.href;
+  viewer.querySelector('span').textContent = title + ' (' + (current + 1) + '/' + shots.length + ')';
+  if (!viewer.open) viewer.showModal();
+}
+shots.forEach((link, i) => link.addEventListener('click', event => {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  showShot(i);
+}));
+$('#all-shots').onclick = () => showShot(0);
+$('#shot-credits').onclick = () => showDialog('credits');
+back.onclick = () => showShot(current - 1);
+forward.onclick = () => showShot(current + 1);
+closeViewer.onclick = () => viewer.close();
+viewer.addEventListener('keydown', event => {
+  if (event.key === 'ArrowLeft') back.click();
+  if (event.key === 'ArrowRight') forward.click();
+});
+viewer.addEventListener('click', event => {
+  if (event.target === viewer) viewer.close();
+});

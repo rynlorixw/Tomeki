@@ -245,3 +245,39 @@ dialog p{margin-bottom:1.35em;overflow-wrap:anywhere}
   *,*::before,*::after{animation:none!important;transition:none!important}
   .book:hover .cover img,.book:focus-visible .cover img,button:active,.solid:active{transform:none}
 }
+
+/* Screens from the sample library */
+.gallery{display:block}
+.gallery-head,.viewer-tools{display:flex;align-items:center;gap:1rem}
+.gallery-head{justify-content:space-between;margin-bottom:clamp(24px,3vw,46px)}
+.gallery-head em{display:inline}
+.gallery-head button{min-height:44px;padding:.65em 1em}
+.shots{display:grid;grid-template-columns:1fr 1fr 2.87fr;gap:clamp(14px,1.8vw,32px)}
+.shots a{display:block;text-decoration:none;cursor:zoom-in;min-width:0}
+.shots img{width:100%;height:auto;border-radius:clamp(9px,1.1vw,18px);outline:1px solid var(--rule);outline-offset:-1px}
+.shots a:hover img,.shots a:focus-visible img{outline-color:var(--rose)}
+.shots span{display:block;text-align:center;margin-top:.85em;font-size:clamp(14px,1.12vw,18px)}
+.gallery p{text-align:center;color:var(--muted);margin-top:1.5em;font-size:14px}
+#shot-credits{text-decoration:underline;text-underline-offset:.2em}
+#shot-credits:hover{color:var(--rose)}
+#viewer{width:96vw;max-width:96vw;height:96dvh;max-height:96dvh;padding:0;border:none;background:transparent}
+#viewer a{position:absolute;left:50%;top:calc(50% + 32px);transform:translate(-50%,-50%);display:block;cursor:zoom-in}
+#viewer img{width:auto;height:auto;max-width:95vw;max-height:calc(96dvh - 72px);margin:auto;border-radius:10px}
+.viewer-tools{width:min(100%,440px);margin:auto;background:var(--on-rose);border:1px solid var(--rule);border-radius:16px;padding:4px;gap:4px;height:56px}
+.viewer-tools span{flex:1;text-align:center;font-size:clamp(13px,1.5vw,16px)}
+.viewer-tools button{display:grid;place-items:center;width:44px;height:44px;border-radius:50%}
+.viewer-tools button:hover{background:var(--rule)}
+.viewer-tools button:nth-of-type(2) svg{transform:rotate(180deg)}
+body:has(#viewer[open]){overflow:hidden}
+@media(min-width:861px) and (max-width:1150px){#navigation{gap:1.2em;left:45%}}
+@media(min-width:721px) and (max-width:860px){#navigation{gap:1em;left:50%}}
+@media(max-width:720px){
+  .gallery{display:flex;flex-direction:column}
+  .gallery-head{display:contents}
+  .gallery-head button{order:2;align-self:center;margin-top:1.5em}
+  .gallery p{order:3;text-wrap:balance}
+  .shots{grid-template-columns:1fr 1fr;row-gap:24px}
+  .shots .wide{grid-column:1/-1}
+  .shots span{font-size:13px}
+  #navigation{gap:.6em;font-size:clamp(13px,3.6vw,16px)}
+}

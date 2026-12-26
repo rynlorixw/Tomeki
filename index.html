@@ -31,7 +31,7 @@
   <div class="bar">
     <a class="logo" href="#top"><img alt="" src="assets/tomeki.svg">Tomeki</a>
     <nav id="navigation" aria-label="Main">
-      <a href="#features">Features</a><a href="#guide">Guide</a><a href="#faq">FAQ</a>
+      <a href="#features">Features</a><a href="#screenshots">Screenshots</a><a href="#guide">Guide</a><a href="#faq">FAQ</a>
     </nav>
     <div class="actions">
       <a class="github" href="https://github.com/rynlorixw/Tomeki" target="_blank" rel="noopener" aria-label="Tomeki on GitHub"><svg><use href="#github"/></svg><span>GitHub</span><svg><use href="#out"/></svg></a>
@@ -105,6 +105,31 @@
       <p>Search by title, mark favorites and group series into collections. Switch between grid and list without losing your place. Click a cover to read in your preferred browser.</p>
     </div>
   </section>
+  <section id="screenshots" class="spread gallery" aria-labelledby="gallery-title">
+    <div class="gallery-head">
+      <h2 id="gallery-title">Inside <em>Tomeki.</em></h2>
+      <button class="outline" id="all-shots" aria-haspopup="dialog">View all 7 screenshots <svg aria-hidden="true"><use href="#out"/></svg></button>
+    </div>
+    <div class="shots">
+      <a href="assets/screens/android-library.png" aria-haspopup="dialog">
+        <img loading="lazy" width="840" height="1800" alt="Three-column Android library with chapter progress" src="assets/screens/android-library.png">
+        <span>Android · Library</span>
+      </a>
+      <a href="assets/screens/android-status.png" hidden>Android · Reading statuses</a>
+      <a href="assets/screens/android-reader.png" aria-haspopup="dialog">
+        <img loading="lazy" width="840" height="1800" alt="Page directions, Webtoon mode and zoom controls" src="assets/screens/android-reader.png">
+        <span>Android · Reader settings</span>
+      </a>
+      <a href="assets/screens/android-palette.png" hidden>Android · Appearance</a>
+      <a class="wide" href="assets/screens/windows-grid.png" aria-haspopup="dialog">
+        <img loading="lazy" width="1214" height="906" alt="Desktop collection with progress bars on the covers" src="assets/screens/windows-grid.png">
+        <span>Windows · Grid view</span>
+      </a>
+      <a href="assets/screens/windows-list.png" hidden>Windows · List view</a>
+      <a href="assets/screens/windows-settings.png" hidden>Windows · Settings</a>
+    </div>
+    <p>Sample library with fictional progress and favorites. <button id="shot-credits" aria-haspopup="dialog">Cover credits</button></p>
+  </section>
   <section class="spread" id="guide">
     <h2>Getting <em>started.</em></h2>
     <div class="copy">
@@ -145,6 +170,15 @@
     <a class="help" href="#guide">Installation guide</a>
   </div>
   <div id="art" hidden><p>Cover art from NAVER WEBTOON. Each title links to its original series. Artwork belongs to the respective creators and rights holders.</p><ul></ul></div>
+</dialog>
+<dialog id="viewer" aria-label="Tomeki screenshots">
+  <div class="viewer-tools">
+    <button aria-label="Previous screenshot"><svg><use href="#prev"/></svg></button>
+    <span aria-live="polite" aria-atomic="true"></span>
+    <button aria-label="Next screenshot"><svg><use href="#prev"/></svg></button>
+    <button aria-label="Close screenshots" autofocus><svg><use href="#close"/></svg></button>
+  </div>
+  <a target="_blank" rel="noopener" aria-label="Open original screenshot in a new tab"><img alt=""></a>
 </dialog>
 </body>
 </html>
