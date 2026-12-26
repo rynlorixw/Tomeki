@@ -9,6 +9,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.koitharu.kotatsu.core.exceptions.CloudFlareProtectedException
 import org.koitharu.kotatsu.parsers.exception.TooManyRequestExceptions
@@ -86,7 +87,14 @@ class BrowserActivity : BaseBrowserActivity() {
 	private val addressVisible = mutableStateOf(false)
 	private val privateMode by lazy { intent.getBooleanExtra(PRIVATE, false) || entryPoint.settings.isIncognitoModeEnabled }
 	private var privateProfile: String? = null
-	private var atHome = false
+	private var atHome by mutableStateOf(false)
+	private var tabsVisible by mutableStateOf(false)
+	private var newTabRequest by mutableIntStateOf(0)
+	private var forceNewTab = false
+	private var webFallback: String? = null
+	private var readWhenLoaded: String? = null
+	private var pendingLink: BrowserTabs.Position? = null
+	private var navigatingBack = false
 	private var resetHistory = false
 	private var lookup: Job? = null
 	private var lastAttempt: String? = null
@@ -117,7 +125,7 @@ class BrowserActivity : BaseBrowserActivity() {
 		if (atHome || resolvingUrl != null || returnUrl != null) return
 		val web = viewBinding.webView
 		val url = web.url ?: return
-		session.rememberPosition(url, web.scrollY, history)
+		session.rememberPosition(url, restore?.takeIf { it.url == url }?.scroll ?: web.scrollY, history)
 	}
 
 	private fun clearPage() {
@@ -132,6 +140,11 @@ class BrowserActivity : BaseBrowserActivity() {
 		rememberTab()
 		clearPage()
 		atHome = true
+		webFallback = null
+		readWhenLoaded = null
+		restore = null
+		pendingLink = null
+		forceNewTab = false
 		addressVisible.value = false
 		lookup?.cancel()
 		resolvingUrl = null
@@ -147,7 +160,19 @@ class BrowserActivity : BaseBrowserActivity() {
 		}
 	}
 
-	private fun showPage(url: String) {
+	private fun showPage(url: String, restoring: Boolean = false) {
+		if (!allowedPage(url)) {
+			// Don't leave the outgoing document under the newly selected tab's URL.
+			atHome = true
+			showHome()
+			return
+		}
+		viewBinding.browserHome.clearFocus()
+		ViewCompat.getWindowInsetsController(viewBinding.root)?.hide(WindowInsetsCompat.Type.ime())
+		viewBinding.webView.stopLoading()
+		pendingLink = null
+		navigatingBack = false
+		forceNewTab = false
 		atHome = false
 		resetHistory = true
 		history = session.previousPages()
@@ -155,12 +180,48 @@ class BrowserActivity : BaseBrowserActivity() {
 		viewBinding.browserHome.isVisible = false
 		viewBinding.browserControls.isVisible = true
 		viewBinding.webView.isVisible = true
-		navigate(url, restore != null)
+		navigate(url, restoring || restore != null)
+	}
+
+	@Composable
+	private fun TabSwitcher() {
+		val state by session.state.collectAsState()
+		BrowserTabSwitcher(
+			urls = state.urls, titles = state.titles, current = state.current, privateMode = privateMode,
+			dismiss = { tabsVisible = false },
+			select = { index ->
+				tabsVisible = false
+				if (index in state.urls.indices && (atHome || index != session.current)) {
+					rememberTab()
+					showPage(session.select(index))
+				}
+			},
+			close = { index ->
+				val active = index == session.current
+				val next = session.close(index)
+				if (next == null) {
+					tabsVisible = false
+					showHome()
+				} else if (active && !atHome) {
+					tabsVisible = false
+					showPage(next)
+				}
+			},
+			newTab = {
+				tabsVisible = false
+				showHome()
+				forceNewTab = true
+				searchModel.input.value = ""
+				newTabRequest++
+			},
+		)
 	}
 
 	private fun configureSmartBrowser() {
 		val web = viewBinding.webView
-		webReader = WebChapterReader(viewBinding, { entryPoint.settings.isReaderFullscreenEnabled }, { readerBars })
+		webReader = WebChapterReader(viewBinding, { entryPoint.settings.isReaderFullscreenEnabled }, { readerBars }) {
+			restore = null
+		}
 		viewBinding.toolbar.isVisible = false
 		session.connect(privateMode, prefs.getString("session", null)) { value ->
 			prefs.edit { putString("session", value) }
@@ -171,6 +232,8 @@ class BrowserActivity : BaseBrowserActivity() {
 				webReader.mode == WebChapterReader.Mode.READING -> webReader.close()
 				atHome -> closeBrowser()
 				!resetHistory && resolvingUrl == null && web.canGoBack() -> {
+					navigatingBack = true
+					pendingLink = null
 					history = history.dropLast(1)
 					web.goBack()
 				}
@@ -199,12 +262,13 @@ class BrowserActivity : BaseBrowserActivity() {
 							.putExtra(SMART, true).putExtra(PRIVATE, true))
 					},
 					open = { url ->
-						val existing = session.state.value.urls.indexOf(url)
-						if (existing >= 0) session.select(existing) else session.visit(url, true)
+						session.open(url, forceNewTab)
 						showPage(url)
 					},
-					select = { showPage(session.select(it)) },
+					onTabs = { tabsVisible = true },
+					newTabRequest = newTabRequest,
 				)
+				if (atHome && tabsVisible) TabSwitcher()
 				pendingLinks.value?.let { links ->
 					LinkIntakeDialog(
 						reviewLinks = intake::reviewLinks, addTitles = { router.showFavoriteDialog(it) },
@@ -225,6 +289,8 @@ class BrowserActivity : BaseBrowserActivity() {
 		web.webViewClient = object : BrowserClient(this) {
 			override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
 				if (atHome || url == "about:blank") return
+				if (url != webFallback) webFallback = null
+				if (url != readWhenLoaded) readWhenLoaded = null
 				clearPage()
 				mainFrame.started(url)
 				super.onPageStarted(view, url, favicon)
@@ -262,7 +328,13 @@ class BrowserActivity : BaseBrowserActivity() {
 				if (uri.scheme !in listOf("https", "http") ||
 					(blockAds && BrowserRules.blocked(uri.host.orEmpty()))) return true
 				if (!request.isForMainFrame || !request.hasGesture() || request.method != "GET") return false
-				return tryDirect(uri.toString())
+				val prior = view.url?.let { BrowserTabs.Position(it, view.scrollY) }
+				if (tryDirect(uri.toString())) {
+					if (prior != null && prior.url != uri.toString()) history = (history + prior).takeLast(12)
+					return true
+				}
+				pendingLink = prior
+				return false
 			}
 
 			override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
@@ -273,12 +345,16 @@ class BrowserActivity : BaseBrowserActivity() {
 
 			override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
 				if (atHome || url == "about:blank") return
+				if (view?.url != url) return
 				val old = session.state.value.urls.getOrNull(session.current)
-				if (!resetHistory && !isReload && old != null && old != url && resolvingUrl == null && returnUrl == null) {
-					if (history.lastOrNull()?.url != url) history = (history + BrowserTabs.Position(old, 0)).takeLast(12)
+				if (!resetHistory && !isReload && !navigatingBack && old != null && old != url && resolvingUrl == null && returnUrl == null) {
+					val prior = pendingLink?.takeIf { it.url == old } ?: BrowserTabs.Position(old, 0)
+					if (history.lastOrNull()?.url != old) history = (history + prior).takeLast(12)
 					clearPage()
 					if (url != null && !loading && !mainFrame.failed) inspect(url)
 				}
+				pendingLink = null
+				navigatingBack = false
 				if (resetHistory) {
 					view?.clearHistory()
 					resetHistory = false
@@ -295,18 +371,22 @@ class BrowserActivity : BaseBrowserActivity() {
 				super.onPageFinished(webView, url)
 				if (resolvingUrl != null || returnUrl != null || webView.url != url || BrowserRules.address(url) == null) return
 				session.visit(url)
+				val fallback = webFallback == url
+				val readNow = readWhenLoaded == url
+				webFallback = null
+				readWhenLoaded = null
 				mainFrame.finish(url)?.let { failure ->
 					if (failure != 0) Snackbar.make(webView, failure, Snackbar.LENGTH_LONG)
 						.setAction(R.string.open_in_browser) { openExternalPage(url) }.show()
 					return
 				}
 				session.record(url)
+				session.title(url, webView.title.orEmpty())
 				val position = restore
-				restore = null
-				if (position?.url == url) webView.post {
-					if (webView.url == url && !atHome) webView.scrollTo(0, position.scroll)
-				}
-				if (!addressVisible.value) inspect(url)
+				if (position?.url == url) restorePosition(position) else restore = null
+				if (fallback) tryWebReader(url, manual = readNow)
+				else if (readNow) inspect(url, manual = true, readNow = true)
+				else if (!addressVisible.value) inspect(url)
 			}
 		}
 		viewBinding.browserControls.setContent {
@@ -325,6 +405,7 @@ class BrowserActivity : BaseBrowserActivity() {
 						tabCount = tabs.size.coerceAtLeast(1),
 						privateMode = privateMode,
 						onClose = ::showHome,
+						onTabs = { tabsVisible = true },
 						onAddress = {
 							finishPendingNavigation()
 							lookup?.cancel()
@@ -334,6 +415,7 @@ class BrowserActivity : BaseBrowserActivity() {
 						onMore = { menuVisible = true },
 					)
 				}
+				if (!atHome && tabsVisible) TabSwitcher()
 				if (menuVisible) PageMenu(
 					privateMode = privateMode,
 					pinned = web.url.orEmpty() in snapshot.favorites,
@@ -360,7 +442,9 @@ class BrowserActivity : BaseBrowserActivity() {
 				if (addressVisible.value) {
 					BrowserAddress(
 						dismiss = { addressVisible.value = false },
-						tabs = tabs, current = session.current,
+						url = tabs.getOrNull(snapshot.current).orEmpty(),
+						recentQueries = if (privateMode) emptyList() else snapshot.queries,
+						rememberQuery = session::searched,
 						canLookup = searchModel.canLookup.collectAsState().value,
 						search = {
 							addressVisible.value = false
@@ -370,22 +454,6 @@ class BrowserActivity : BaseBrowserActivity() {
 						review = {
 							showHome()
 							pendingLinks.value = it
-						},
-						select = { index ->
-							addressVisible.value = false
-							if (index != session.current) {
-								rememberTab()
-								showPage(session.select(index))
-							}
-						},
-						close = { index ->
-							val selected = index == session.current
-							val next = session.close(index)
-							if (next == null) showHome()
-							else if (selected) {
-								addressVisible.value = false
-								showPage(next)
-							}
 						},
 						navigate = { target, newTab ->
 							addressVisible.value = false
@@ -401,8 +469,22 @@ class BrowserActivity : BaseBrowserActivity() {
 		}
 	}
 
+	private fun restorePosition(position: BrowserTabs.Position, remaining: Int = 8) {
+		val web = viewBinding.webView
+		web.postDelayed({
+			if (restore !== position || web.url != position.url || atHome) return@postDelayed
+			web.scrollTo(0, position.scroll)
+			if (web.scrollY < position.scroll && remaining > 0) {
+				restorePosition(position, remaining - 1)
+			} else restore = null
+		}, if (remaining == 8) 0L else 150L)
+	}
+
 	private fun navigate(target: String, restoring: Boolean = false) {
 		if (!allowedPage(target)) return
+		if (!restoring) restore = null
+		readWhenLoaded = null
+		webFallback = null
 		if (!resetHistory) {
 			val old = viewBinding.webView.url
 			if (old != null && old != target && BrowserRules.page(old) != null) {
@@ -430,17 +512,24 @@ class BrowserActivity : BaseBrowserActivity() {
 		viewBinding.webView.stopLoading()
 		super.onLoadingStateChanged(true)
 		lookup = lifecycleScope.launch {
-			val target = withTimeoutOrNull(5000L) {
+			val result = withTimeoutOrNull(5000L) {
 				withContext(Dispatchers.IO) {
-					runCatchingCancellable { smartReader.get().resolve(page, automatic = true) }.getOrNull()
+					runCatchingCancellable { smartReader.get().resolve(page, automatic = true) }
 				}
 			}
+			if (tabsVisible) snapshotFlow { tabsVisible }.first { !it }
 			lifecycle.withResumed {
 				if (resolvingUrl != url || isFinishing) return@withResumed
 				resolvingUrl = null
 				onLoadingStateChanged(false)
+				val target = result?.getOrNull()
 				if (target == null) {
-					if (allowedPage(url)) viewBinding.webView.loadUrl(url)
+					if (allowedPage(url)) {
+						// lastAttempt prevents repeating the native lookup. Still inspect the loaded
+						// chapter images once on a miss, without retrying a blocked source.
+						webFallback = url.takeIf { permitsWebReader(result?.exceptionOrNull()) }
+						viewBinding.webView.loadUrl(url)
+					}
 				} else {
 					// Delay WebView's requests until the user returns from the reader.
 					returnUrl = url
@@ -461,7 +550,8 @@ class BrowserActivity : BaseBrowserActivity() {
 
 	override fun onResume() {
 		super.onResume()
-		if (smart && hasViewBinding()) {
+		if (!hasViewBinding()) return
+		if (smart) {
 			webReader.onResume()
 			books.refreshProgress()
 		}
@@ -498,6 +588,7 @@ class BrowserActivity : BaseBrowserActivity() {
 						?: return@withTimeoutOrNull false
 					if (atHome || viewBinding.webView.url != url || mainFrame.failed) return@withTimeoutOrNull false
 					if (automatic || readNow) {
+						if (tabsVisible) snapshotFlow { tabsVisible }.first { !it }
 						if (!addressVisible.value && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) openTarget(target, url.takeUnless { details })
 					} else {
 						val manga = target.manga
@@ -523,16 +614,20 @@ class BrowserActivity : BaseBrowserActivity() {
 					}
 					else -> when {
 						readNow || (!manual && prefs.getBoolean("auto", true) && !BrowserRules.isCommentsLink(page)) ->
-							webReader.tryOpen(url, manual = readNow, allowed = {
-								!atHome && !mainFrame.failed && !addressVisible.value && !menuVisible &&
-									!entryPoint.settings.offlineMode && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-									(readNow || (prefs.getBoolean("auto", true) && viewBinding.webView.scrollY == 0))
-							}, unavailable = { message(R.string.smart_unavailable) })
+							tryWebReader(url, manual = readNow)
 						manual -> message(R.string.smart_unavailable)
 					}
 				}
 			}
 		}
+	}
+
+	private fun tryWebReader(url: String, manual: Boolean) {
+		webReader.tryOpen(url, manual, allowed = {
+			!atHome && !mainFrame.failed && !addressVisible.value && !menuVisible && !tabsVisible &&
+				!entryPoint.settings.offlineMode && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+				(manual || (prefs.getBoolean("auto", true) && viewBinding.webView.scrollY == 0))
+		}, unavailable = { message(R.string.smart_unavailable) })
 	}
 
 	private fun message(label: Int) {
@@ -586,7 +681,7 @@ class BrowserActivity : BaseBrowserActivity() {
 			}
 			lifecycleScope.launch {
 				repeatOnLifecycle(Lifecycle.State.STARTED) {
-					snapshotFlow { !imeVisible && !addressVisible.value && !menuVisible && webReader.mode == WebChapterReader.Mode.OFF }
+					snapshotFlow { !imeVisible && !addressVisible.value && !menuVisible && !tabsVisible && webReader.mode == WebChapterReader.Mode.OFF }
 						.collectLatest { allowed ->
 							books.book.collectLatest { book ->
 								browserActions.isVisible = allowed && book != null
@@ -607,6 +702,8 @@ class BrowserActivity : BaseBrowserActivity() {
 	private fun command(command: PageCommand) {
 		val web = viewBinding.webView
 		if (command == PageCommand.RELOAD && (loading || resolvingUrl != null)) {
+			webFallback = null
+			readWhenLoaded = null
 			lookup?.cancel()
 			resolvingUrl = null
 			web.stopLoading()
@@ -615,6 +712,10 @@ class BrowserActivity : BaseBrowserActivity() {
 		}
 		val url = finishPendingNavigation() ?: web.url ?: return
 		if (BrowserRules.page(url) == null) return
+		if (command == PageCommand.READER && (loading || web.url != url)) {
+			readWhenLoaded = url
+			return
+		}
 		when (command) {
 			PageCommand.FORWARD -> if (web.canGoForward()) web.goForward()
 			PageCommand.RELOAD -> if (allowedPage(url)) { lastAttempt = null; web.reload() }
@@ -648,7 +749,7 @@ class BrowserActivity : BaseBrowserActivity() {
 	}
 
 	override fun retryLimitedPage(url: String) {
-		if (smart) navigate(url) else super.retryLimitedPage(url)
+		if (!smart) super.retryLimitedPage(url) else if (atHome) showPage(url) else navigate(url)
 	}
 
 	private val pageCaption = mutableStateOf("")
@@ -675,6 +776,7 @@ class BrowserActivity : BaseBrowserActivity() {
 		setDisplayHomeAsUp(isEnabled = true, showUpAsClose = true)
 		if (smart) {
 			if (savedInstanceState == null) {
+				if (intent.data == null) newTabRequest++
 				intent.getStringExtra(PREFILL)?.takeIf { it.length <= 32768 }?.let { searchModel.input.value = it }
 				intent.removeExtra(PREFILL)
 			}
@@ -702,19 +804,11 @@ class BrowserActivity : BaseBrowserActivity() {
 			if (smart) {
 				val link = intent.dataString?.let(BrowserRules::page)?.toString()
 				if (atHome && link != null && savedInstanceState == null) {
-					session.visit(link, true)
+					session.open(link)
 					showPage(link)
 				} else if (atHome && !privateMode && savedInstanceState?.getBoolean("showPage") == true) {
 					val url = session.state.value.urls.getOrNull(session.current) ?: return@launch
-					lastAttempt = url
-					history = session.previousPages()
-					restore = session.restoredScroll(url)?.let { BrowserTabs.Position(url, it) }
-					atHome = false
-					resetHistory = true
-					viewBinding.browserHome.isVisible = false
-					viewBinding.browserControls.isVisible = true
-					viewBinding.webView.isVisible = true
-					if (allowedPage(url)) viewBinding.webView.loadUrl(url)
+					showPage(url, restoring = true)
 				}
 			} else if (savedInstanceState == null || chapterComments) {
 				val url = intent?.dataString
@@ -732,7 +826,7 @@ class BrowserActivity : BaseBrowserActivity() {
 	}
 
 	override fun onSaveInstanceState(outState: Bundle) {
-		if (smart && !privateMode) {
+		if (smart && !privateMode && hasViewBinding()) {
 			rememberTab()
 			session.checkpoint(!atHome)
 			outState.putBoolean("showPage", !atHome)
@@ -770,6 +864,9 @@ class BrowserActivity : BaseBrowserActivity() {
 	}
 
 	companion object {
+
+		internal fun permitsWebReader(error: Throwable?) = error !is SmartReader.Filtered &&
+			error !is CloudFlareProtectedException && error !is TooManyRequestExceptions
 
 		const val TITLES = "discovery_titles"
 		const val PREFILL = "smart_prefill"

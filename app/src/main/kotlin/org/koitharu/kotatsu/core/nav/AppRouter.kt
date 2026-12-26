@@ -238,11 +238,15 @@ class AppRouter private constructor(
 
     fun openDirectoriesSettings() = startActivity(MangaDirectoriesActivity::class.java)
 
-    fun openSmartPage(url: String) {
+    fun openSmartPage(url: String, source: MangaSource? = null, title: String? = null) {
         val page = org.koitharu.kotatsu.browser.BrowserRules.page(url) ?: return
-        startActivity(Intent(contextOrNull() ?: return, BrowserActivity::class.java)
+        val intent = Intent(contextOrNull() ?: return, BrowserActivity::class.java)
             .setData(page.toString().toUri())
-            .putExtra(BrowserActivity.SMART, true))
+            .putExtra(BrowserActivity.SMART, true)
+        // A title can require its source's user agent. Plain searches have no source.
+        if (source != null) intent.putExtra(KEY_SOURCE, source.name)
+        if (title != null) intent.putExtra(KEY_TITLE, title)
+        startActivity(intent)
     }
 
     fun openBrowser(url: String, source: MangaSource?, title: String?) {
@@ -637,7 +641,8 @@ class AppRouter private constructor(
             TriStateOption.DISABLED -> onConfirmed(false)
             TriStateOption.ASK -> {
                 if (!context.connectivityManager.isActiveNetworkMetered) {
-                    onConfirmed(true)
+                    // Wi-Fi is available now. Don't authorize a later switch to mobile data.
+                    onConfirmed(false)
                     return
                 }
                 val listener = DialogInterface.OnClickListener { _, which ->

@@ -343,7 +343,7 @@ private fun ExpressiveSummaryCard(
 				horizontalArrangement = Arrangement.spacedBy(8.dp),
 				verticalAlignment = Alignment.CenterVertically,
 			) {
-				if (summary.activeCount > 0) {
+				if (summary.canPause) {
 					FilledTonalButton(
 						onClick = {
 							haptic(HapticEffect.CONFIRM)

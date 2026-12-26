@@ -65,21 +65,12 @@ class RestoreViewModel @Inject constructor(
 			if (it.isChecked) it.section else null
 		}
 
-	/**
-	 * Check for inconsistent user selection
-	 * Favorites cannot be restored without categories
-	 */
 	private fun MutableMap<BackupSection, BackupSectionModel>.validate() {
-		val favorites = this[BackupSection.FAVOURITES] ?: return
-		val categories = this[BackupSection.CATEGORIES]
-		if (categories?.isChecked == true) {
-			if (!favorites.isEnabled) {
-				this[BackupSection.FAVOURITES] = favorites.copy(isEnabled = true)
-			}
-		} else {
-			if (favorites.isEnabled) {
-				this[BackupSection.FAVOURITES] = favorites.copy(isEnabled = false, isChecked = false)
-			}
+		for (section in BackupSection.entries) {
+			val parent = section.prerequisite ?: continue
+			val item = this[section] ?: continue
+			val enabled = this[parent]?.isChecked == true
+			this[section] = item.copy(isEnabled = enabled, isChecked = enabled && item.isChecked)
 		}
 	}
 }

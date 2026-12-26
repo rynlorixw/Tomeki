@@ -54,8 +54,22 @@ enum class DownloadFilter {
 	ACTIVE,
 	PAUSED,
 	FAILED,
-	COMPLETED,
+	COMPLETED;
+
+	fun matches(item: DownloadItemModel): Boolean = when (this) {
+		ALL -> true
+		ACTIVE -> item.isActive || item.isQueued
+		PAUSED -> item.canResume
+		FAILED -> item.canRetry
+		COMPLETED -> item.workState == WorkInfo.State.SUCCEEDED
+	}
 }
+
+private val DownloadItemModel.isActive: Boolean
+	get() = workState == WorkInfo.State.RUNNING && !isPaused
+
+private val DownloadItemModel.isQueued: Boolean
+	get() = workState == WorkInfo.State.ENQUEUED || workState == WorkInfo.State.BLOCKED
 
 data class DownloadsSummary(
 	val activeCount: Int = 0,
@@ -63,12 +77,53 @@ data class DownloadsSummary(
 	val pausedCount: Int = 0,
 	val failedCount: Int = 0,
 	val completedCount: Int = 0,
+	val canPause: Boolean = false,
 	val overallProgress: Float = 0f,
 	val hasIndeterminate: Boolean = false,
 	val eta: Long = -1L,
 ) {
 	val hasOngoing: Boolean
 		get() = activeCount > 0 || queuedCount > 0 || pausedCount > 0 || failedCount > 0
+}
+
+internal fun List<DownloadItemModel>.downloadSummary(): DownloadsSummary {
+	var active = 0
+	var queued = 0
+	var paused = 0
+	var failed = 0
+	var completed = 0
+	var canPause = false
+	var totalMax = 0L
+	var totalProgress = 0L
+	var maxEta = -1L
+	for (item in this) {
+		when {
+			item.isActive -> {
+				active++
+				canPause = canPause || item.canPause
+				if (!item.isIndeterminate && !item.isVerifying && item.max > 0) {
+					totalMax += item.max
+					totalProgress += item.progress.coerceIn(0, item.max)
+					if (item.eta > maxEta) maxEta = item.eta
+				}
+			}
+			item.isQueued -> queued++
+			item.canResume -> paused++
+			item.canRetry -> failed++
+			DownloadFilter.COMPLETED.matches(item) -> completed++
+		}
+	}
+	return DownloadsSummary(
+		activeCount = active,
+		queuedCount = queued,
+		pausedCount = paused,
+		failedCount = failed,
+		completedCount = completed,
+		canPause = canPause,
+		overallProgress = if (totalMax > 0L) totalProgress.toFloat() / totalMax else 0f,
+		hasIndeterminate = active > 0 && totalMax == 0L,
+		eta = maxEta,
+	)
 }
 
 @HiltViewModel
@@ -122,71 +177,18 @@ class DownloadsViewModel @Inject constructor(
 		if (list == null) {
 			emptyMap()
 		} else {
-			mapOf(
-				DownloadFilter.ALL to list.size,
-				DownloadFilter.ACTIVE to list.count { it.canPause || it.workState == WorkInfo.State.ENQUEUED || it.workState == WorkInfo.State.BLOCKED },
-				DownloadFilter.PAUSED to list.count { it.canResume },
-				DownloadFilter.FAILED to list.count { it.canRetry },
-				DownloadFilter.COMPLETED to list.count { it.workState == WorkInfo.State.SUCCEEDED || it.workState == WorkInfo.State.CANCELLED },
-			)
+			DownloadFilter.entries.associateWith { filter ->
+				if (filter == DownloadFilter.ALL) list.size else list.count(filter::matches)
+			}
 		}
 	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(5000), emptyMap())
 
 	val summary: StateFlow<DownloadsSummary> = works.map { list ->
-		if (list.isNullOrEmpty()) {
-			DownloadsSummary()
-		} else {
-			var active = 0
-			var queued = 0
-			var paused = 0
-			var failed = 0
-			var completed = 0
-			var totalMax = 0L
-			var totalProgress = 0L
-			var anyIndeterminate = false
-			var maxEta = -1L
-			for (item in list) {
-				when {
-					item.canPause -> {
-						active++
-						if (item.isIndeterminate || item.max <= 0) {
-							anyIndeterminate = true
-						} else {
-							totalMax += item.max
-							totalProgress += item.progress.coerceIn(0, item.max)
-						}
-						if (item.eta > maxEta) maxEta = item.eta
-					}
-					item.workState == WorkInfo.State.ENQUEUED || item.workState == WorkInfo.State.BLOCKED -> queued++
-					item.canResume -> paused++
-					item.canRetry -> failed++
-					else -> completed++
-				}
-			}
-			val overall = if (totalMax > 0L) (totalProgress.toFloat() / totalMax.toFloat()).coerceIn(0f, 1f) else 0f
-			DownloadsSummary(
-				activeCount = active,
-				queuedCount = queued,
-				pausedCount = paused,
-				failedCount = failed,
-				completedCount = completed,
-				overallProgress = overall,
-				hasIndeterminate = anyIndeterminate && totalMax == 0L,
-				eta = maxEta,
-			)
-		}
+		list.orEmpty().downloadSummary()
 	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(5000), DownloadsSummary())
 
 	val filteredUiItems: StateFlow<List<ListModel>?> = combine(works, selectedFilter) { list, filter ->
-		list?.filter { item ->
-			when (filter) {
-				DownloadFilter.ALL -> true
-				DownloadFilter.ACTIVE -> item.canPause || item.workState == WorkInfo.State.ENQUEUED || item.workState == WorkInfo.State.BLOCKED
-				DownloadFilter.PAUSED -> item.canResume
-				DownloadFilter.FAILED -> item.canRetry
-				DownloadFilter.COMPLETED -> item.workState == WorkInfo.State.SUCCEEDED || item.workState == WorkInfo.State.CANCELLED
-			}
-		}?.toUiList()
+		list?.filter(filter::matches)?.toUiList()
 	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(5000), null)
 
 	fun setFilter(filter: DownloadFilter) {
@@ -422,7 +424,7 @@ class DownloadsViewModel @Inject constructor(
 			chaptersDownloaded = DownloadState.getDownloadedChapters(workData),
 			isExpanded = isExpanded,
 			chapters = chapters,
-			priority = DownloadState.getPriority(workData),
+			priority = workScheduler.priorityOf(this),
 		)
 	}
 

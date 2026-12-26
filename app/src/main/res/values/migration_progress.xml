@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="migration_conflict">Current • %1$s (%2$s)\n%5$s\n\nReplacement • %3$s (%4$s)\n%6$s\n\nSwitching sources keeps both history entries. The replacement opens at its own saved position.</string>
+    <string name="migration_use_newer">Overwrite the replacement position with my newer one and merge histories</string>
+    <string name="migration_chapter_page">Chapter %1$s, page %2$d</string>
+    <string name="migration_page">Page %1$d</string>
+    <string name="migration_preview_failed">Couldn’t check the saved positions. Try again.</string>
+</resources>

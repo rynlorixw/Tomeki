@@ -53,7 +53,6 @@ import org.koitharu.kotatsu.core.nav.AppRouter
 import org.koitharu.kotatsu.core.parser.MangaDataRepository
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.prefs.TrackerDownloadStrategy
-import org.koitharu.kotatsu.core.prefs.TriStateOption
 import org.koitharu.kotatsu.core.util.ext.awaitUniqueWorkInfoByName
 import org.koitharu.kotatsu.core.util.ext.checkNotificationPermission
 import org.koitharu.kotatsu.core.util.ext.onEachIndexed
@@ -61,6 +60,8 @@ import org.koitharu.kotatsu.core.util.ext.printStackTraceDebug
 import org.koitharu.kotatsu.core.util.ext.trySetForeground
 import org.koitharu.kotatsu.download.ui.worker.DownloadTask
 import org.koitharu.kotatsu.download.ui.worker.DownloadWorker
+import org.koitharu.kotatsu.download.ui.worker.allowsUnattendedDownload
+import org.koitharu.kotatsu.favourites.data.FavouriteCategoryEntity
 import org.koitharu.kotatsu.local.data.LocalMangaRepository
 import org.koitharu.kotatsu.local.data.LocalStorageManager
 import org.koitharu.kotatsu.history.data.HistoryRepository
@@ -82,6 +83,19 @@ import javax.inject.Provider
 import kotlin.math.roundToInt
 import androidx.appcompat.R as appcompatR
 
+internal inline fun shouldAutoDownload(
+	categories: List<FavouriteCategoryEntity>,
+	libraryTracking: Boolean,
+	membership: () -> List<Long>,
+	legacyRule: () -> Boolean,
+): Boolean {
+	val selected = categories.filter { it.deletedAt == 0L && it.downloadNewChapters }
+	if (selected.isEmpty()) return legacyRule()
+	if (!libraryTracking) return false
+	val ids = membership()
+	return selected.any { it.categoryId.toLong() in ids }
+}
+
 @HiltWorker
 class TrackWorker @AssistedInject constructor(
 	@Assisted context: Context,
@@ -94,6 +108,7 @@ class TrackWorker @AssistedInject constructor(
 	private val workManager: WorkManager,
 	private val localRepositoryLazy: Lazy<LocalMangaRepository>,
 	private val downloadSchedulerLazy: Lazy<DownloadWorker.Scheduler>,
+	private val dbProvider: Provider<MangaDatabase>,
 	private val historyRepositoryLazy: Lazy<HistoryRepository>,
 	private val storageManagerLazy: Lazy<LocalStorageManager>,
 	private val mangaDataRepositoryLazy: Lazy<MangaDataRepository>,
@@ -334,12 +349,18 @@ class TrackWorker @AssistedInject constructor(
 		if (!mangaUpdates.isValid || mangaUpdates.newChapters.isEmpty()) {
 			return
 		}
-		val shouldDownload = when (settings.trackerDownloadStrategy) {
-			TrackerDownloadStrategy.DISABLED -> false
-			TrackerDownloadStrategy.DOWNLOADED -> localRepositoryLazy.get()
-				.findSavedManga(mangaUpdates.manga) != null
-
-			TrackerDownloadStrategy.RECENTLY_READ -> isReadRecently(mangaUpdates.manga)
+		val db = dbProvider.get()
+		val shouldDownload = shouldAutoDownload(
+			categories = db.getFavouriteCategoriesDao().findAll(),
+			libraryTracking = settings.allLibraryAlerts || AppSettings.TRACK_FAVOURITES in settings.trackSources,
+			membership = { db.getFavouritesDao().findCategoriesIds(mangaUpdates.manga.id) },
+		) {
+			when (settings.trackerDownloadStrategy) {
+				TrackerDownloadStrategy.DISABLED -> false
+				TrackerDownloadStrategy.DOWNLOADED -> localRepositoryLazy.get()
+					.findSavedManga(mangaUpdates.manga) != null
+				TrackerDownloadStrategy.RECENTLY_READ -> isReadRecently(mangaUpdates.manga)
+			}
 		}
 		if (!shouldDownload || !hasFreeSpaceForDownload()) {
 			return
@@ -355,7 +376,7 @@ class TrackWorker @AssistedInject constructor(
 			chaptersIds = chapters.ids().toLongArray(),
 			destination = null,
 			format = null,
-			allowMeteredNetwork = settings.allowDownloadOnMeteredNetwork != TriStateOption.DISABLED,
+			allowMeteredNetwork = settings.allowDownloadOnMeteredNetwork.allowsUnattendedDownload(),
 		)
 		downloadSchedulerLazy.get().schedule(setOf(mangaUpdates.manga to task))
 	}

@@ -18,6 +18,7 @@ internal class WebChapterReader(
     private val binding: ActivityBrowserBinding,
     private val fullscreen: () -> Boolean,
     private val bars: () -> SystemUiController,
+    private val onTouch: () -> Unit,
 ) {
     enum class Mode { OFF, READING, COMMENTS }
 
@@ -47,6 +48,7 @@ internal class WebChapterReader(
             }
         })
         web.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) onTouch()
             if (mode == Mode.READING) detector.onTouchEvent(event)
             false
         }

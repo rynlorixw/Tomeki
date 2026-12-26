@@ -37,6 +37,76 @@ class RestoreRegressionTest {
 	)
 	private val file = File.createTempFile("synthetic", ".zip", context.cacheDir)
 	private val report = RestoreReport()
+	private val manga = """{"id":42,"title":"Example","url":"/42","public_url":"https://example.org/42","cover_url":"","source":"TEST"}"""
+	private val history = "history" to """[{"manga_id":42,"created_at":1,"updated_at":2,"chapter_id":3,"page":1,"scroll":0,"manga":$manga}]"""
+
+	private suspend fun importSections(vararg entries: Pair<String, String>) {
+		ZipOutputStream(file.outputStream()).use { zip ->
+			for ((name, data) in entries) {
+				zip.putNextEntry(ZipEntry(name))
+				zip.write(data.toByteArray())
+				zip.closeEntry()
+			}
+		}
+		report.expected = inspectBackup(file).counts
+		report.applied.clear()
+		repo.restoreVerified(file, report.expected.keys, FlowCollector {}) { section, result ->
+			report.applied[section] = result.size - result.failures.size
+		}
+	}
+
+	@Test
+	fun legacyOrphanSessionsDoNotBlockHistoryOrOtherSessions() = runBlocking {
+		importSections(
+			"statistics" to """[{"manga_id":43,"started_at":10,"duration":30,"pages":4},
+				{"manga_id":42,"started_at":11,"duration":20,"pages":3}]""",
+			history,
+		)
+		assertEquals(RestoreStatus.PARTIAL, report.status)
+		assertEquals(2, report.expected[BackupSection.STATS])
+		assertEquals(1, report.applied[BackupSection.STATS])
+		assertEquals(42L, db.getHistoryDao().findAllIds().single())
+		assertEquals(42L, db.getStatsDao().getSessions(0L, emptySet()).single().mangaId)
+		db.openHelper.writableDatabase.execSQL("UPDATE history SET deleted_at = 20 WHERE manga_id = 42")
+		ZipOutputStream(file.outputStream()).use { repo.createBackup(it, null) }
+		val exported = inspectBackup(file)
+		assertTrue(BackupSection.STATS !in exported.counts && BackupSection.STATS !in exported.unreadable)
+	}
+
+	@Test
+	fun legacySessionsKeepExistingChapterCount() = runBlocking {
+		importSections(history, "statistics" to """[{"manga_id":42,"started_at":10,"duration":5,"pages":2,"chapters":3}]""")
+		importSections(history, "statistics" to """[{"manga_id":42,"started_at":10,"duration":30,"pages":4}]""")
+		val session = db.getStatsDao().getSessions(0L, emptySet()).single()
+		assertEquals(3, session.chapters)
+		assertEquals(4, session.pages)
+	}
+
+	@Test
+	fun collidingCategoryGetsItsOwnMembershipAndStableIdOnRepeatRestore() = runBlocking {
+		val favorites = "favourites" to """[{"manga_id":42,"category_id":8001,"created_at":2,"manga":$manga}]"""
+		val categories = """[{"category_id":8001,"created_at":2,"sort_key":1,"title":"Imported","download_new_chapters":true},
+			{"category_id":8002,"created_at":3,"sort_key":2,"title":"New"}]"""
+		importSections(favorites, "categories" to categories)
+		val membership = db.getFavouritesDao().findAllRaw(42L).single()
+		assertTrue(membership.categoryId > 8002L)
+		importSections(favorites, "categories" to categories.replace(""","download_new_chapters":true""", ""))
+		assertEquals(listOf("Original", "New", "Imported"), titles())
+		assertEquals(membership, db.getFavouritesDao().findAllRaw(42L).single())
+		assertTrue(db.getFavouriteCategoriesDao().find(membership.categoryId.toInt()).downloadNewChapters)
+		assertTrue(!db.getFavouriteCategoriesDao().find(8001).downloadNewChapters)
+	}
+
+	@Test
+	fun missingCategoryNeverFallsBackToUnrelatedLocalId() = runBlocking {
+		importSections(
+			"categories" to """[{"category_id":8002,"created_at":1,"sort_key":1,"title":"New"}]""",
+			"favourites" to """[{"manga_id":42,"category_id":8001,"created_at":2,"manga":$manga}]""",
+		)
+		assertEquals(RestoreStatus.PARTIAL, report.status)
+		assertEquals(0, report.applied[BackupSection.FAVOURITES])
+		assertTrue(db.getFavouritesDao().findAllRaw(42L).isEmpty())
+	}
 
 	@Before
 	fun seed() {
@@ -63,7 +133,7 @@ class RestoreRegressionTest {
 				zip.closeEntry()
 			}
 			zip.putNextEntry(ZipEntry("categories"))
-			zip.write("""[{"category_id":8001,"created_at":1,"sort_key":1,"title":"Changed"},
+			zip.write("""[{"category_id":8001,"created_at":1,"sort_key":1,"title":"Original","track":false},
 				{"category_id":8002,"created_at":1,"sort_key":2,"title":"New"}]""".toByteArray())
 			zip.closeEntry()
 		}
@@ -132,7 +202,8 @@ class RestoreRegressionTest {
 	@Test
 	fun successfulCommitReportsBothRows() = runBlocking {
 		restore()
-		assertEquals(listOf("Changed", "New"), titles())
+		assertEquals(listOf("Original", "New"), titles())
+		assertTrue(!db.getFavouriteCategoriesDao().find(8001).track)
 		assertEquals(mapOf(BackupSection.CATEGORIES to 2), report.applied)
 		assertEquals(RestoreStatus.SUCCESS, report.status)
 	}
@@ -146,6 +217,7 @@ class RestoreRegressionTest {
 		val failure = runCatching { restore() }.exceptionOrNull()
 		assertTrue(failure.toString(), failure?.message?.contains("simulated failure") == true)
 		assertEquals(listOf("Original"), titles())
+		assertTrue(db.getFavouriteCategoriesDao().find(8001).track)
 		assertTrue(report.applied.isEmpty())
 	}
 
@@ -157,13 +229,15 @@ class RestoreRegressionTest {
 		job.join()
 		assertTrue(job.isCancelled)
 		assertEquals(listOf("Original"), titles())
+		assertTrue(db.getFavouriteCategoriesDao().find(8001).track)
 		assertTrue(report.applied.isEmpty())
 	}
 
 	@Test
 	fun separateSectionFailureReportsOnlyCommittedRows() = runBlocking {
 		assertTrue(runCatching { restore(invalidIdentity = true) }.isFailure)
-		assertEquals(listOf("Changed", "New"), titles())
+		assertEquals(listOf("Original", "New"), titles())
+		assertTrue(!db.getFavouriteCategoriesDao().find(8001).track)
 		assertEquals(mapOf(BackupSection.CATEGORIES to 2), report.applied)
 		assertEquals(RestoreStatus.PARTIAL, report.status)
 	}

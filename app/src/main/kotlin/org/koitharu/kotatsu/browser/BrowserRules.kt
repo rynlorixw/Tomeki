@@ -58,6 +58,12 @@ internal object BrowserRules {
         return address(value)
     }
 
+    // Resolve only on submission. Numbers stay local unless the user selects a gallery.
+    fun browserInput(text: String): Input? = when (val input = classify(text)) {
+        is Input.Titles -> destination(input.query)?.let { Input.Page(it) } ?: input
+        else -> input
+    }
+
     fun detailsCandidate(url: HttpUrl): Boolean {
         if (!url.isHttps || url.port != 443 || chapterParent(url) != null) return false
         if (url.host.removePrefix("www.") == "nhentai.net") {

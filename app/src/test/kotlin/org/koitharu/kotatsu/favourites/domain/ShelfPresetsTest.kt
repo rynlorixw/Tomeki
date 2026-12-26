@@ -6,6 +6,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ShelfPresetsTest {
+	@Test fun downloadedSurvivesSavingAndRequiresACompatibleShelf() {
+		val onlyDownloads = ShelfPreset("Offline", downloaded = true)
+		val restored = Json.decodeFromString<ShelfPreset>(Json.encodeToString(onlyDownloads))
+		assertTrue(restored.downloaded)
+		assertTrue(restored.isAvailable(emptySet(), emptySet(), setOf("READING")))
+		assertFalse(restored.isAvailable(emptySet(), emptySet(), emptySet()))
+		assertFalse(restored.copy(status = "READING").isAvailable(emptySet(), emptySet(), setOf("READING")))
+	}
+
 	private val first = ShelfPreset("Café", setOf("Sci-fi", "Drama"), "MANGA", "test", true, "READING")
 
 	@Test fun roundTripAndDefaults() {

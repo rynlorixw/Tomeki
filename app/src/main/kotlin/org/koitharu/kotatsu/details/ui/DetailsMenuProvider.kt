@@ -120,7 +120,7 @@ class DetailsMenuProvider(
 			}
 
 			R.id.action_browser -> {
-				router.openBrowser(url = manga.publicUrl, source = manga.source, title = manga.title)
+				router.openSmartPage(manga.publicUrl, manga.source, manga.title)
 			}
 
 			R.id.action_online -> {

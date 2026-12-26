@@ -22,6 +22,7 @@ import kotlinx.coroutines.plus
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import org.koitharu.kotatsu.R
+import org.koitharu.kotatsu.local.data.LocalMangaRepository
 import org.koitharu.kotatsu.core.model.LocalMangaSource
 import org.koitharu.kotatsu.core.model.UnknownMangaSource
 import org.koitharu.kotatsu.core.model.isNsfw
@@ -70,6 +71,7 @@ class SearchViewModel @Inject constructor(
 	private val settings: AppSettings,
 	private val presetsRepository: SourcePresetsRepository,
 	private val sourceRanker: SourceRanker,
+	private val localBooks: LocalMangaRepository,
 ) : BaseViewModel() {
 
 	val query = savedStateHandle.get<String>(AppRouter.KEY_QUERY).orEmpty()
@@ -78,6 +80,8 @@ class SearchViewModel @Inject constructor(
 	private var includeDisabledSources = MutableStateFlow(false)
 	private var pinnedOnly = MutableStateFlow(false)
 	private var hideEmpty = MutableStateFlow(false)
+	val isPinnedOnly: Boolean get() = pinnedOnly.value
+	val isHideEmpty: Boolean get() = hideEmpty.value
 	private val results = MutableStateFlow<List<SearchResultsListModel>>(emptyList())
 	private val remainingSources = MutableStateFlow<List<MangaSource>>(emptyList())
 
@@ -332,10 +336,13 @@ class SearchViewModel @Inject constructor(
 	)
 
 	private suspend fun searchLocal(): SearchResultsListModel? = runCatchingCancellable {
-		searchHelperFactory.create(LocalMangaSource).invoke(query, kind)
+		val result = searchHelperFactory.create(LocalMangaSource).invoke(query, kind) ?: return@runCatchingCancellable null
+		result.copy(manga = result.manga.visibleLocalResults(
+			settings.libraryVisibility, settings.isNsfwContentDisabled, localBooks::getRemoteManga,
+		))
 	}.fold(
 		onSuccess = { result ->
-			if (!result?.manga.isNullOrEmpty()) {
+			if (result != null && result.manga.isNotEmpty()) {
 				SearchResultsListModel(
 					titleResId = 0,
 					source = LocalMangaSource,
@@ -456,7 +463,7 @@ class SearchViewModel @Inject constructor(
 				val pins = if (pinnedOnly.value) {
 					sourcesRepository.getPinnedSources().mapTo(hashSetOf()) { it.name }
 				} else null
-				return sourcesRepository.allMangaSources.filter { source ->
+				return (sourcesRepository.allMangaSources + sourcesRepository.getMihonSources()).distinctBy { it.name }.filter { source ->
 					inSearchPreset(source.name, preset.sources, pins)
 				}
 			}
@@ -466,6 +473,19 @@ class SearchViewModel @Inject constructor(
 		} else {
 			sourcesRepository.getEnabledSources()
 		}
+	}
+}
+
+internal suspend fun List<Manga>.visibleLocalResults(
+	visibility: LibraryVisibility,
+	hideAdult: Boolean,
+	original: suspend (Manga) -> Manga?,
+): List<Manga> {
+	if (!hideAdult && visibility.hiddenTitles.isEmpty() && visibility.hiddenTypes.isEmpty()) return this
+	return filter { local ->
+		if (local.id in visibility.hiddenTitles || (hideAdult && local.isNsfw())) return@filter false
+		val book = original(local) ?: local
+		!visibility.isHidden(book) && !(hideAdult && book.isNsfw())
 	}
 }
 

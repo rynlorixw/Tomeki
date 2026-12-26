@@ -28,13 +28,26 @@ constructor(
 	private val progressUpdateUseCase: ProgressUpdateUseCase,
 	private val scrobblers: Set<@JvmSuppressWildcards Scrobbler>,
 ) {
-	suspend operator fun invoke(
+	internal suspend fun previewConflict(source: Manga, target: Manga): MigrationConflict? {
+		val history = database.getHistoryDao()
+		val destination = history.find(target.id) ?: return null
+		val original = history.find(source.id) ?: return null
+		return MigrationConflict(
+			original,
+			destination,
+			mangaDataRepository.findCachedChapter(source.id, original.chapterId)?.number,
+			mangaDataRepository.findCachedChapter(target.id, destination.chapterId)?.number,
+		)
+	}
+
+	internal suspend operator fun invoke(
 		oldManga: Manga,
 		newManga: Manga,
+		useNewer: MigrationConflict? = null,
 	) {
 		Log.i(TAG, "Migration started: ${oldManga.debugRef()} -> ${newManga.debugRef()}")
 		try {
-			migrateInternal(oldManga, newManga)
+			migrateInternal(oldManga, newManga, useNewer)
 			Log.i(TAG, "Migration completed: ${oldManga.debugRef()} -> ${newManga.debugRef()}")
 		} catch (e: CancellationException) {
 			Log.d(TAG, "Migration cancelled: ${oldManga.debugRef()} -> ${newManga.debugRef()}")
@@ -48,6 +61,7 @@ constructor(
 	private suspend fun migrateInternal(
 		oldManga: Manga,
 		newManga: Manga,
+		useNewer: MigrationConflict?,
 	) {
 		Log.d(TAG, "Migration stage=load_old_details old=${oldManga.debugRef()}")
 		val oldDetails = if (oldManga.chapters.isNullOrEmpty()) {
@@ -67,10 +81,16 @@ constructor(
 		} else {
 			newManga
 		}
-		Log.d(TAG, "Migration stage=store_target target=${newDetails.debugRef()} chapters=${newDetails.chapters?.size ?: 0}")
-		mangaDataRepository.storeManga(newDetails, replaceExisting = true)
 		Log.d(TAG, "Migration stage=database_transaction oldId=${oldDetails.id} targetId=${newDetails.id}")
-		database.withTransaction {
+		val movedProgress = database.withTransaction {
+			// Read both rows under the write lock, even after a manual preview. A batch can
+			// also pick a target that received history earlier in this same run.
+			val historyDao = database.getHistoryDao()
+			val destination = historyDao.find(newDetails.id)
+			val original = historyDao.find(oldDetails.id)
+			val toMove = historyToMove(original, destination, useNewer)
+			// A refresh can remap chapter IDs. Leave an existing destination's cache intact.
+			mangaDataRepository.storeManga(newDetails, replaceExisting = destination == null || toMove != null)
 			// replace favorites
 			Log.d(TAG, "Migration stage=favorites oldId=${oldDetails.id} targetId=${newDetails.id}")
 			val favoritesDao = database.getFavouritesDao()
@@ -87,16 +107,11 @@ constructor(
 			}
 			// replace history
 			Log.d(TAG, "Migration stage=history oldId=${oldDetails.id} targetId=${newDetails.id}")
-			val historyDao = database.getHistoryDao()
-			val oldHistory = historyDao.find(oldDetails.id)
-			val newHistory =
-				if (oldHistory != null) {
-					val newHistory = makeNewHistory(oldDetails, newDetails, oldHistory)
-					database.replaceHistory(oldDetails.id, newHistory)
-					newHistory
-				} else {
-					null
-				}
+			val migrated = toMove?.let {
+				makeNewHistory(oldDetails, newDetails, it)
+			}
+			if (migrated != null) database.replaceHistory(oldDetails.id, migrated)
+			val newHistory = migrated ?: destination
 			// track
 			Log.d(TAG, "Migration stage=tracking oldId=${oldDetails.id} targetId=${newDetails.id}")
 			val tracksDao = database.getTracksDao()
@@ -122,6 +137,7 @@ constructor(
 				if (!scrobbler.isEnabled) {
 					continue
 				}
+				if (scrobbler.getScrobblingInfoOrNull(newDetails.id) != null) continue
 				val prevInfo = scrobbler.getScrobblingInfoOrNull(oldDetails.id) ?: continue
 				scrobbler.unregisterScrobbling(oldDetails.id)
 				scrobbler.linkManga(newDetails.id, prevInfo.targetId)
@@ -143,7 +159,9 @@ constructor(
 					)
 				}
 			}
+			migrated != null
 		}
+		if (!movedProgress) return
 		Log.d(TAG, "Migration stage=progress_update target=${newManga.debugRef()}")
 		progressUpdateUseCase(newManga)
 	}
@@ -226,6 +244,29 @@ constructor(
 
 	private companion object {
 		const val TAG = "SourceReplacement"
+	}
+}
+
+internal data class MigrationConflict(
+	val original: HistoryEntity,
+	val destination: HistoryEntity,
+	val originalChapter: Float?,
+	val destinationChapter: Float?,
+) {
+	val originalIsNewer: Boolean get() = original.updatedAt > destination.updatedAt
+}
+
+// A batch, a stale confirmation, or a tie must never overwrite a saved position.
+internal fun historyToMove(
+	original: HistoryEntity?,
+	destination: HistoryEntity?,
+	useNewer: MigrationConflict? = null,
+): HistoryEntity? {
+	if (original == null || original.deletedAt != 0L) return null
+	if (destination == null || destination.deletedAt != 0L) return original
+	return original.takeIf {
+		useNewer != null && useNewer.originalIsNewer &&
+			useNewer.original == original && useNewer.destination == destination
 	}
 }
 

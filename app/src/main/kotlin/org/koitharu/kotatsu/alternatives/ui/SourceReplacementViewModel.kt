@@ -20,6 +20,7 @@ import org.koitharu.kotatsu.alternatives.domain.AlternativeSourceScope
 import org.koitharu.kotatsu.alternatives.domain.AlternativeSourceScopeOptions
 import org.koitharu.kotatsu.alternatives.domain.AlternativesUseCase
 import org.koitharu.kotatsu.alternatives.domain.MigrateUseCase
+import org.koitharu.kotatsu.alternatives.domain.MigrationConflict
 import org.koitharu.kotatsu.alternatives.domain.SourceReplacementPlan
 import org.koitharu.kotatsu.alternatives.domain.SourceReplacementPlannerUseCase
 import org.koitharu.kotatsu.core.model.chaptersCount
@@ -346,7 +347,9 @@ class SourceReplacementViewModel @Inject constructor(
 		return ranked + other
 	}
 
-	fun migrate(target: Manga) {
+	internal suspend fun previewConflict(target: Manga) = migrateUseCase.previewConflict(manga, target)
+
+	internal fun migrate(target: Manga, useNewer: MigrationConflict?) {
 		if (migrationJob?.isActive == true) {
 			return
 		}
@@ -354,7 +357,7 @@ class SourceReplacementViewModel @Inject constructor(
 		migrationJob = launchLoadingJob(Dispatchers.Default) {
 			Log.i(TAG, "Applying manual replacement: ${seed.logRef()} -> ${target.logRef()}")
 			try {
-				migrateUseCase(seed, target)
+				migrateUseCase(seed, target, useNewer)
 			} catch (e: CancellationException) {
 				throw e
 			} catch (e: Throwable) {

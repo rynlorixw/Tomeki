@@ -224,6 +224,7 @@ class CaptchaHandler @Inject constructor(
 	private suspend fun buildNotification(exception: CloudFlareProtectedException): Notification {
 		val intent = AppRouter.cloudFlareResolveIntent(context, exception)
 		val discardIntent = Intent(ACTION_DISCARD)
+			.setClass(context, DiscardReceiver::class.java)
 			.putExtra(AppRouter.KEY_SOURCE, exception.source.name)
 			.setData("source://${exception.source.name}".toUri())
 		val notification = NotificationCompat.Builder(context, CHANNEL_ID)

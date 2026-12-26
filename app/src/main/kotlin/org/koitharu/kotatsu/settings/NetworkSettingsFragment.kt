@@ -81,12 +81,7 @@ class NetworkSettingsFragment :
 			try {
 				preference?.isEnabled = false
 				withContext(Dispatchers.Default) {
-					val option = when (settings.allowDownloadOnMeteredNetwork) {
-						TriStateOption.ENABLED -> true
-						TriStateOption.ASK -> return@withContext
-						TriStateOption.DISABLED -> false
-					}
-					downloadsScheduler.updateConstraints(option)
+					downloadsScheduler.updateConstraints()
 				}
 			} catch (e: Exception) {
 				e.printStackTraceDebug()

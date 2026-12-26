@@ -56,17 +56,7 @@ class ProgressUpdateUseCase @Inject constructor(
 		val pagePercent = (history.page + 1) / pagesCount.toFloat()
 		val ppc = 1f / chaptersCount
 		val result = ppc * chapterIndex + ppc * pagePercent
-		if (result != history.percent || history.chaptersCount != chaptersCount) {
-			HistoryWriteLog.progressRewrite(manga, history.percent, result, history.chaptersCount, chaptersCount)
-			database.getHistoryDao().update(
-				history.copy(
-					chapterId = chapter.id,
-					percent = result,
-					chaptersCount = chaptersCount,
-				),
-			)
-		}
-		return result
+		return saveProgress(manga, history, result, chaptersCount)
 	}
 
 	/**
@@ -97,10 +87,16 @@ class ProgressUpdateUseCase @Inject constructor(
 			// Gaining chapters legitimately lowers progress; losing them may not raise it.
 			(history.percent * history.chaptersCount / newTotal).coerceIn(0f, history.percent)
 		}
-		if (estimated != history.percent || history.chaptersCount != newTotal) {
-			HistoryWriteLog.progressRewrite(details, history.percent, estimated, history.chaptersCount, newTotal)
-			database.getHistoryDao().update(history.copy(percent = estimated, chaptersCount = newTotal))
+		return saveProgress(details, history, estimated, newTotal)
+	}
+
+	private suspend fun saveProgress(manga: Manga, history: HistoryEntity, percent: Float, chapters: Int): Float {
+		if (history.percent == percent && history.chaptersCount == chapters) return percent
+		val dao = database.getHistoryDao()
+		if (!dao.updateProgressIfCurrent(history, percent, chapters)) {
+			return dao.find(history.mangaId)?.percent ?: PROGRESS_NONE
 		}
-		return estimated
+		HistoryWriteLog.progressRewrite(manga, history.percent, percent, history.chaptersCount, chapters)
+		return percent
 	}
 }

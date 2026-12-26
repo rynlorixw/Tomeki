@@ -14,6 +14,7 @@ class CategoryBackup(
 	@SerialName("order") val order: String = ListSortOrder.NEWEST.name,
 	@SerialName("track") val track: Boolean = true,
 	@SerialName("show_in_lib") val isVisibleInLibrary: Boolean = true,
+	@SerialName("download_new_chapters") val downloadNewChapters: Boolean? = null,
 ) {
 
 	constructor(entity: FavouriteCategoryEntity) : this(
@@ -24,9 +25,10 @@ class CategoryBackup(
 		order = entity.order,
 		track = entity.track,
 		isVisibleInLibrary = entity.isVisibleInLibrary,
+		downloadNewChapters = entity.downloadNewChapters,
 	)
 
-	fun toEntity() = FavouriteCategoryEntity(
+	fun toEntity(existing: FavouriteCategoryEntity? = null) = FavouriteCategoryEntity(
 		categoryId = categoryId,
 		createdAt = createdAt,
 		sortKey = sortKey,
@@ -34,6 +36,7 @@ class CategoryBackup(
 		order = order,
 		track = track,
 		isVisibleInLibrary = isVisibleInLibrary,
+		downloadNewChapters = downloadNewChapters ?: existing?.downloadNewChapters ?: false,
 		deletedAt = 0L,
 	)
 }

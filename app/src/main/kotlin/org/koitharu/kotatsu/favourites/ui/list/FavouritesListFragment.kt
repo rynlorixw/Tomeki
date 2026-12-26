@@ -92,6 +92,11 @@ class FavouritesListFragment : MangaListFragment() {
 	): Boolean {
 		menuInflater.inflate(R.menu.mode_favourites, menu)
 		androidx.core.view.MenuCompat.setGroupDividerEnabled(menu, true)
+		if (!viewModel.canEditMembership) {
+			menu.removeItem(R.id.action_pin)
+			menu.removeItem(R.id.action_unpin)
+			menu.removeItem(R.id.action_remove)
+		}
 		menu.findItem(R.id.action_remove)?.setTitle(
 			if (categoryId == NO_ID) R.string.tmk_remove_library else R.string.tmk_remove_category,
 		)
@@ -99,6 +104,7 @@ class FavouritesListFragment : MangaListFragment() {
 	}
 
 	override fun onPrepareActionMode(controller: ListSelectionController, mode: ActionMode?, menu: Menu): Boolean {
+		if (!viewModel.canEditMembership) return super.onPrepareActionMode(controller, mode, menu)
 		val ids = selectedItemsIds
 		var pinned = 0
 		var unpinned = 0

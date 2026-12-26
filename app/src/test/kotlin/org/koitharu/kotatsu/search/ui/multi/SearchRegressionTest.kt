@@ -9,6 +9,19 @@ import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 
 class SearchRegressionTest {
+	@Test fun localCopiesRespectVisibilityAndSourceRating() = kotlinx.coroutines.runBlocking {
+		val source = ParserMangaSource("catalog", "Catalog", "en", ContentType.MANHWA)
+		val book = Manga(id = 1, title = "Test", url = "/1", publicUrl = "", source = source)
+		val local = listOf(book.copy(id = 2))
+		val hidden = LibraryVisibility(hiddenTitles = setOf(book.id))
+		assertEquals(emptyList<Manga>(), local.visibleLocalResults(hidden, false) { book })
+		assertEquals(emptyList<Manga>(), local.visibleLocalResults(LibraryVisibility(), true) {
+			book.copy(contentRating = ContentRating.ADULT)
+		})
+		assertEquals(local, local.visibleLocalResults(hidden, true) { null })
+		assertEquals(local, local.visibleLocalResults(LibraryVisibility(), false) { error("Unneeded lookup") })
+	}
+
 	@Test
 	fun pinnedOnlyIntersectsPresetWithoutEditingIt() {
 		val preset = linkedSetOf("a", "b")

@@ -14,6 +14,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.koitharu.kotatsu.core.db.MangaDatabase
 import org.koitharu.kotatsu.core.db.entity.MangaEntity
+import org.koitharu.kotatsu.favourites.data.FavouriteCategoryEntity
+import org.koitharu.kotatsu.favourites.data.FavouriteEntity
 import org.koitharu.kotatsu.history.data.HistoryEntity
 import org.koitharu.kotatsu.stats.data.StatsEntity
 
@@ -111,6 +113,64 @@ class MigratedStatsTest {
 		assertEquals(3, checkNotNull(db.getHistoryDao().find(OLD)).page)
 		db.getHistoryDao().gc(Long.MAX_VALUE)
 		assertEquals(mapOf(OLD to 180_000L), shownOnTheStatisticsScreen())
+	}
+
+	@Test
+	fun lateProgressRefreshCannotUndoReadingOrResurrectMigratedHistory() = runBlocking<Unit> {
+		val original = history(OLD)
+		store(manga(OLD, "OLD_SOURCE"), original)
+		db.getMangaDao().upsert(manga(NEW, "NEW_SOURCE"))
+		val dao = db.getHistoryDao()
+		val moved = original.copy(page = 4, scroll = 0.8f)
+		dao.update(moved)
+		assertEquals(false, dao.updateProgressIfCurrent(original, 0.9f, 11))
+		assertEquals(moved, dao.find(OLD))
+		db.withTransaction { db.replaceHistory(OLD, moved.copy(mangaId = NEW)) }
+		assertEquals(false, dao.updateProgressIfCurrent(moved, 0.9f, 11))
+		assertNull(dao.find(OLD))
+		val current = checkNotNull(dao.find(NEW))
+		assertEquals(true, dao.updateProgressIfCurrent(current, 0.9f, 11))
+		assertEquals(current.copy(percent = 0.9f, chaptersCount = 11), dao.find(NEW))
+	}
+
+	@Test
+	fun clearRecentUsesLastReadTimeAndKeepsEarlierHistory() = runBlocking<Unit> {
+		store(manga(OLD, "OLD_SOURCE"), history(OLD).copy(updatedAt = 1_999L))
+		store(manga(NEW, "NEW_SOURCE"), history(NEW).copy(updatedAt = 2_000L))
+		db.getHistoryDao().deleteAfter(2_000L)
+		assertNotNull(db.getHistoryDao().find(OLD))
+		assertNull(db.getHistoryDao().find(NEW))
+	}
+
+	@Test
+	fun removedMembershipsDoNotSuggestSourcesOrQueueTitlesOrProtectHistory() = runBlocking<Unit> {
+		store(manga(OLD, "OLD_SOURCE"), history(OLD))
+		store(manga(NEW, "NEW_SOURCE"), history(NEW))
+		db.getFavouriteCategoriesDao().upsert(
+			FavouriteCategoryEntity(
+				categoryId = 1, createdAt = 1L, sortKey = 0, title = "Reading", order = "TITLE",
+				track = false, isVisibleInLibrary = true, deletedAt = 0L,
+			),
+		)
+		val favourites = db.getFavouritesDao()
+		val historyDao = db.getHistoryDao()
+		val mangaDao = db.getMangaDao()
+		val entry = FavouriteEntity(OLD, 1L, 0, false, 500L, 0L)
+		favourites.upsert(entry)
+		favourites.upsert(entry.copy(mangaId = NEW))
+		favourites.delete(OLD)
+		assertEquals(listOf("NEW_SOURCE"), favourites.findPopularSources(10))
+		assertEquals(listOf("NEW_SOURCE"), favourites.findPopularSources(1L, 10))
+		assertEquals(1, mangaDao.findLibraryBySource("OLD_SOURCE").size)
+		historyDao.deleteNotFavorite()
+		assertNull(historyDao.find(OLD))
+		assertNotNull(historyDao.find(NEW))
+		assertEquals(listOf("NEW_SOURCE"), historyDao.findPopularSources(10))
+		assertEquals(0, mangaDao.findLibraryBySource("OLD_SOURCE").size)
+		assertEquals(0, mangaDao.searchByTitle("%Title%", "OLD_SOURCE", 10).size)
+		assertEquals(NEW, mangaDao.searchByTitle("%Title%", 10).single().manga.id)
+		historyDao.delete(NEW)
+		assertEquals(1, mangaDao.findLibraryBySource("NEW_SOURCE").size)
 	}
 
 	private suspend fun shownOnTheStatisticsScreen(): Map<Long, Long> =

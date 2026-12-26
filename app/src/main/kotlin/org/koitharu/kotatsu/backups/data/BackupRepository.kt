@@ -56,6 +56,7 @@ import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import javax.inject.Inject
@@ -118,6 +119,7 @@ class BackupRepository @Inject constructor(
     ) {
         progress?.emit(Progress.INDETERMINATE)
         var commonProgress = Progress(0, BackupSection.entries.size)
+        val exportedHistoryIds = hashSetOf<Long>()
         for (section in BackupSection.entries) {
             when (section) {
                 BackupSection.INDEX -> output.writeJsonArray(
@@ -128,7 +130,10 @@ class BackupRepository @Inject constructor(
 
                 BackupSection.HISTORY -> output.writeJsonArray(
                     section = BackupSection.HISTORY,
-                    data = database.getHistoryDao().dump().map { HistoryBackup(it) },
+                    data = database.getHistoryDao().dump().map {
+                        exportedHistoryIds.add(it.manga.id)
+                        HistoryBackup(it)
+                    },
                     serializer = serializer(),
                 )
 
@@ -179,7 +184,10 @@ class BackupRepository @Inject constructor(
 
                 BackupSection.STATS -> output.writeJsonArray(
                     section = BackupSection.STATS,
-                    data = database.getStatsDao().dumpEnabled().map { StatisticBackup(it) },
+                    // A soft-deleted history row can still have sessions. Only export
+                    // sessions whose parent actually made it into this archive.
+                    data = database.getStatsDao().dumpEnabled()
+                        .filter { it.mangaId in exportedHistoryIds }.map { StatisticBackup(it) },
                     serializer = serializer(),
                 )
 
@@ -222,16 +230,26 @@ class BackupRepository @Inject constructor(
         onSection: (BackupSection, CompositeResult) -> Unit,
     ): CompositeResult {
         val (room, separate) = sections.partition { it.inMainDatabase }
+        val categoryIds = hashMapOf<Long, Long>()
         var result = CompositeResult.EMPTY
         var completed = 0
         for (pass in listOf(room, separate)) {
             if (pass.isEmpty()) continue
             currentCoroutineContext().ensureActive()
-            ZipInputStream(file.inputStream().buffered()).use { input ->
+            ZipFile(file).use { archive ->
                 val update = FlowCollector<Progress> { step ->
                     if (!step.isIndeterminate) progress.emit(Progress(completed + step.progress, sections.size))
                 }
-                result += restoreBackup(input, pass.toSet(), update, onSection)
+                // Repacked backups need not store history/categories before their children.
+                val entries = archive.entries().asSequence().mapNotNull { entry ->
+                    BackupSection.of(entry)?.let { it to entry }
+                }.toMap()
+                result += restoreSections(pass.toSet(), update, onSection, categoryIds) { consume ->
+                    for (section in pass.sortedBy { it.prerequisite != null }) {
+                        currentCoroutineContext().ensureActive()
+                        archive.getInputStream(entries.getValue(section)).buffered().use { consume(section, it) }
+                    }
+                }
             }
             completed += pass.size
         }
@@ -243,39 +261,61 @@ class BackupRepository @Inject constructor(
         sections: Set<BackupSection>,
         progress: FlowCollector<Progress>?,
         onSection: (BackupSection, CompositeResult) -> Unit = { _, _ -> },
+    ): CompositeResult = restoreSections(sections, progress, onSection, hashMapOf()) { consume ->
+        // The platform backup agent streams archives in the original export order.
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val entry = input.nextEntry ?: break
+            val section = BackupSection.of(entry)
+            if (section != null && section in sections) consume(section, input)
+            input.closeEntry()
+        }
+    }
+
+    private suspend fun restoreSections(
+        sections: Set<BackupSection>,
+        progress: FlowCollector<Progress>?,
+        onSection: (BackupSection, CompositeResult) -> Unit,
+        categoryIds: MutableMap<Long, Long>,
+        read: suspend (suspend (BackupSection, InputStream) -> Unit) -> Unit,
     ): CompositeResult {
         progress?.emit(Progress.INDETERMINATE)
         val pending = linkedMapOf<BackupSection, CompositeResult>()
+        val restoredHistoryIds = hashSetOf<Long>()
         var result = CompositeResult.EMPTY
         suspend fun readEntries() {
             var completed = 0
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                val entry = input.nextEntry ?: break
-                val section = BackupSection.of(entry)
-                if (section == null || section !in sections) {
-                    input.closeEntry()
-                    continue
-                }
+            read { section, input ->
                 currentCoroutineContext().ensureActive()
                 val sectionResult = when (section) {
                     BackupSection.INDEX -> CompositeResult.EMPTY // useless in our case
                     BackupSection.HISTORY -> input.readJsonArray<HistoryBackup>(serializer()).restoreToDb {
                         upsertManga(it.manga)
                         getHistoryDao().upsert(it.toEntity())
+                        restoredHistoryIds.add(it.mangaId)
                     }
 
-                    BackupSection.CATEGORIES -> input.readJsonArray<CategoryBackup>(serializer()).restoreToDb {
-                        getFavouriteCategoriesDao().upsert(it.toEntity())
+                    BackupSection.CATEGORIES -> input.readJsonArray<CategoryBackup>(serializer())
+                        .restoreCategories(categoryIds)
+
+                    BackupSection.FAVOURITES -> {
+                        val context = currentCoroutineContext()
+                        input.readJsonArray<FavouriteBackup>(serializer()).filter {
+                            context.ensureActive()
+                            it.categoryId in categoryIds
+                        }.restoreToDb {
+                            upsertManga(it.manga)
+                            getFavouritesDao().upsert(it.toEntity().copy(categoryId = categoryIds.getValue(it.categoryId)))
+                        }
                     }
 
-                    BackupSection.FAVOURITES -> input.readJsonArray<FavouriteBackup>(serializer()).restoreToDb {
-                        upsertManga(it.manga)
-                        getFavouritesDao().upsert(it.toEntity())
-                    }
-
-                    BackupSection.SETTINGS -> input.readMap().let {
-                        settings.upsertAll(it)
+                    BackupSection.SETTINGS -> input.readMap().toMutableMap().let { values ->
+                        val key = AppSettings.KEY_DEFAULT_FAVOURITE_CATEGORY
+                        val oldId = values[key]?.toString()?.toLongOrNull()
+                        if (oldId != null && oldId != 0L) {
+                            values[key] = categoryIds[oldId] ?: settings.defaultFavouriteCategoryId
+                        }
+                        settings.upsertAll(values)
                         CompositeResult.success()
                     }
 
@@ -306,8 +346,19 @@ class BackupRepository @Inject constructor(
                         it.dates()?.let { dates -> getScrobblingDao().saveDates(dates) }
                     }
 
-                    BackupSection.STATS -> input.readJsonArray<StatisticBackup>(serializer()).restoreToDb {
-                        getStatsDao().upsert(it.toEntity())
+                    BackupSection.STATS -> {
+                        // Legacy archives can include sessions for omitted history. Count only
+                        // writes so the restore report shows a partial result for skipped rows.
+                        val context = currentCoroutineContext()
+                        input.readJsonArray<StatisticBackup>(serializer()).filter {
+                            context.ensureActive()
+                            it.mangaId in restoredHistoryIds
+                        }.restoreToDb {
+                            // Old archives have no chapter count. Merge those sessions
+                            // without replacing a known local count with zero.
+                            if (it.chapters == null) getStatsDao().saveSessionProgress(it.toEntity())
+                            else getStatsDao().upsert(it.toEntity())
+                        }
                     }
 
                     BackupSection.SAVED_FILTERS -> input.readJsonArray<PersistableFilter>(serializer())
@@ -341,7 +392,6 @@ class BackupRepository @Inject constructor(
                     section in independentRecords -> Unit // already reported after each durable write
                     else -> onSection(section, sectionResult)
                 }
-                input.closeEntry()
                 progress?.emit(Progress(++completed, sections.size))
             }
         }
@@ -498,6 +548,45 @@ class BackupRepository @Inject constructor(
         val tags = manga.tags.map { it.toEntity() }
         getTagsDao().upsert(tags)
         getMangaDao().upsert(manga.toEntity(), tags)
+    }
+
+    private suspend fun Sequence<CategoryBackup>.restoreCategories(ids: MutableMap<Long, Long>): CompositeResult {
+        val dao = database.getFavouriteCategoriesDao()
+        val existing = dao.findAllForSync().associateBy { it.categoryId }
+        val active = existing.values.filter { it.deletedAt == 0L }.groupBy { it.title to it.createdAt }
+        val claimed = hashSetOf<Int>()
+        val collisions = mutableListOf<CategoryBackup>()
+        val seen = hashSetOf<Int>()
+        var result = CompositeResult.EMPTY
+        for (row in this) {
+            currentCoroutineContext().ensureActive()
+            require(seen.add(row.categoryId)) { "Duplicate category ID in backup" }
+            val local = existing[row.categoryId]
+            if (row.categoryId == 0 || local != null && (local.deletedAt != 0L || local.title != row.title)) {
+                collisions.add(row)
+                continue
+            }
+            dao.upsert(row.toEntity(local))
+            claimed.add(row.categoryId)
+            ids[row.categoryId.toLong()] = row.categoryId.toLong()
+            result += CompositeResult.success()
+        }
+        // Reserve free archive IDs first. A generated ID must never displace the
+        // next category in the same backup. A repeat restore can reuse its remap.
+        for (row in collisions) {
+            currentCoroutineContext().ensureActive()
+            val previous = active[row.title to row.createdAt]?.firstOrNull { it.categoryId !in claimed }
+            val target = if (previous != null) {
+                dao.upsert(row.toEntity(previous).copy(categoryId = previous.categoryId))
+                previous.categoryId.toLong()
+            } else {
+                dao.insert(row.toEntity().copy(categoryId = 0)).also { check(it in 1L..Int.MAX_VALUE.toLong()) }
+            }
+            claimed.add(target.toInt())
+            ids[row.categoryId.toLong()] = target
+            result += CompositeResult.success()
+        }
+        return result
     }
 
     private suspend fun <T> Sequence<T>.restoreToDb(

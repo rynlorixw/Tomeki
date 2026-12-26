@@ -1,16 +1,13 @@
 package org.koitharu.kotatsu.browser
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -26,13 +23,13 @@ internal fun BrowserHeader(
     privateMode: Boolean,
     onClose: () -> Unit,
     onAddress: () -> Unit,
+    onTabs: () -> Unit,
     title: String,
     onMore: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val site = remember(url) { BrowserRules.siteLabel(url) } ?: stringResource(R.string.smart_browser)
-    val address = stringResource(R.string.smart_tabs)
-    val count = pluralStringResource(R.plurals.smart_tab_count, tabCount, tabCount)
+    val address = stringResource(R.string.tmk_page_address)
     Surface(color = colors.surface) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
@@ -44,7 +41,7 @@ internal fun BrowserHeader(
             Surface(
                 onClick = onAddress,
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                    .semantics { contentDescription = "$address, $site, $count" },
+                    .semantics { contentDescription = "$address, $site" },
                 shape = CircleShape,
                 color = colors.surfaceContainerHigh,
             ) {
@@ -63,17 +60,9 @@ internal fun BrowserHeader(
                             style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
                             maxLines = 1, overflow = TextOverflow.StartEllipsis)
                     }
-                    Box(
-                        Modifier.border(1.6.dp, colors.onSurfaceVariant, RoundedCornerShape(6.dp))
-                            .sizeIn(minWidth = 21.dp, minHeight = 21.dp).padding(horizontal = 3.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(if (tabCount > 99) "99+" else tabCount.toString(),
-                            style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                    }
                 }
             }
-            Spacer(Modifier.width(8.dp))
+            BrowserTabCounter(tabCount, onTabs)
             IconButton(onClick = onMore, modifier = Modifier.size(48.dp)) {
                 Icon(painterResource(R.drawable.ic_more_vert), stringResource(R.string.more_options))
             }

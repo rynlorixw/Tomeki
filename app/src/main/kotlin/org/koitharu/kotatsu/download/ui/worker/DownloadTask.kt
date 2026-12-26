@@ -4,6 +4,7 @@ import android.os.Parcelable
 import androidx.work.Data
 import kotlinx.parcelize.Parcelize
 import org.koitharu.kotatsu.core.prefs.DownloadFormat
+import org.koitharu.kotatsu.core.prefs.TriStateOption
 import org.koitharu.kotatsu.parsers.util.find
 import java.io.File
 
@@ -44,6 +45,7 @@ class DownloadTask(
 	fun copy(
 		isPaused: Boolean = this.isPaused,
 		priority: Int = this.priority,
+		allowMeteredNetwork: Boolean = this.allowMeteredNetwork,
 	) = DownloadTask(
 		mangaId = mangaId,
 		isPaused = isPaused,
@@ -53,6 +55,16 @@ class DownloadTask(
 		format = format,
 		allowMeteredNetwork = allowMeteredNetwork,
 		priority = priority,
+	)
+
+	internal fun rescheduled(
+		policy: TriStateOption,
+		paused: Boolean?,
+		priority: Int = this.priority,
+	) = copy(
+		isPaused = paused ?: isPaused,
+		priority = priority,
+		allowMeteredNetwork = policy.allowsUnattendedDownload(),
 	)
 
 	override fun equals(other: Any?): Boolean {
@@ -100,3 +112,6 @@ class DownloadTask(
 		private const val PRIORITY = "priority"
 	}
 }
+
+// No dialog is available to grant one-time permission for background or rescheduled work.
+internal fun TriStateOption.allowsUnattendedDownload() = this == TriStateOption.ENABLED

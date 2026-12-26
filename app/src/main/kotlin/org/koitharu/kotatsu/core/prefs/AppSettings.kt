@@ -417,8 +417,9 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 	val trackerSmartUpdateRules: Set<String>
 		get() = prefs.getStringSet(KEY_TRACKER_SMART_UPDATE, null).orEmpty()
 
-	val trackerDownloadStrategy: TrackerDownloadStrategy
+	var trackerDownloadStrategy: TrackerDownloadStrategy
 		get() = prefs.getEnumValue(KEY_TRACKER_DOWNLOAD, TrackerDownloadStrategy.DISABLED)
+		set(value) = prefs.edit { putEnumValue(KEY_TRACKER_DOWNLOAD, value) }
 
 	var isTrackerUnstuckMigrationDone: Boolean
 		get() = prefs.getBoolean(KEY_TRACKER_UNSTUCK_MIGRATION_V4, false)

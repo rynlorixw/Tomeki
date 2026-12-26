@@ -9,7 +9,18 @@ internal class TitleQueue(private val clock: () -> Long = { System.nanoTime() / 
 	private val sequence = java.util.concurrent.atomic.AtomicLong()
 	private val line = MutableStateFlow<List<Ticket>>(emptyList())
 
-	inner class Ticket(val priority: Int) {
+	inner class Ticket(priority: Int) {
+		@Volatile
+		var priority = priority
+			private set
+
+		@Synchronized fun changePriority(value: Int) {
+			priority = value
+			line.update { current ->
+				if (this !in current) current else current.take(1) + current.drop(1).sortedWith(waitingOrder)
+			}
+		}
+
 		// A resumed ticket keeps its original position among equal-priority waiters.
 		private val order = sequence.getAndIncrement()
 
@@ -29,7 +40,7 @@ internal class TitleQueue(private val clock: () -> Long = { System.nanoTime() / 
 			line.update { current ->
 				if (this in current) current
 				else current.take(1) + (current.drop(1) + this)
-					.sortedWith(compareByDescending<Ticket> { it.priority }.thenBy { it.order })
+					.sortedWith(waitingOrder)
 			}
 			return 0L
 		}
@@ -49,6 +60,8 @@ internal class TitleQueue(private val clock: () -> Long = { System.nanoTime() / 
 		fun leave() {
 			line.update { it - this }
 		}
+
+		private val waitingOrder = compareByDescending<Ticket> { it.priority }.thenBy { it.order }
 	}
 }
 

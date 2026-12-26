@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -139,7 +138,6 @@ class DownloadsSettingsFragment :
 					dozeAvailable = dozeAvailable,
 					onPickLocalManga = { router.openDirectoriesSettings() },
 					onPickLocalStorage = { router.showDirectorySelectDialog() },
-					onMeteredChanged = { updateDownloadsConstraints() },
 					onPickPagesDir = ::launchPagesDirPicker,
 					onIgnoreDoze = ::startIgnoreDoseActivity,
 					onRebuildDownloadsIndex = ::rebuildDownloadsIndex,
@@ -165,6 +163,7 @@ class DownloadsSettingsFragment :
 			AppSettings.KEY_LOCAL_STORAGE,
 			AppSettings.KEY_LOCAL_MANGA_DIRS,
 			AppSettings.KEY_PAGES_SAVE_DIR -> refreshAsync()
+			AppSettings.KEY_DOWNLOADS_METERED_NETWORK -> updateDownloadsConstraints()
 		}
 	}
 
@@ -204,12 +203,7 @@ class DownloadsSettingsFragment :
 		lifecycleScope.launch {
 			try {
 				withContext(Dispatchers.Default) {
-					val option = when (settings.allowDownloadOnMeteredNetwork) {
-						TriStateOption.ENABLED -> true
-						TriStateOption.ASK -> return@withContext
-						TriStateOption.DISABLED -> false
-					}
-					downloadsScheduler.updateConstraints(option)
+					downloadsScheduler.updateConstraints()
 				}
 			} catch (e: Exception) {
 				e.printStackTraceDebug()
@@ -502,7 +496,6 @@ private fun DownloadsScreen(
 	dozeAvailable: StateFlow<Boolean>,
 	onPickLocalManga: () -> Unit,
 	onPickLocalStorage: () -> Unit,
-	onMeteredChanged: () -> Unit,
 	onPickPagesDir: () -> Unit,
 	onIgnoreDoze: () -> Unit,
 	onRebuildDownloadsIndex: () -> Unit,
@@ -531,8 +524,6 @@ private fun DownloadsScreen(
 	)
 	var chaptersClearAuto by rememberBooleanPref(AppSettings.KEY_CHAPTERS_CLEAR_AUTO, false)
 	var pagesDirAsk by rememberBooleanPref(AppSettings.KEY_PAGES_SAVE_ASK, true)
-
-	LaunchedEffect(metered) { onMeteredChanged() }
 
 	SettingsScaffold {
 		item {

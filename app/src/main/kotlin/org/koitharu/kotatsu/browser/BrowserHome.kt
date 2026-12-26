@@ -7,13 +7,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.semantics.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.koitharu.kotatsu.parsers.model.Manga
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -42,7 +41,8 @@ internal fun BrowserHome(
     onExit: () -> Unit,
     onPrivate: () -> Unit,
     open: (String) -> Unit,
-    select: (Int) -> Unit,
+    onTabs: () -> Unit,
+    newTabRequest: Int,
 ) {
     val state by session.state.collectAsState()
     val colors = MaterialTheme.colorScheme
@@ -53,29 +53,40 @@ internal fun BrowserHome(
     val keyboard = LocalSoftwareKeyboardController.current
     val query = input.trim()
     val route = remember(query) { BrowserRules.classify(query) }
-    val links = route is BrowserRules.Input.Links
-    val address = remember(query) { BrowserRules.address(query) }
-    val gallery = if (canLookup) BrowserRules.explicitGallery(query) else null
-    val web = remember(query) { BrowserRules.destination(query) }
+    val list = rememberLazyListState()
+    var focusedRequest by remember { mutableIntStateOf(0) }
     val favorites = state.favorites.filter { canLookup || BrowserRules.siteLabel(it)?.removePrefix("www.") != "nhentai.net" }
     var error by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
+    fun searchSources(title: String) {
+        keyboard?.hide()
+        session.searched(title)
+        search(title)
+    }
     fun submit() {
         keyboard?.hide()
-        when (route) {
-            is BrowserRules.Input.Links -> review(route.text)
-            is BrowserRules.Input.Page -> open(route.url)
-            is BrowserRules.Input.Titles -> {
-                session.searched(route.query)
-                search(route.query)
+        when (val target = BrowserRules.browserInput(query)) {
+            is BrowserRules.Input.Links -> review(target.text)
+            is BrowserRules.Input.Page -> {
+                if (route is BrowserRules.Input.Titles) session.searched(query)
+                open(target.url)
             }
+            is BrowserRules.Input.Titles -> searchSources(target.query)
             null -> error = true
         }
     }
 
+    LaunchedEffect(newTabRequest) {
+        if (newTabRequest > 0) {
+            editing = false
+            error = false
+            list.scrollToItem(0)
+        }
+    }
     Surface(Modifier.fillMaxSize().imePadding(), color = colors.surface) {
         LazyColumn(
+            state = list,
             modifier = Modifier.widthIn(max = 680.dp).fillMaxHeight(),
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -85,15 +96,21 @@ internal fun BrowserHome(
                     IconButton(onClick = onExit) {
                         Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back))
                     }
-                    Text(stringResource(R.string.tomeki_browse), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    FilterChip(
-                        selected = privateMode, onClick = onPrivate,
-                        label = { Text(stringResource(if (privateMode) R.string.smart_exit_private else R.string.incognito)) },
-                        leadingIcon = { Icon(painterResource(R.drawable.ic_incognito), null, Modifier.size(19.dp)) },
-                        shape = CircleShape,
-                    )
+                    Text(stringResource(R.string.tomeki_browse), style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FilledTonalIconToggleButton(checked = privateMode, onCheckedChange = { onPrivate() }) {
+                        Icon(painterResource(R.drawable.ic_incognito),
+                            stringResource(if (privateMode) R.string.smart_exit_private else R.string.incognito))
+                    }
+                    BrowserTabCounter(state.urls.size, onTabs)
                 }
-                LaunchedEffect(focus) { focus.requestFocus() }
+                LaunchedEffect(newTabRequest) {
+                    // Scrolling the header back into view must not reopen the keyboard.
+                    if (focusedRequest == newTabRequest) return@LaunchedEffect
+                    focusedRequest = newTabRequest
+                    focus.requestFocus()
+                    if (newTabRequest > 0) keyboard?.show()
+                }
                 TextField(
                     value = input, onValueChange = { model.input.value = it.take(100000); error = false },
                     modifier = Modifier.fillMaxWidth().focusRequester(focus), singleLine = true, isError = error,
@@ -122,7 +139,8 @@ internal fun BrowserHome(
                     keyboardActions = KeyboardActions(onGo = { submit() }),
                 )
                 if (error) Text(stringResource(R.string.smart_error), color = colors.error)
-                if (query.isNotEmpty() && !links && address == null) {
+                if (route is BrowserRules.Input.Titles) {
+                    BrowserSearchOptions(query, canLookup, ::submit, ::searchSources, open)
                     if (matches.query == query) {
                         if (matches.books.isNotEmpty()) {
                             Text(stringResource(R.string.in_your_library), Modifier.padding(top = 16.dp), color = colors.primary,
@@ -148,16 +166,11 @@ internal fun BrowserHome(
                         if (matches.known.isNotEmpty()) {
                             Text(stringResource(R.string.suggested_books), Modifier.padding(top = 12.dp),
                                 color = colors.primary, style = MaterialTheme.typography.titleSmall)
-                            matches.known.forEach { name -> SearchLine(name, "") { search(name) } }
+                            matches.known.forEach { name -> SearchLine(name, "") { searchSources(name) } }
                         }
                     }
-                    if (gallery != null) TextButton(onClick = { open(gallery.toString()) }) {
-                        Text(stringResource(R.string.gallery_lookup, query.removePrefix("#")))
-                    }
-                    if (web != null || BrowserRules.explicitGallery(query) != null) TextButton(onClick = ::submit) { Text(stringResource(R.string.search_books)) }
-                    if (web != null) TextButton(onClick = { open(web) }) { Text(stringResource(R.string.web_search_action)) }
                 }
-                if (links) TextButton(onClick = ::submit) { Text(stringResource(R.string.review_many)) }
+                if (route is BrowserRules.Input.Links) TextButton(onClick = ::submit) { Text(stringResource(R.string.review_many)) }
                 if (privateMode) {
                     HomeHint(stringResource(R.string.smart_private_hint))
                     if (!isolated) HomeHint(stringResource(R.string.tmk_private_profile))
@@ -215,16 +228,6 @@ internal fun BrowserHome(
                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
-            item {
-                HomeHeading(stringResource(R.string.smart_open_tabs)) {
-                    Text(state.urls.size.toString(), style = MaterialTheme.typography.labelLarge, color = colors.primary)
-                }
-                if (state.urls.isEmpty()) HomeHint(stringResource(R.string.smart_no_tabs))
-            }
-            itemsIndexed(state.urls) { index, url ->
-                SiteRow(url, index == state.current, R.drawable.ic_language, R.string.smart_close_tab,
-                    { select(index) }, { session.close(index) })
-            }
             if (!privateMode) {
                 if (query.isBlank() && state.queries.isNotEmpty()) {
                     item {
@@ -252,7 +255,7 @@ internal fun BrowserHome(
                     if (state.recent.isEmpty()) HomeHint(stringResource(R.string.smart_no_recent))
                 }
                 items(state.recent, key = { it }) { url ->
-                    SiteRow(url, false, R.drawable.ic_history, R.string.remove, { open(url) }, { session.forget(url) })
+                    SiteRow(url, { open(url) }, { session.forget(url) })
                 }
             }
         }
@@ -286,18 +289,17 @@ private fun HomeHint(text: String) {
 }
 
 @Composable
-private fun SiteRow(url: String, selected: Boolean, icon: Int, removeLabel: Int,
-                    open: () -> Unit, remove: () -> Unit) {
+private fun SiteRow(url: String, open: () -> Unit, remove: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = if (selected) colors.secondaryContainer else colors.surfaceContainer,
+        color = colors.surfaceContainer,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Surface(onClick = open, color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Icon(painterResource(icon), null, Modifier.size(21.dp))
+                    Icon(painterResource(R.drawable.ic_history), null, Modifier.size(21.dp))
                     Spacer(Modifier.width(14.dp))
                     Column {
                         Text(BrowserRules.siteLabel(url) ?: url, style = MaterialTheme.typography.titleSmall,
@@ -307,7 +309,7 @@ private fun SiteRow(url: String, selected: Boolean, icon: Int, removeLabel: Int,
                     }
                 }
             }
-            IconButton(onClick = remove) { Icon(painterResource(R.drawable.ic_close), stringResource(removeLabel)) }
+            IconButton(onClick = remove) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.remove)) }
         }
     }
 }

@@ -136,7 +136,7 @@ abstract class HistoryDao : MangaQueryBuilder.ConditionCallback {
 	)
 	abstract suspend fun findPopularTags(limit: Int): List<TagEntity>
 
-	@Query("SELECT manga.source AS count FROM history LEFT JOIN manga ON manga.manga_id = history.manga_id GROUP BY manga.source ORDER BY COUNT(manga.source) DESC LIMIT :limit")
+	@Query("SELECT manga.source FROM history JOIN manga ON manga.manga_id = history.manga_id WHERE history.deleted_at = 0 GROUP BY manga.source ORDER BY COUNT(*) DESC LIMIT :limit")
 	abstract suspend fun findPopularSources(limit: Int): List<String>
 
 	@Query("SELECT * FROM history WHERE manga_id = :id AND deleted_at = 0")
@@ -205,6 +205,14 @@ abstract class HistoryDao : MangaQueryBuilder.ConditionCallback {
 
 	suspend fun clear() = setDeletedAtAfter(0L, System.currentTimeMillis())
 
+	// A page count can arrive long after the reader moved, cleared or migrated the
+	// position. Compare the entire snapshot under the write lock, even for timestamp ties.
+	@Transaction
+	open suspend fun updateProgressIfCurrent(snapshot: HistoryEntity, percent: Float, chapters: Int): Boolean {
+		if (find(snapshot.mangaId) != snapshot) return false
+		return update(snapshot.copy(percent = percent, chaptersCount = chapters)) == 1
+	}
+
 	suspend fun update(entity: HistoryEntity) = update(
 		mangaId = entity.mangaId,
 		page = entity.page,
@@ -235,10 +243,10 @@ abstract class HistoryDao : MangaQueryBuilder.ConditionCallback {
 	@Query("UPDATE history SET deleted_at = :deletedAt WHERE manga_id = :mangaId")
 	protected abstract suspend fun setDeletedAt(mangaId: Long, deletedAt: Long)
 
-	@Query("UPDATE history SET deleted_at = :deletedAt WHERE created_at >= :minDate AND deleted_at = 0")
+	@Query("UPDATE history SET deleted_at = :deletedAt WHERE updated_at >= :minDate AND deleted_at = 0")
 	protected abstract suspend fun setDeletedAtAfter(minDate: Long, deletedAt: Long)
 
-	@Query("UPDATE history SET deleted_at = :deletedAt WHERE deleted_at = 0 AND NOT EXISTS(SELECT * FROM favourites WHERE history.manga_id = favourites.manga_id)")
+	@Query("UPDATE history SET deleted_at = :deletedAt WHERE deleted_at = 0 AND NOT EXISTS(SELECT 1 FROM favourites WHERE history.manga_id = favourites.manga_id AND favourites.deleted_at = 0)")
 	protected abstract suspend fun setDeletedAtNotFavorite(deletedAt: Long)
 
 	@Transaction

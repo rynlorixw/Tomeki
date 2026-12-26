@@ -20,6 +20,8 @@ class SearchMenuProvider(
 
 	override fun onPrepareMenu(menu: Menu) {
 		super.onPrepareMenu(menu)
+		menu.findItem(R.id.action_filter_pinned_only)?.isChecked = viewModel.isPinnedOnly
+		menu.findItem(R.id.action_filter_hide_empty)?.isChecked = viewModel.isHideEmpty
 		menu.findItem(
 			when (viewModel.kind) {
 				SearchKind.SIMPLE -> R.id.action_kind_simple
@@ -33,13 +35,13 @@ class SearchMenuProvider(
 	override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
 		when (menuItem.itemId) {
 			R.id.action_filter_pinned_only -> {
-				menuItem.isChecked = !menuItem.isChecked
+				menuItem.isChecked = !viewModel.isPinnedOnly
 				viewModel.setPinnedOnly(menuItem.isChecked)
 				return true
 			}
 
 			R.id.action_filter_hide_empty -> {
-				menuItem.isChecked = !menuItem.isChecked
+				menuItem.isChecked = !viewModel.isHideEmpty
 				viewModel.setHideEmpty(menuItem.isChecked)
 				return true
 			}

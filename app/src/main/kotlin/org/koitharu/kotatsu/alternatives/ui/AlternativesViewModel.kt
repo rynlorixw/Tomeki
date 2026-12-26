@@ -23,6 +23,7 @@ import org.koitharu.kotatsu.alternatives.domain.AlternativeSourceScopeOptions
 import org.koitharu.kotatsu.alternatives.domain.AlternativesSearchOptions
 import org.koitharu.kotatsu.alternatives.domain.AlternativesUseCase
 import org.koitharu.kotatsu.alternatives.domain.MigrateUseCase
+import org.koitharu.kotatsu.alternatives.domain.MigrationConflict
 import org.koitharu.kotatsu.core.model.chaptersCount
 import org.koitharu.kotatsu.core.model.parcelable.ParcelableManga
 import org.koitharu.kotatsu.core.nav.AppRouter
@@ -162,13 +163,15 @@ class AlternativesViewModel @Inject constructor(
 
 	fun defaultScopeForReset(): AlternativeSourceScope = defaultSourceScope
 
-	fun migrate(target: Manga) {
+	internal suspend fun previewConflict(target: Manga) = migrateUseCase.previewConflict(manga, target)
+
+	internal fun migrate(target: Manga, useNewer: MigrationConflict?) {
 		val candidate = results.value.find { it.manga.id == target.id }
 		if (migrationJob?.isActive == true || candidate?.isMigrationEnabled != true || candidate.chaptersCount == 0) {
 			return
 		}
 		migrationJob = launchLoadingJob(Dispatchers.Default) {
-			migrateUseCase(manga, target)
+			migrateUseCase(manga, target, useNewer)
 			onMigrated.call(target)
 		}
 	}

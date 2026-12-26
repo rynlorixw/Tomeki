@@ -284,13 +284,14 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 				val status = quick.filterIsInstance<ListFilterOption.TrackingStatus>().singleOrNull()?.status
 				ShelfPresetPicker(
 					store = presets,
-					current = ShelfPreset("", selected, lens.type?.name, lens.source?.name, lens.group, status?.name),
+					current = ShelfPreset("", selected, lens.type?.name, lens.source?.name, lens.group, status?.name,
+						downloaded = ListFilterOption.Downloaded in quick),
 					ready = sourcesReady,
 				) { preset ->
 					val canUseStatus = currentShelf != null && (categoryId == NO_ID || categoryId == ID_TRACKING)
 					val statuses = if (canUseStatus) ScrobblingStatus.entries.map { it.name }.toSet() else emptySet()
 					if (!preset.isAvailable(types.map { it.name }.toSet(), sources.map { it.name }.toSet(), statuses)) {
-						val message = if (preset.status != null && !canUseStatus) R.string.tmk_shelf_status_scope
+						val message = if ((preset.status != null || preset.downloaded) && !canUseStatus) R.string.tmk_shelf_status_scope
 							else R.string.missing_source_filter
 						android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
 						false
@@ -303,7 +304,8 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 						)
 						if (canUseStatus) {
 							currentShelf?.toggleFilterOption(ListFilterOption.All)
-							preset.status?.let { currentShelf?.setFilterOption(ListFilterOption.TrackingStatus(ScrobblingStatus.valueOf(it)), true) }
+							if (preset.downloaded) currentShelf?.setFilterOption(ListFilterOption.Downloaded, true)
+							else preset.status?.let { currentShelf?.setFilterOption(ListFilterOption.TrackingStatus(ScrobblingStatus.valueOf(it)), true) }
 						}
 						true
 					}

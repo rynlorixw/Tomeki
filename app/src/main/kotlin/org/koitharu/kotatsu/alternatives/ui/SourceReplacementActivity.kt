@@ -19,7 +19,6 @@ import org.koitharu.kotatsu.core.model.getTitle
 import org.koitharu.kotatsu.core.nav.router
 import org.koitharu.kotatsu.core.ui.BaseActivity
 import org.koitharu.kotatsu.core.ui.BaseListAdapter
-import org.koitharu.kotatsu.core.ui.dialog.buildAlertDialog
 import org.koitharu.kotatsu.core.ui.list.OnListItemClickListener
 import org.koitharu.kotatsu.core.util.ext.consumeAllSystemBarsInsets
 import org.koitharu.kotatsu.core.util.ext.observe
@@ -292,24 +291,14 @@ class SourceReplacementActivity : BaseActivity<ActivityAlternativesBinding>(),
 		}
 	}
 	private fun confirmMigration(target: Manga) {
-		val source = viewModel.manga
-		buildAlertDialog(this, isCentered = true) {
-			setIcon(R.drawable.ic_replace)
-			setTitle(R.string.replace_source)
-			setMessage(
-				getString(
-					R.string.migrate_confirmation,
-					source.title,
-					source.source.getTitle(context),
-					target.title,
-					target.source.getTitle(context),
-				),
-			)
-			setNegativeButton(android.R.string.cancel, null)
-			setPositiveButton(R.string.replace) { _, _ ->
-				viewModel.migrate(target)
-			}
-		}.show()
+		confirmSourceChange(
+			source = { viewModel.manga },
+			target = target,
+			title = R.string.replace_source,
+			action = R.string.replace,
+			preview = viewModel::previewConflict,
+			migrate = viewModel::migrate,
+		)
 	}
 
 	private fun updateHeader() {

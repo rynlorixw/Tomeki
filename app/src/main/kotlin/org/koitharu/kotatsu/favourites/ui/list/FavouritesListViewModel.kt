@@ -62,6 +62,9 @@ import kotlinx.coroutines.flow.SharedFlow
 
 private const val PAGE_SIZE = 32
 
+// Tracking is a combined view, not a stored category that can be edited.
+internal fun canEditShelfMembership(categoryId: Long): Boolean = categoryId != ID_TRACKING
+
 // Each query returns a prefix (including pinned titles). Grow it geometrically
 // so traversing a big library doesn't remap every previous row every 32 books.
 internal fun nextShelfLimit(loaded: Int): Int =
@@ -82,6 +85,7 @@ class FavouritesListViewModel @Inject constructor(
 ) : MangaListViewModel(appSettings, mangaDataRepository, localStorageChanges, useFavoritesListMode = true), QuickFilterListener {
 
 	val categoryId: Long = savedStateHandle[AppRouter.KEY_ID] ?: NO_ID
+	internal val canEditMembership = canEditShelfMembership(categoryId)
 	private val quickFilter = quickFilterFactory.create(categoryId)
 	private val refreshTrigger = MutableStateFlow(Any())
 	internal val statusTabs = if (categoryId == NO_ID || categoryId == ID_TRACKING) shelfStatusTabs else emptyList()
@@ -270,6 +274,7 @@ class FavouritesListViewModel @Inject constructor(
 	}
 
 	fun setPinned(ids: Set<Long>, isPinned: Boolean) {
+		if (!canEditMembership || ids.isEmpty()) return
 		launchJob(Dispatchers.Default) {
 			repository.setPinned(ids, categoryId, isPinned)
 			onRefresh()
@@ -277,7 +282,7 @@ class FavouritesListViewModel @Inject constructor(
 	}
 
 	fun removeFromFavourites(ids: Set<Long>) {
-		if (ids.isEmpty()) {
+		if (!canEditMembership || ids.isEmpty()) {
 			return
 		}
 		launchJob(Dispatchers.Default) {

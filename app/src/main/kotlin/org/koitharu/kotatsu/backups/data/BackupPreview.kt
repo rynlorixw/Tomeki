@@ -38,7 +38,7 @@ internal data class BackupPreview(
 ) {
 	fun requireSelection(selected: Set<BackupSection>) {
 		if (selected.isEmpty() || !counts.keys.containsAll(selected) ||
-			(BackupSection.FAVOURITES in selected && BackupSection.CATEGORIES !in selected)) throw BadBackupFormatException(null)
+			selected.any { it.prerequisite?.let { parent -> parent !in selected } == true }) throw BadBackupFormatException(null)
 	}
 }
 
@@ -139,8 +139,9 @@ internal fun inspectBackup(file: File): BackupPreview {
 	} catch (e: EOFException) {
 		throw BadBackupFormatException(e)
 	}
-	if (BackupSection.CATEGORIES !in counts && counts.remove(BackupSection.FAVOURITES) != null) {
-		unreadable.add(BackupSection.FAVOURITES)
+	for (section in BackupSection.entries) {
+		val parent = section.prerequisite ?: continue
+		if (parent !in counts && counts.remove(section) != null) unreadable.add(section)
 	}
 	if (counts.isEmpty()) throw BadBackupFormatException(null)
 	return BackupPreview(counts, unreadable, date)

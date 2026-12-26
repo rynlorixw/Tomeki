@@ -149,6 +149,7 @@ abstract class BaseBrowserActivity : BaseActivity<ActivityBrowserBinding>(), Bro
 		v: View,
 		insets: WindowInsetsCompat
 	): WindowInsetsCompat {
+		if (!hasViewBinding()) return insets
 		val type = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()
 		val barsInsets = insets.getInsets(type)
 		viewBinding.browserHome.updatePadding(
@@ -169,13 +170,13 @@ abstract class BaseBrowserActivity : BaseActivity<ActivityBrowserBinding>(), Bro
 	}
 
 	override fun onPause() {
-		viewBinding.webView.onPause()
+		if (hasViewBinding()) viewBinding.webView.onPause()
 		super.onPause()
 	}
 
 	override fun onResume() {
 		super.onResume()
-		viewBinding.webView.onResume()
+		if (hasViewBinding()) viewBinding.webView.onResume()
 	}
 
 	override fun onDestroy() {

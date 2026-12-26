@@ -8,6 +8,12 @@ import org.koitharu.kotatsu.list.domain.ListFilterOption
 import org.koitharu.kotatsu.scrobbling.common.domain.model.ScrobblingStatus
 
 class ShelfPagingTest {
+    @Test fun virtualTrackingShelfCannotPinOrRemoveMemberships() {
+        assertEquals(false, canEditShelfMembership(-4L))
+        assertTrue(canEditShelfMembership(0L))
+        assertTrue(canEditShelfMembership(1L))
+    }
+
     @Test fun eachStatusHasOnePageAndDownloadsStayAccessible() {
         assertEquals(ListFilterOption.All, shelfStatusTabs.first())
         assertEquals(ListFilterOption.TrackingStatus(ScrobblingStatus.READING), shelfStatusTabs[1])

@@ -194,6 +194,7 @@ class ReaderViewModel @Inject constructor(
     val content = MutableStateFlow(ReaderContent(emptyList(), null))
     private val contentLock = Mutex()
     @Volatile private var soleChapterId: Long? = null
+    @Volatile private var offlineProgress: OfflineProgress? = null
     private var completionRequested = false
 
     val pageAnimation = settings.observeAsStateFlow(
@@ -348,7 +349,7 @@ class ReaderViewModel @Inject constructor(
         }
         val readerState = state ?: readingState.value ?: return
         historyUpdateUseCase.invokeAsync(
-            manga = getMangaOrNull() ?: return,
+            manga = offlineProgress?.book ?: getMangaOrNull() ?: return,
             readerState = readerState,
             percent = computePercent(readerState.chapterId, readerState.page),
         )
@@ -556,7 +557,11 @@ class ReaderViewModel @Inject constructor(
                     }
                     .collect { details ->
                         // Check all branches before the reader narrows the list to one translation.
-                        soleChapterId = details.allChapters.singleOrNull()?.id
+                        val cached = if (details.isLocal) {
+                            dataRepository.findMangaById(details.id, withChapters = true)?.chapters
+                        } else null
+                        offlineProgress = offlineProgressFor(details.toManga(), cached)
+                        soleChapterId = (offlineProgress?.book?.chapters ?: details.allChapters).singleOrNull()?.id
                         loadedDetails = details
                         if (mangaDetails.value == null) {
                             mangaDetails.value = details
@@ -591,7 +596,7 @@ class ReaderViewModel @Inject constructor(
                         if (!isIncognitoMode.firstNotNull()) {
                             readingState.value?.let {
                                 val percent = computePercent(it.chapterId, it.page)
-                                historyUpdateUseCase(manga, it, percent)
+                                historyUpdateUseCase(offlineProgress?.book ?: manga, it, percent)
                             }
                         }
                     }
@@ -681,11 +686,12 @@ class ReaderViewModel @Inject constructor(
 
     private fun computePercent(chapterId: Long, pageIndex: Int): Float {
         val branch = chaptersLoader.peekChapter(chapterId)?.branch
-        val chapters = mangaDetails.value?.chapters?.get(branch) ?: return PROGRESS_NONE
+        val chapters = offlineProgress?.branches?.get(branch)
+            ?: mangaDetails.value?.chapters?.get(branch) ?: return PROGRESS_NONE
         val chaptersCount = chapters.size
         val chapterIndex = chapters.indexOfFirst { x -> x.id == chapterId }
         val pagesCount = chaptersLoader.getPagesCount(chapterId)
-        if (chaptersCount == 0 || pagesCount == 0) {
+        if (chapterIndex < 0 || pagesCount <= 0) {
             return PROGRESS_NONE
         }
         val effectiveIndex = if (isChapterEnd(chapterId, pageIndex, pagesCount)) pagesCount - 1 else pageIndex

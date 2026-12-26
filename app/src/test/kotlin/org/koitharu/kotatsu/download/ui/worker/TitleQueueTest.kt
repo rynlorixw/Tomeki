@@ -10,6 +10,28 @@ import org.junit.Test
 
 class TitleQueueTest {
 	@Test
+	fun changingPriorityInPlaceReordersWaitersWithoutInterruptingCurrentTitle() = runTest {
+		val queue = TitleQueue()
+		val active = queue.Ticket(0)
+		active.awaitTurn()
+		val order = mutableListOf<Int>()
+		fun waitFor(number: Int, ticket: TitleQueue.Ticket) = launch(start = CoroutineStart.UNDISPATCHED) {
+			ticket.awaitTurn()
+			order.add(number)
+			ticket.leave()
+		}
+		val second = waitFor(2, queue.Ticket(0))
+		val promoted = queue.Ticket(0)
+		val third = waitFor(3, promoted)
+		promoted.changePriority(1)
+		assertTrue(order.isEmpty())
+		active.leave()
+		second.join()
+		third.join()
+		assertEquals(listOf(3, 2), order)
+	}
+
+	@Test
 	fun rateLimitedTitleYieldsUntilItsLongestCooldownEnds() = runTest {
 		val queue = TitleQueue { testScheduler.currentTime }
 		val first = queue.Ticket(1)

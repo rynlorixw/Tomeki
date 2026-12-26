@@ -35,6 +35,13 @@ enum class BackupSection(
 	DISMISSED("dismissed"),
 	;
 
+	internal val prerequisite: BackupSection?
+		get() = when (this) {
+			FAVOURITES -> CATEGORIES
+			STATS -> HISTORY
+			else -> null
+		}
+
 	companion object {
 
 		fun of(entry: ZipEntry): BackupSection? {

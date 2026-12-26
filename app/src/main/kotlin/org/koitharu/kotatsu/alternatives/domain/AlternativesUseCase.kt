@@ -316,7 +316,8 @@ class AlternativesUseCase @Inject constructor(
 
 	private fun getPresetSources(preset: SourcePreset): List<MangaSource> {
 		if (preset.sources.isEmpty()) return emptyList()
-		return sourcesRepository.allMangaSources.filter { it.name in preset.sources }
+		return (sourcesRepository.allMangaSources + sourcesRepository.getMihonSources())
+			.distinctBy { it.name }.filter { it.name in preset.sources }
 	}
 
 	private fun MangaSource.hasSameLanguageAs(ref: MangaSource): Boolean {

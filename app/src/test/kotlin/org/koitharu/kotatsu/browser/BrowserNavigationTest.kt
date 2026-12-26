@@ -65,7 +65,7 @@ class BrowserNavigationTest {
 
     private fun page(value: String) = requireNotNull(BrowserRules.page(value))
 
-    @Test fun goIsAlwaysTitleSearchUnlessThereIsAnAddress() {
+    @Test fun typingClassifiesTextWithoutSendingItToTheWeb() {
         for (title in listOf("A volume", "12345", "#12345", "美しい物語", "Part 1 & 2")) {
             assertEquals(BrowserRules.Input.Titles(title), BrowserRules.classify("  $title  "))
         }
@@ -73,6 +73,77 @@ class BrowserNavigationTest {
         val pasted = "https://books.example/1\nhttps://books.example/2"
         assertEquals(BrowserRules.Input.Links(pasted), BrowserRules.classify(pasted))
         assertNull(BrowserRules.classify("https://books.example/1\nhttps://guest:secret@books.example/2"))
+    }
+
+    @Test fun goSearchesTheWebButNeverTurnsCodesOrLinkListsIntoQueries() {
+        for (query in listOf("A volume", "美しい物語", "Part 1 & 2")) {
+            val result = BrowserRules.browserInput(" $query ") as BrowserRules.Input.Page
+            assertEquals("duckduckgo.com", page(result.url).host)
+            assertEquals(query, page(result.url).queryParameter("q"))
+        }
+        for (code in listOf("12345", "#12345")) {
+            assertEquals(BrowserRules.Input.Titles(code), BrowserRules.browserInput(code))
+        }
+        val links = "https://one.example/\nhttps://two.example/"
+        assertEquals(BrowserRules.Input.Links(links), BrowserRules.browserInput(links))
+        assertEquals(BrowserRules.Input.Page("https://books.example/a"), BrowserRules.browserInput("books.example/a"))
+        assertNull(BrowserRules.browserInput("https://user:password@books.example/"))
+    }
+
+    @Test fun unknownChaptersCanUseImagesButFilteredOrChallengedPagesCannot() {
+        val url = "https://www.toongod.org/webtoon/sample/chapter-1/"
+        assertTrue(BrowserRules.canOpenDirectly(page(url)))
+        assertFalse(BrowserRules.canOpenDirectly(page(url + "#comments")))
+        assertTrue(BrowserActivity.permitsWebReader(null))
+        assertTrue(BrowserActivity.permitsWebReader(java.io.IOException()))
+        assertFalse(BrowserActivity.permitsWebReader(SmartReader.Filtered()))
+        assertFalse(BrowserActivity.permitsWebReader(
+            org.koitharu.kotatsu.parsers.exception.TooManyRequestExceptions(url, 0L)))
+        assertFalse(BrowserActivity.permitsWebReader(
+            org.koitharu.kotatsu.core.exceptions.CloudFlareProtectedException(url, null, okhttp3.Headers.Builder().build())))
+    }
+
+    @Test fun newTabKeepsDuplicateAddressesIndependentAndClosingOthersPreservesSelection() {
+        val tabs = BrowserTabs(SavedStateHandle())
+        var disk = ""
+        tabs.connect(false, null) { disk = it }
+        val url = "https://books.example/chapter-1"
+        tabs.open(url)
+        tabs.title(url, "Original chapter")
+        tabs.rememberPosition(url, 578, emptyList())
+        tabs.open(url)
+        assertEquals(1, tabs.state.value.urls.size)
+        tabs.open(url, forceNew = true)
+        assertNull(tabs.restoredScroll(url))
+        tabs.title(url, "Second copy")
+        tabs.rememberPosition(url, 143, emptyList())
+        assertEquals(listOf("Original chapter", "Second copy"), tabs.state.value.titles)
+        assertEquals(578, tabs.restoredScroll(tabs.select(0)))
+        assertEquals(143, tabs.restoredScroll(tabs.select(1)))
+        tabs.close(0)
+        assertEquals(0, tabs.current)
+        assertEquals(143, tabs.restoredScroll(url))
+        assertEquals(listOf("Second copy"), tabs.state.value.titles)
+        assertFalse(disk.contains("Second copy"))
+        tabs.visit("https://other.example/")
+        tabs.title(url, "Late callback")
+        assertEquals(listOf(""), tabs.state.value.titles)
+        assertNull(tabs.restoredScroll(url))
+        assertNull(tabs.close(0))
+        assertTrue(tabs.state.value.titles.isEmpty())
+    }
+
+    @Test fun scrollOffsetsSurviveManyTabsAndIndexShifts() {
+        val tabs = BrowserTabs(SavedStateHandle())
+        repeat(20) {
+            val url = "https://example.org/$it"
+            tabs.open(url)
+            tabs.rememberPosition(url, it + 25, emptyList())
+        }
+        tabs.close(1)
+        assertEquals(25, tabs.restoredScroll(tabs.select(0)))
+        assertEquals(27, tabs.restoredScroll(tabs.select(1)))
+        assertEquals(44, tabs.restoredScroll(tabs.select(18)))
     }
 
     @Test fun invalidPageNeverFallsThroughToSearch() {

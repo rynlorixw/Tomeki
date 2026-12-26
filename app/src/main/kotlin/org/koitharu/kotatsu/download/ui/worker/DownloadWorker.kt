@@ -97,6 +97,7 @@ import org.koitharu.kotatsu.reader.domain.PageLoader
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
@@ -136,15 +137,17 @@ class DownloadWorker @AssistedInject constructor(
 		if (settings.offlineMode) return Result.retry()
 		setForeground(getForegroundInfo())
 		val manga = mangaDataRepository.findMangaById(task.mangaId, withChapters = true) ?: return Result.failure()
-		publishState(
-			DownloadState(
-				manga = manga,
-				isIndeterminate = true,
-				priority = task.priority,
-				isQueued = true,
-			).also { lastPublishedState = it },
-		)
+		liveTickets[id] = ticket
 		return try {
+			publishState(
+				DownloadState(
+					manga = manga,
+					isIndeterminate = true,
+					priority = task.priority,
+					isPaused = task.isPaused,
+					isQueued = !task.isPaused,
+				).also { lastPublishedState = it },
+			)
 			val pausingHandle = PausingHandle()
 			if (task.isPaused) {
 				pausingHandle.pause()
@@ -172,6 +175,7 @@ class DownloadWorker @AssistedInject constructor(
 				).toWorkData(),
 			)
 		} finally {
+			liveTickets.remove(id, ticket)
 			ticket.leave()
 			notificationManager.cancel(id.hashCode())
 		}
@@ -577,6 +581,7 @@ class DownloadWorker @AssistedInject constructor(
 		@ApplicationContext private val context: Context,
 		private val mangaDataRepository: MangaDataRepository,
 		private val workManager: WorkManager,
+		private val settings: AppSettings,
 	) {
 
 		fun observeWorks(): Flow<List<WorkInfo>> = workManager
@@ -595,11 +600,10 @@ class DownloadWorker @AssistedInject constructor(
 			return workManager.getWorkInputData(workId)?.let { DownloadTask(it) }
 		}
 
-		// Failed workers have no broadcast receiver. Recreate the task with its original
-		// chapter selection, network constraints and destination before dropping the old row.
+		// Retain the selection and destination, but always re-read the current network policy.
 		suspend fun retry(id: UUID) {
 			if (workManager.awaitWorkInfoById(id)?.state != WorkInfo.State.FAILED) return
-			val task = getTask(id)?.copy(isPaused = false) ?: return
+			val task = getTask(id)?.rescheduled(settings.allowDownloadOnMeteredNetwork, paused = false) ?: return
 			workManager.enqueueUniqueWork("retry-$id", ExistingWorkPolicy.KEEP, request(task)).await()
 			workManager.deleteWork(id)
 		}
@@ -643,35 +647,37 @@ class DownloadWorker @AssistedInject constructor(
 			workManager.deleteWorks(successfulWorks.mapToSet { it.id })
 		}
 
-		suspend fun updateConstraints(allowMeteredNetwork: Boolean) {
-			val constraints = createConstraints(allowMeteredNetwork)
+		suspend fun updateConstraints() {
 			val works = workManager.awaitWorkInfosByTag(TAG)
 			for (work in works) {
-				if (work.state.isFinished) {
-					continue
-				}
-				val input = getTask(work.id) ?: continue
-				val request = OneTimeWorkRequestBuilder<DownloadWorker>()
-					.setInputData(input.toData())
-					.setConstraints(constraints)
-					.addTag(TAG)
-					.setId(work.id)
-					.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-					.build()
-				workManager.awaitUpdateWork(request)
+				if (!work.state.isFinished) updateTask(work)
 			}
 		}
 
 		suspend fun setPriority(id: UUID, priority: Int) {
-			val task = getTask(id) ?: return
-			if (task.priority == priority) return
-			val updated = task.copy(priority = priority)
-			workManager.cancelWorkById(id).await()
-			workManager.deleteWork(id)
-			workManager.enqueue(request(updated)).await()
+			val work = workManager.awaitWorkInfoById(id) ?: return
+			if (work.state.isFinished) return
+			updateTask(work, priority)
 		}
 
-		private fun request(task: DownloadTask): androidx.work.OneTimeWorkRequest {
+		private suspend fun updateTask(work: WorkInfo, priority: Int? = null) {
+			val task = getTask(work.id) ?: return
+			val updated = task.rescheduled(
+				policy = settings.allowDownloadOnMeteredNetwork,
+				paused = work.progress.takeIf { work.state == WorkInfo.State.RUNNING && it != Data.EMPTY }
+					?.let { DownloadState.isPaused(it) },
+				priority = priority ?: task.priority,
+			)
+			// updateWork keeps the ID, progress and pause receiver. A running worker retains
+			// its original input until the next run, so reorder its live ticket as well.
+			workManager.awaitUpdateWork(request(updated, work.id))
+			if (priority != null) liveTickets[work.id]?.changePriority(priority)
+		}
+
+		fun priorityOf(work: WorkInfo): Int =
+			if (TAG_HIGH_PRIORITY in work.tags) DownloadTask.PRIORITY_HIGH else DownloadTask.PRIORITY_NORMAL
+
+		private fun request(task: DownloadTask, id: UUID? = null): androidx.work.OneTimeWorkRequest {
 			val builder = OneTimeWorkRequestBuilder<DownloadWorker>()
 				.setConstraints(createConstraints(task.allowMeteredNetwork))
 				.addTag(TAG)
@@ -679,6 +685,7 @@ class DownloadWorker @AssistedInject constructor(
 				.setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS)
 				.setInputData(task.toData())
 				.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+			if (id != null) builder.setId(id)
 			if (task.priority > DownloadTask.PRIORITY_NORMAL) builder.addTag(TAG_HIGH_PRIORITY)
 			return builder.build()
 		}
@@ -700,6 +707,7 @@ class DownloadWorker @AssistedInject constructor(
 	private companion object {
 
 		val titleQueue = TitleQueue()
+		val liveTickets = ConcurrentHashMap<UUID, TitleQueue.Ticket>()
 		const val TAG = "download"
 		const val TAG_HIGH_PRIORITY = "download_high_priority"
 	}

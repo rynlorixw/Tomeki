@@ -17,9 +17,11 @@ internal data class ShelfPreset(
 	val source: String? = null,
 	val group: Boolean = false,
 	val status: String? = null,
+	val downloaded: Boolean = false,
 ) {
 	fun isAvailable(types: Set<String>, sources: Set<String>, statuses: Set<String>): Boolean =
-		(type == null || type in types) && (source == null || source in sources) && (status == null || status in statuses)
+		(!downloaded || (statuses.isNotEmpty() && status == null)) &&
+			(type == null || type in types) && (source == null || source in sources) && (status == null || status in statuses)
 }
 
 internal fun normalizePresetName(value: String): String =
@@ -45,7 +47,7 @@ internal class ShelfPresets(private val prefs: SharedPreferences, private val le
 				prefs.getString("previous_name", null) ?: legacyName,
 				prefs.getStringSet("genres", emptySet()).orEmpty().toSet(),
 				prefs.getString("type", null), prefs.getString("source", null), prefs.getBoolean("group", false),
-				prefs.getString("previous_status", null),
+				prefs.getString("previous_status", null), prefs.getBoolean("previous_downloaded", false),
 			)
 		}
 		for ((key, raw) in prefs.all) {
@@ -63,11 +65,11 @@ internal class ShelfPresets(private val prefs: SharedPreferences, private val le
 		val edit = prefs.edit()
 		if (id == legacy) {
 			if (after == null) {
-				for (key in listOf("genres", "type", "source", "group", "previous_name", "previous_status")) edit.remove(key)
+				for (key in listOf("genres", "type", "source", "group", "previous_name", "previous_status", "previous_downloaded")) edit.remove(key)
 			} else {
 				edit.putString("previous_name", after.name).putStringSet("genres", after.genres.toSet())
 					.putString("type", after.type).putString("source", after.source).putBoolean("group", after.group)
-					.putString("previous_status", after.status)
+					.putString("previous_status", after.status).putBoolean("previous_downloaded", after.downloaded)
 			}
 		} else if (after == null) {
 			edit.remove(requireNotNull(id))

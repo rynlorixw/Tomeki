@@ -1,6 +1,7 @@
 <resources>
     <string name="smart_browser">Smart Browser</string>
-    <string name="smart_address">Search titles or paste a link</string>
+    <string name="smart_address">Search or enter URL</string>
+    <string name="smart_open_in_new_tab">Open in new tab</string>
     <string name="smart_error">Enter keywords, a valid website or a gallery code.</string>
     <string name="smart_home">Browser home</string>
     <string name="smart_pin">Bookmark page</string>

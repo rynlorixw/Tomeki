@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.plus
 import org.koitharu.kotatsu.core.prefs.AppSettings
+import org.koitharu.kotatsu.core.prefs.TrackerDownloadStrategy
 import org.koitharu.kotatsu.core.ui.BaseViewModel
 import org.koitharu.kotatsu.favourites.domain.FavouritesRepository
 import javax.inject.Inject
@@ -34,6 +35,8 @@ class TrackerSettingsViewModel @Inject constructor(
 	fun setNewChaptersDownloadCategories(ids: Set<Long>) {
 		launchJob(Dispatchers.Default) {
 			favouritesRepository.setNewChaptersDownloadCategories(ids)
+			// Clearing the last selected category must not reactivate a legacy global rule.
+			settings.trackerDownloadStrategy = TrackerDownloadStrategy.DISABLED
 		}
 	}
 }
