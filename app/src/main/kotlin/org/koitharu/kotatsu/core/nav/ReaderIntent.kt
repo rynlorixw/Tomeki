@@ -29,6 +29,11 @@ value class ReaderIntent private constructor(
 			intent.setData(AppRouter.shortMangaUrl(mangaId))
 		}
 
+		fun browserChapter(url: String, chapterId: Long) = apply {
+			intent.putExtra(EXTRA_BROWSER_URL, url)
+			intent.putExtra(EXTRA_BROWSER_CHAPTER, chapterId)
+		}
+
 		fun online() = apply {
 			intent.putExtra(EXTRA_ONLINE, true)
 		}
@@ -60,6 +65,8 @@ value class ReaderIntent private constructor(
 
 	companion object {
 		const val ACTION_MANGA_READ = "${BuildConfig.APPLICATION_ID}.action.READ_MANGA"
+		const val EXTRA_BROWSER_URL = "reader_browser_url"
+		const val EXTRA_BROWSER_CHAPTER = "reader_browser_chapter"
 		const val EXTRA_ONLINE = "online_only"
 		const val EXTRA_STATE = "state"
 		const val EXTRA_BRANCH = "branch"

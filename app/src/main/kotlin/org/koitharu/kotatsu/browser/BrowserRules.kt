@@ -7,6 +7,11 @@ internal object BrowserRules {
     private val code = Regex("[1-9][0-9]{0,8}")
     private val gallery = Regex("/g/([1-9][0-9]{0,8})(?:/([1-9][0-9]{0,4}))?/?")
     private val chapter = Regex("""/(?:chapter|chap|ch|episode|ep)[-_/.\d].*""", RegexOption.IGNORE_CASE)
+    private val apiPaths = setOf("api", "graphql", "wp-json", "admin-ajax.php")
+    private val privateParameters = setOf("token", "access_token", "api_key", "apikey")
+    private val nonPageExtensions = setOf(
+        "json", "xml", "jpg", "jpeg", "png", "webp", "gif", "avif", "pdf", "cbz", "cbr", "zip", "epub",
+    )
     private val ads = setOf(
         "doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.com",
         "adnxs.com", "adform.net", "adsrvr.org", "taboola.com", "outbrain.com", "pubmatic.com",
@@ -122,8 +127,59 @@ internal object BrowserRules {
             .query(null).fragment(null).build()
     }
 
+    fun commentPage(series: String, chapter: String, openedPage: String?, publicChapter: String? = null): String? {
+        val base = page(series) ?: return null
+        // The gallery page hosts comments, not the individual image viewer.
+        gallery(base)?.let { return it.url }
+        // The reader already knows which chapter this is. Its website needn't use a /chapter-* path.
+        val raw = chapterAddress(base, chapter)
+        // ReaderActivity is exported. Don't trust a browser extra pointing to an unrelated origin.
+        val browser = openedPage?.let(::page)?.takeIf { url ->
+            val sameOrigin = url.scheme == base.scheme && url.port == base.port &&
+                url.host.removePrefix("www.") == base.host.removePrefix("www.")
+            sameOrigin || (raw != null && matches(url, raw.toString()) && (!base.isHttps || url.isHttps))
+        }
+        val url = sequenceOf(browser, publicChapter?.let { chapterAddress(base, it) }, raw)
+            .filterNotNull().firstOrNull {
+                val route = it.chapterRoute()
+                val sameSeries = matches(base, it.toString()) && (route == null || route == base.chapterRoute())
+                !sameSeries && it.isWebsitePage()
+            } ?: return null
+        return gallery(url)?.url ?: url.newBuilder().encodedFragment(url.chapterRoute()).build().toString()
+    }
+
+    // Hash-based sites use the fragment to route to a chapter. Discard ordinary scroll anchors.
+    private fun HttpUrl.chapterRoute(): String? =
+        encodedFragment?.takeIf { it.startsWith("/") || it.startsWith("!/") }
+
+    private fun chapterAddress(base: HttpUrl, value: String): HttpUrl? {
+        if (value.length > 8192 || value.any { it.isISOControl() || it.isWhitespace() || it == '\\' }) return null
+        if (value.startsWith("//")) return null
+        page(value)?.let { return it }
+        // Resolve explicit relative paths and query links, never bare extension IDs or other schemes.
+        val path = value.substringBefore('#').substringBefore('?')
+        if (':' in path.substringBefore('/')) return null
+        if ('/' !in path && '?' !in value.substringBefore('#') && !value.startsWith("#/") && !value.startsWith("#!/")) return null
+        return base.resolve(value)?.takeIf { it.host == base.host && it.toString().length <= 8192 }
+    }
+
+    // Some extensions return the request used to fetch the page list from their API.
+    private fun HttpUrl.isWebsitePage(): Boolean {
+        if (encodedPath == "/" && query.isNullOrBlank() && chapterRoute() == null) return false
+        if (blocked(host) || host.startsWith("api.") || host.startsWith("graphql.")) return false
+        if (pathSegments.any { it.lowercase() in apiPaths }) return false
+        if (queryParameterNames.any { it.lowercase() in privateParameters }) return false
+        return pathSegments.last().substringAfterLast('.', "").lowercase() !in nonPageExtensions
+    }
+
     fun canOpenDirectly(url: HttpUrl): Boolean =
-        url.isHttps && (gallery(url) != null || chapterParent(url) != null)
+        url.isHttps && !isCommentsLink(url) && (gallery(url) != null || chapterParent(url) != null)
+
+    fun isCommentsLink(url: HttpUrl): Boolean {
+        val anchor = url.fragment?.lowercase() ?: return false
+        return anchor.startsWith("comment") || anchor.startsWith("wpd") ||
+            anchor == "respond" || anchor == "disqus_thread"
+    }
 
     fun matches(url: HttpUrl, chapterUrl: String): Boolean {
         val other = url.resolve(chapterUrl) ?: return false

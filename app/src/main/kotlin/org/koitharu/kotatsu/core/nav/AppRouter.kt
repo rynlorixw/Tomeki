@@ -249,6 +249,14 @@ class AppRouter private constructor(
         startActivity(browserIntent(contextOrNull() ?: return, url, source, title))
     }
 
+    fun openChapterComments(url: String, incognito: Boolean) {
+        val page = Intent(contextOrNull() ?: return, BrowserActivity::class.java)
+            .setData(url.toUri())
+            .putExtra(BrowserActivity.CHAPTER_COMMENTS, true)
+            .putExtra(BrowserActivity.PRIVATE, incognito)
+        startActivity(page)
+    }
+
     fun openBrowser(manga: Manga) = openBrowser(
         url = manga.publicUrl,
         source = manga.source,

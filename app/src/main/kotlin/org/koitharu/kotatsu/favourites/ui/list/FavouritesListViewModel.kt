@@ -7,6 +7,9 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -48,7 +51,7 @@ import org.koitharu.kotatsu.search.ui.suggestion.SearchSuggestionScope
 import org.koitharu.kotatsu.list.ui.model.EmptyState
 import org.koitharu.kotatsu.list.ui.model.ListModel
 import org.koitharu.kotatsu.list.ui.model.LoadingState
-import org.koitharu.kotatsu.list.ui.model.QuickFilter
+import org.koitharu.kotatsu.favourites.domain.shelfStatusTabs
 import org.koitharu.kotatsu.list.ui.model.toErrorState
 import org.koitharu.kotatsu.parsers.model.Manga
 import java.util.concurrent.atomic.AtomicBoolean
@@ -69,7 +72,7 @@ class FavouritesListViewModel @Inject constructor(
 	savedStateHandle: SavedStateHandle,
 	private val repository: FavouritesRepository,
 	private val mangaListMapper: MangaListMapper,
-	db: org.koitharu.kotatsu.core.db.MangaDatabase,
+	private val db: org.koitharu.kotatsu.core.db.MangaDatabase,
 	private val markAsReadUseCase: MarkAsReadUseCase,
 	quickFilterFactory: FavoritesListQuickFilter.Factory,
 	private val screenSearchQuery: ScreenSearchQuery,
@@ -81,15 +84,24 @@ class FavouritesListViewModel @Inject constructor(
 	val categoryId: Long = savedStateHandle[AppRouter.KEY_ID] ?: NO_ID
 	private val quickFilter = quickFilterFactory.create(categoryId)
 	private val refreshTrigger = MutableStateFlow(Any())
-	private val limit = savedStateHandle.getMutableStateFlow("shelfLimit", PAGE_SIZE)
-	private val isPaginationReady = AtomicBoolean(false)
+	internal val statusTabs = if (categoryId == NO_ID || categoryId == ID_TRACKING) shelfStatusTabs else emptyList()
 
 	val appliedFilterOptions: StateFlow<Set<ListFilterOption>> = quickFilter.appliedOptions
+
+	init {
+		if (statusTabs.isNotEmpty()) {
+			statusTabs.getOrNull(savedStateHandle.get<Int>("statusTab") ?: 0)
+				?.takeUnless { it == ListFilterOption.All }?.let { quickFilter.setFilterOption(it, true) }
+			appliedFilterOptions.onEach { savedStateHandle["statusTab"] = statusPage(it) }.launchIn(viewModelScope)
+		}
+	}
+
+	internal fun statusPage(filters: Set<ListFilterOption>) = statusTabs.indexOfFirst { it in filters }.coerceAtLeast(0)
 
 	suspend fun getAvailableFilterOptions(): List<ListFilterOption> = quickFilter.availableOptions()
 
 	suspend fun statusCounts() = withContext(Dispatchers.Default) {
-		repository.statusCounts(categoryId == ID_TRACKING, libraryFilters.first(),
+		repository.statusCounts(categoryId == ID_TRACKING, libraryFilters(appliedFilterOptions).first(),
 			screenSearchQuery.query(SearchSuggestionScope.FAVOURITES).value)
 	}
 
@@ -135,64 +147,88 @@ class FavouritesListViewModel @Inject constructor(
 		appSettings.libraryGenreFilters.mapTo(HashSet()) { ListFilterOption.TagTitle(it) },
 	)
 
-	// Group once per list change. Chapter updates do not change gallery membership.
-	private val baseRows = combine(
-		observeFavorites(), quickFilter.appliedOptions, observeListModeWithTriggers(), refreshTrigger,
-	) { list, filters, _, _ -> list.mapList(filters) }.distinctUntilChanged()
+	// Only composed pages collect Room. Keep each tab's prefix and scroll range independent.
+	private inner class ShelfPage(
+		options: Flow<Set<ListFilterOption>>,
+		val limit: MutableStateFlow<Int>,
+	) {
+		val isPaginationReady = AtomicBoolean(false)
 
-	private val orderedRows = combine(
-		baseRows, appSettings.shelfSelection.map { it.group }.distinctUntilChanged(),
-	) { cells, groupGalleries ->
-		if (!groupGalleries) return@combine cells
-		val groups = linkedMapOf<String, MutableList<ListModel>>()
-		cells.forEachIndexed { i, cell ->
-			val m = (cell as? MangaGridModel)?.manga
-			val group = if (m != null && (galleryKey(m.publicUrl) ?: galleryKey(m.url, m.source.name)) != null) {
-				m.source.name + "/" + m.title.trim().lowercase().substringBefore(" · ch. ").trim()
-			} else "row:$i"
-			groups.getOrPut(group) { mutableListOf() }.add(cell)
+		// Group once per list change. Chapter updates do not change gallery membership.
+		private val baseRows = combine(
+			observeFavorites(options, limit), options, observeListModeWithTriggers(), refreshTrigger,
+		) { list, filters, _, _ -> list.mapList(filters) }.distinctUntilChanged()
+
+		private val orderedRows = combine(
+			baseRows, appSettings.shelfSelection.map { it.group }.distinctUntilChanged(),
+		) { cells, groupGalleries ->
+			if (!groupGalleries) return@combine cells
+			val groups = linkedMapOf<String, MutableList<ListModel>>()
+			cells.forEachIndexed { i, cell ->
+				val m = (cell as? MangaGridModel)?.manga
+				val group = if (m != null && (galleryKey(m.publicUrl) ?: galleryKey(m.url, m.source.name)) != null) {
+					m.source.name + "/" + m.title.trim().lowercase().substringBefore(" · ch. ").trim()
+				} else "row:$i"
+				groups.getOrPut(group) { mutableListOf() }.add(cell)
+			}
+			groups.values.flatten()
 		}
-		groups.values.flatten()
+
+		// Retain unchanged cell instances across prefix growth as well as badge updates.
+		// This state belongs to the single upstream collector created by stateIn.
+		private var previousCells: List<ListModel> = emptyList()
+
+		val content = orderedRows.map { cells ->
+			val ids = cells.mapNotNull { (it as? MangaGridModel)?.id }
+			if (ids.isEmpty()) {
+				previousCells = emptyList()
+				return@map flowOf(cells)
+			}
+			val chunks = ids.chunked(500).map { page ->
+				db.getFavouritesDao().observeShelf(page).distinctUntilChanged().map { rows -> rows.associateBy { it.mangaId } }
+			}
+			// The page index is stable for this exact prefix. Never reuse a row across a sort/filter change.
+			var rendered: List<ListModel> = emptyList()
+			combine(
+				combine(chunks) { it.toList() },
+				appSettings.observeAsFlow(AppSettings.KEY_SHELF) { libraryLayout }.distinctUntilChanged(),
+			) { pages, layout ->
+				var bookIndex = 0
+				cells.mapIndexed { position, cell ->
+					if (cell !is MangaGridModel) return@mapIndexed cell
+					val chapter = pages[bookIndex++ / 500][cell.id]
+					val prior = rendered.getOrNull(position) as? MangaGridModel
+					if (prior != null && prior.layout == layout && prior.shelf == chapter) prior
+					else {
+						val next = cell.copy(shelf = chapter, layout = layout, isSaved = chapter?.downloaded ?: cell.isSaved)
+						val previous = previousCells.getOrNull(position)
+						if (previous is MangaGridModel && previous.id == next.id && previous == next) previous else next
+					}
+				}.also { rendered = it }
+			}
+		}.flattenLatest().distinctUntilChanged().onEach {
+			previousCells = it
+			isPaginationReady.set(true)
+		}.onCompletion { previousCells = emptyList() }.catch {
+			emit(listOf(it.toErrorState(canRetry = false)))
+		}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(1_000, 0), listOf(LoadingState()))
 	}
 
-	// Retain unchanged cell instances across prefix growth as well as badge updates.
-	// This state belongs to the single upstream collector created by stateIn.
-	private var previousCells: List<ListModel> = emptyList()
+	private val pages = statusTabs.ifEmpty { listOf(ListFilterOption.All) }.mapIndexed { index, tab ->
+		val options = when {
+			statusTabs.isEmpty() -> appliedFilterOptions
+			tab == ListFilterOption.All -> flowOf(emptySet<ListFilterOption>())
+			else -> flowOf(setOf(tab))
+		}
+		val key = if (index == 0) "shelfLimit" else "shelfLimit:$index"
+		ShelfPage(options, savedStateHandle.getMutableStateFlow(key, PAGE_SIZE))
+	}
 
-	override val content = orderedRows.map { cells ->
-		val ids = cells.mapNotNull { (it as? MangaGridModel)?.id }
-		if (ids.isEmpty()) {
-			previousCells = emptyList()
-			return@map flowOf(cells)
-		}
-		val chunks = ids.chunked(500).map { page ->
-			db.getFavouritesDao().observeShelf(page).distinctUntilChanged().map { rows -> rows.associateBy { it.mangaId } }
-		}
-		// The page index is stable for this exact prefix. Never reuse a row across a sort/filter change.
-		var rendered: List<ListModel> = emptyList()
-		combine(
-			combine(chunks) { it.toList() },
-			appSettings.observeAsFlow(AppSettings.KEY_SHELF) { libraryLayout }.distinctUntilChanged(),
-		) { pages, layout ->
-			var bookIndex = 0
-			cells.mapIndexed { position, cell ->
-				if (cell !is MangaGridModel) return@mapIndexed cell
-				val chapter = pages[bookIndex++ / 500][cell.id]
-				val prior = rendered.getOrNull(position) as? MangaGridModel
-				if (prior != null && prior.layout == layout && prior.shelf == chapter) prior
-				else {
-					val next = cell.copy(shelf = chapter, layout = layout, isSaved = chapter?.downloaded ?: cell.isSaved)
-					val previous = previousCells.getOrNull(position)
-					if (previous is MangaGridModel && previous.id == next.id && previous == next) previous else next
-				}
-			}.also { rendered = it }
-		}
-	}.flattenLatest().distinctUntilChanged().onEach {
-		previousCells = it
-		isPaginationReady.set(true)
-	}.catch {
-		emit(listOf(it.toErrorState(canRetry = false)))
-	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(5_000), listOf(LoadingState()))
+	internal fun pageContent(index: Int) = pages[index].content
+
+	override val content = if (statusTabs.isEmpty()) pageContent(0) else appliedFilterOptions
+		.map { pageContent(statusPage(it)) }.flattenLatest()
+		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(), listOf(LoadingState()))
 
 	override fun onRefresh() {
 		refreshTrigger.value = Any()
@@ -278,27 +314,15 @@ class FavouritesListViewModel @Inject constructor(
 	}
 
 	fun requestMoreItems() {
-		if (isPaginationReady.compareAndSet(true, false)) {
-			limit.value = nextShelfLimit(limit.value)
+		val page = pages[statusPage(appliedFilterOptions.value)]
+		if (page.isPaginationReady.compareAndSet(true, false)) {
+			page.limit.value = nextShelfLimit(page.limit.value)
 		}
 	}
 
 	private suspend fun List<Manga>.mapList(
 		filters: Set<ListFilterOption>,
 	): List<ListModel> {
-		val headerChipBar = if (categoryId == ID_TRACKING || categoryId == NO_ID) {
-			quickFilter.filterItem(filters)?.let { row ->
-				row.copy(items = row.items.map { chip ->
-					when (chip.data) {
-						is ListFilterOption.All -> chip.copy(titleResId = R.string.tmk_shelf_all_statuses)
-						ListFilterOption.Downloaded -> chip.copy(titleResId = R.string.downloaded)
-						else -> chip
-					}
-				})
-			}
-		} else {
-			null
-		}
 		if (isEmpty()) {
 			// A text filter counts as a filter: the "no favourites yet" copy would otherwise suggest the
 			// list is empty rather than that nothing matched.
@@ -313,18 +337,16 @@ class FavouritesListViewModel @Inject constructor(
 					actionStringRes = if (visibility.hiddenTypes.isEmpty()) R.string.tomeki_hidden_titles else R.string.tmk_review_visibility,
 				)
 			} else getEmptyState(hasFilters)
-			return listOfNotNull(headerChipBar, empty)
+			return listOf(empty)
 		}
 		val pinnedIds = repository.getPinnedIds(categoryId)
-		val result = ArrayList<ListModel>(size + 1)
-		headerChipBar?.let(result::add)
+		val result = ArrayList<ListModel>(size)
 		mangaListMapper.toListModelList(result, this, ListMode.GRID, MangaListMapper.NO_BADGES, pinnedIds)
         return result
 	}
 
-	private val libraryFilters
-		get() = combine(
-			quickFilter.appliedOptions.combineWithSettings(),
+	private fun libraryFilters(options: Flow<Set<ListFilterOption>>) = combine(
+			options.combineWithSettings(),
 			persistedGenreFilters,
 			appSettings.observeLibraryVisibility(),
 			ActiveParsers.observe(),
@@ -342,10 +364,10 @@ class FavouritesListViewModel @Inject constructor(
 		}))
 	}
 
-	private fun observeFavorites() = if (categoryId == NO_ID || categoryId == ID_TRACKING) {
+	private fun observeFavorites(options: Flow<Set<ListFilterOption>>, limit: StateFlow<Int>) = if (categoryId == NO_ID || categoryId == ID_TRACKING) {
 		combine(
 			sortOrder.filterNotNull(),
-			libraryFilters,
+			libraryFilters(options),
 			limit,
 			screenSearchQuery.query(SearchSuggestionScope.FAVOURITES),
 		) { order, filters, limit, searchQuery ->
@@ -353,7 +375,7 @@ class FavouritesListViewModel @Inject constructor(
 		}.flattenLatest()
 	} else {
 		combine(
-			libraryFilters,
+			libraryFilters(options),
 			limit,
 			screenSearchQuery.query(SearchSuggestionScope.FAVOURITES),
 		) { filters, limit, searchQuery ->

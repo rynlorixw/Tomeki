@@ -82,14 +82,47 @@ internal fun BrowserHeader(
 }
 
 @Composable
-internal fun PageHeader(url: String, title: String, close: () -> Unit, external: () -> Unit) {
+internal fun WebReaderHeader(url: String, close: () -> Unit, hide: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surface) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = close) {
+                Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close))
+            }
+            Text(
+                remember(url) { BrowserRules.siteLabel(url).orEmpty() },
+                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                style = MaterialTheme.typography.titleSmall.copy(textDirection = TextDirection.Ltr),
+                maxLines = 1, overflow = TextOverflow.StartEllipsis,
+            )
+            TextButton(onClick = hide) {
+                Icon(painterResource(R.drawable.ic_comment), null)
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.hide))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PageHeader(url: String, title: String, close: () -> Unit, returnToReader: Boolean, external: () -> Unit) {
     val host = remember(url) { BrowserRules.siteLabel(url).orEmpty() }
     val colors = MaterialTheme.colorScheme
     val expanded = remember { androidx.compose.runtime.mutableStateOf(false) }
     Surface(color = colors.surface) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IconButton(onClick = close) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close)) }
+            if (returnToReader) {
+                TextButton(onClick = close) {
+                    Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = null)
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.tmk_return_reader))
+                }
+            } else {
+                IconButton(onClick = close) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close)) }
+            }
             Surface(onClick = { expanded.value = true }, modifier = Modifier.weight(1f),
                 color = colors.surfaceContainerHigh, shape = MaterialTheme.shapes.large) {
                 Column(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 5.dp),

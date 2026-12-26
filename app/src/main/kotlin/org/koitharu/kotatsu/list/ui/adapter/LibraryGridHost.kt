@@ -47,7 +47,11 @@ import org.koitharu.kotatsu.core.prefs.LibraryLayout
 import org.koitharu.kotatsu.databinding.FragmentListBinding
 import org.koitharu.kotatsu.list.ui.model.ListModel
 import org.koitharu.kotatsu.list.ui.model.MangaGridModel
-import org.koitharu.kotatsu.list.ui.model.QuickFilter
+import org.koitharu.kotatsu.favourites.ui.list.FavouritesListFragment
+import org.koitharu.kotatsu.favourites.ui.list.ShelfStatusPager
+import org.koitharu.kotatsu.list.domain.ListFilterOption
+import org.koitharu.kotatsu.list.ui.model.EmptyState
+import org.koitharu.kotatsu.list.ui.model.LoadingState
 import org.koitharu.kotatsu.settings.compose.KurohaTheme
 import kotlin.math.roundToInt
 
@@ -60,14 +64,10 @@ internal class LibraryGridHost(
     private val open: (MangaGridModel, CoverOrigin?) -> Unit,
 ) {
     val selected = MutableStateFlow<Set<Long>>(emptySet())
-    // The Library emits a single optional filter row followed by grid cells.
-    // Index the existing page directly. Copying the entire prefix at every append
-    // makes a long fling progressively more expensive.
+    private val statusModel = (listener as? FavouritesListFragment)?.getListViewModel()?.takeIf { it.statusTabs.isNotEmpty() }
     private class ShelfRows(val models: List<ListModel>) {
-        val filters = models.firstOrNull() as? QuickFilter
-        private val start = if (filters == null) 0 else 1
-        val count = models.size - start
-        operator fun get(index: Int) = models[index + start] as MangaGridModel
+        val count = models.size
+        operator fun get(index: Int) = models[index] as MangaGridModel
     }
 
     private var rows by mutableStateOf<ShelfRows?>(null)
@@ -85,8 +85,20 @@ internal class LibraryGridHost(
                     if (context.isLowRamDevice()) LazyLayoutCacheWindow(0.25f, 0.15f)
                     else LazyLayoutCacheWindow(0.5f, 0.35f)
                 }
-                val state = rememberLazyGridState(cacheWindow = window)
-                rows?.let { Shelf(it, checked, state) }
+                if (statusModel != null) {
+                    ShelfStatusPager(
+                        model = statusModel,
+                        cacheWindow = window,
+                        enabled = checked.value.isEmpty(),
+                        onChooser = { listener.onFilterOptionClick(ListFilterOption.All) },
+                        onEmptyAction = listener::onEmptyActionClick,
+                    ) { list, state, current ->
+                        Shelf(remember(list) { ShelfRows(list) }, checked, state, current)
+                    }
+                } else {
+                    val state = rememberLazyGridState(cacheWindow = window)
+                    rows?.let { Shelf(it, checked, state, true) }
+                }
             }
         }
     }
@@ -94,7 +106,8 @@ internal class LibraryGridHost(
     init { binding.root.addView(host, -1, -1) }
 
     fun render(list: List<ListModel>): Boolean {
-        val active = list.lastOrNull() is MangaGridModel
+        val last = list.lastOrNull()
+        val active = last is MangaGridModel || (statusModel != null && (last is LoadingState || last is EmptyState))
         if (rows?.models !== list) rows = if (active) ShelfRows(list) else null
         binding.recyclerView.isVisible = !active
         binding.swipeRefreshLayout.isVisible = !active
@@ -111,46 +124,47 @@ internal class LibraryGridHost(
     fun toTop(animated: Boolean) { reset?.invoke(animated) }
 
     @Composable
-    private fun Shelf(books: ShelfRows, checked: State<Set<Long>>, state: LazyGridState) {
-        val filters = books.filters
+    private fun Shelf(books: ShelfRows, checked: State<Set<Long>>, state: LazyGridState, current: Boolean) {
         val mode = books[0].layout ?: LibraryLayout.GRID
         val scope = rememberCoroutineScope()
         val view = LocalView.current
         val badges = remember(loader, LocalDensity.current.density) { ShelfBadges() }
-        LaunchedEffect(state, view) {
-            val activity = view.context.findActivity() as? MainActivity ?: return@LaunchedEffect
-            var moving = false
-            try {
-                snapshotFlow { state.isScrollInProgress }.collectLatest { scrolling ->
-                    if (moving != scrolling) {
-                        // Avoid toggling the effect between successive flings.
-                        if (!scrolling) delay(150)
-                        activity.onShelfScrollChanged(scrolling)
-                        moving = scrolling
+        if (current) {
+            LaunchedEffect(state, view) {
+                val activity = view.context.findActivity() as? MainActivity ?: return@LaunchedEffect
+                var moving = false
+                try {
+                    snapshotFlow { state.isScrollInProgress }.collectLatest { scrolling ->
+                        if (moving != scrolling) {
+                            // Avoid toggling the effect between successive flings.
+                            if (!scrolling) delay(150)
+                            activity.onShelfScrollChanged(scrolling)
+                            moving = scrolling
+                        }
+                    }
+                } finally {
+                    if (moving) activity.onShelfScrollChanged(false)
+                }
+            }
+            DisposableEffect(state) {
+                reset = { animated ->
+                    scope.launch {
+                        if (animated) state.animateScrollToItem(0) else state.scrollToItem(0)
                     }
                 }
-            } finally {
-                if (moving) activity.onShelfScrollChanged(false)
+                onDispose { reset = null }
             }
-        }
-        DisposableEffect(state) {
-            reset = { animated ->
-                scope.launch {
-                    if (animated) state.animateScrollToItem(0) else state.scrollToItem(0)
-                }
+            // Request the next page once per threshold crossing, including short screens.
+            LaunchedEffect(state, books.count) {
+                snapshotFlow {
+                    val info = state.layoutInfo
+                    val last = info.visibleItemsInfo.lastOrNull()?.index
+                    // Fetch at most one screen ahead. A fixed six-cell buffer runs
+                    // out in two rows on phones and even sooner in landscape.
+                    val ahead = info.visibleItemsInfo.size.coerceIn(6, 24)
+                    last != null && info.totalItemsCount - last - 1 <= ahead
+                }.collect { if (it) more() }
             }
-            onDispose { reset = null }
-        }
-        // Request the next page once per threshold crossing, including short screens.
-        LaunchedEffect(state, books.count) {
-            snapshotFlow {
-                val info = state.layoutInfo
-                val last = info.visibleItemsInfo.lastOrNull()?.index
-                // Fetch at most one screen ahead. A fixed six-cell buffer runs
-                // out in two rows on phones and even sooner in landscape.
-                val ahead = info.visibleItemsInfo.size.coerceIn(6, 24)
-                last != null && info.totalItemsCount - last - 1 <= ahead
-            }.collect { if (it) more() }
         }
         BoxWithConstraints(Modifier.fillMaxSize().nestedScroll(rememberNestedScrollInteropConnection())) {
             val columns = if (mode.columns == 1) 1 else
@@ -161,11 +175,6 @@ internal class LibraryGridHost(
                 contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 100.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                if (filters != null) {
-                    item(key = "filters", span = { GridItemSpan(maxLineSpan) }, contentType = "filters") {
-                        QuickFilterRow(listener, filters.items, filters.sortChips)
-                    }
-                }
                 items(count = books.count, key = { books[it].id }, contentType = { mode }) { index ->
                     val book = books[index]
                     val active = book.id in checked.value

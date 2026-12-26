@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tmk_hide_reader">Hide reader and view chapter comments</string>
+    <string name="tmk_return_reader">Reader</string>
+    <string name="tmk_comments_not_found">No comments section found. You can still browse the chapter.</string>
+</resources>

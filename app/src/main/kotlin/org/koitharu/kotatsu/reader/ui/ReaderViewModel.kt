@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
@@ -35,14 +37,17 @@ import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.model.MangaHistory
 import org.koitharu.kotatsu.bookmarks.domain.Bookmark
 import org.koitharu.kotatsu.bookmarks.domain.BookmarksRepository
+import org.koitharu.kotatsu.browser.BrowserRules
 import org.koitharu.kotatsu.core.exceptions.EmptyMangaException
 import org.koitharu.kotatsu.core.exceptions.CloudFlareProtectedException
 import org.koitharu.kotatsu.core.exceptions.resolve.CaptchaAutoResolveCoordinator
 import org.koitharu.kotatsu.core.model.getPreferredBranch
+import org.koitharu.kotatsu.core.model.isLocal
 import org.koitharu.kotatsu.core.nav.MangaIntent
 import org.koitharu.kotatsu.core.nav.ReaderIntent
 import org.koitharu.kotatsu.core.os.AppShortcutManager
 import org.koitharu.kotatsu.core.parser.MangaDataRepository
+import org.koitharu.kotatsu.core.parser.MangaRepository
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.prefs.ReaderMode
 import org.koitharu.kotatsu.core.prefs.TriStateOption
@@ -111,6 +116,7 @@ class ReaderViewModel @Inject constructor(
     private val captchaAutoResolveCoordinator: CaptchaAutoResolveCoordinator,
     private val savedStateHandle: SavedStateHandle,
     private val dataRepository: MangaDataRepository,
+    private val mangaRepositoryFactory: MangaRepository.Factory,
     private val historyRepository: HistoryRepository,
     private val trackingRepository: TrackingRepository,
     private val bookmarksRepository: BookmarksRepository,
@@ -138,6 +144,8 @@ class ReaderViewModel @Inject constructor(
     localStorageChanges = localStorageChanges,
 ) {
     private val intent = MangaIntent(savedStateHandle)
+    private val browserUrl = savedStateHandle.get<Any>(ReaderIntent.EXTRA_BROWSER_URL) as? String
+    private val browserChapter = savedStateHandle.get<Any>(ReaderIntent.EXTRA_BROWSER_CHAPTER) as? Long
 
     private var loadingJob: Job? = null
     private var pageSaveJob: Job? = null
@@ -157,6 +165,29 @@ class ReaderViewModel @Inject constructor(
     val onShowToast = MutableEventFlow<Int>()
     val onAskNsfwIncognito = MutableEventFlow<Unit>()
     val uiState = MutableStateFlow<ReaderUiState?>(null)
+
+    internal data class ChapterComments(val chapterId: Long, val url: String)
+
+    internal val chapterComments = combine(
+        uiState.map { it?.chapter }.distinctUntilChanged(),
+        settings.observeAsFlow(AppSettings.KEY_OFFLINE_MODE) { offlineMode },
+    ) { chapter, offline -> chapter.takeUnless { offline } }
+        .mapLatest { chapter ->
+            if (chapter == null) return@mapLatest null
+            val book = getMangaOrNull() ?: return@mapLatest null
+            val openedPage = browserUrl.takeIf { browserChapter == chapter.id }
+            val local = chapter.source.isLocal || book.source.isLocal
+            if (local && openedPage == null) return@mapLatest null
+            val publicChapter = if (!local && openedPage == null && chapter.source.name.startsWith("MIHON_")) {
+                runCatchingCancellable {
+                    mangaRepositoryFactory.create(chapter.source).getChapterUrl(book, chapter)
+                }.getOrNull()
+            } else null
+            BrowserRules.commentPage(book.publicUrl, if (local) "" else chapter.url, openedPage, publicChapter)
+                ?.let { ChapterComments(chapter.id, it) }
+        }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
     val isIncognitoMode = MutableStateFlow(savedStateHandle.get<Boolean>(ReaderIntent.EXTRA_INCOGNITO))
 

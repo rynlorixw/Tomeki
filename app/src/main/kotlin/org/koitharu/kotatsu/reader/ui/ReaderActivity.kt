@@ -142,6 +142,7 @@ class ReaderActivity :
     private var eInkFlashCounter = 0
     private var dockedToolbarHeight = 0
     private var isPanelOffsetAnimating = false
+    private var canHideReader = false
 
     // Tracks whether the foldable device is in an unfolded state (half-opened or flat)
     private var isFoldUnfolded: Boolean = false
@@ -208,6 +209,7 @@ class ReaderActivity :
         viewModel.readerMode.observe(this, Lifecycle.State.STARTED, this::onInitReader)
         viewModel.onPageSaved.observeEvent(this, PagesSavedObserver(viewBinding.container))
         viewModel.uiState.zipWithPrevious().observe(this, this::onUiStateChanged)
+        viewModel.chapterComments.observe(this) { updateHideReaderAction() }
         combine(
             viewModel.isLoading,
             viewModel.content.map { it.pages.isNotEmpty() }.distinctUntilChanged(),
@@ -233,6 +235,8 @@ class ReaderActivity :
         addMenuProvider(
             ReaderMenuProvider(
                 onOpenMenu = ::openMenu,
+                canHideReader = { canHideReader },
+                onHideReader = ::hideReader,
                 isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
                 isTablet = resources.getBoolean(R.bool.is_tablet),
             ),
@@ -427,6 +431,20 @@ class ReaderActivity :
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && hasViewBinding()) {
+            applyReaderSystemBars()
+            updateHideReaderAction()
+        }
+    }
+
+    private fun applyReaderSystemBars() {
+        val fullscreen = settings.isReaderFullscreenEnabled
+        viewBinding.infoBar.isTimeVisible = fullscreen
+        systemUiController.setSystemUiVisible(viewBinding.appbarTop.isVisible || !fullscreen)
+    }
+
     private fun setUiIsVisible(isUiVisible: Boolean) {
         if (viewBinding.appbarTop.isVisible != isUiVisible) {
             if (isAnimationsEnabled) {
@@ -439,14 +457,12 @@ class ReaderActivity :
                 }
                 TransitionManager.beginDelayedTransition(viewBinding.root, transition)
             }
-            val isFullscreen = settings.isReaderFullscreenEnabled
             viewBinding.appbarTop.isVisible = isUiVisible
             viewBinding.toolbarDocked?.isVisible = isUiVisible
             viewBinding.infoBar.isGone = isUiVisible || (!viewModel.isInfoBarEnabled.value)
-            viewBinding.infoBar.isTimeVisible = isFullscreen
             updateScrollTimerButton()
             updateTimerPanelOffset(animate = true)
-            systemUiController.setSystemUiVisible(isUiVisible || !isFullscreen)
+            applyReaderSystemBars()
             viewBinding.root.requestApplyInsets()
         }
     }
@@ -531,6 +547,30 @@ class ReaderActivity :
         setUiIsVisible(!viewBinding.appbarTop.isVisible)
     }
 
+    private fun chapterCommentsUrl(): String? {
+        if (settings.offlineMode) return null
+        // A source may still be resolving the next chapter when the menu is tapped.
+        return viewModel.chapterComments.value?.takeIf {
+            it.chapterId == viewModel.uiState.value?.chapter?.id
+        }?.url
+    }
+
+    private fun updateHideReaderAction() {
+        val available = chapterCommentsUrl() != null
+        if (available != canHideReader) {
+            canHideReader = available
+            invalidateOptionsMenu()
+        }
+    }
+
+    private fun hideReader() {
+        val url = chapterCommentsUrl() ?: return
+        scrollTimer.setActive(false)
+        if (viewBinding.timerControl.isVisible) viewBinding.timerControl.hide()
+        setUiIsVisible(false)
+        router.openChapterComments(url, viewModel.isIncognitoMode.value != false)
+    }
+
     override fun isReaderResumed(): Boolean {
         val reader = readerManager.currentReader ?: return false
         return reader.isResumed && supportFragmentManager.fragments.lastOrNull() === reader
@@ -610,6 +650,7 @@ class ReaderActivity :
 
     private fun onUiStateChanged(pair: Pair<ReaderUiState?, ReaderUiState?>) {
         val (previous: ReaderUiState?, uiState: ReaderUiState?) = pair
+        if (previous?.chapter != uiState?.chapter) updateHideReaderAction()
         val titleText = uiState?.mangaName ?: getString(R.string.loading_)
         title = titleText
         viewBinding.textViewReaderTitle?.text = titleText

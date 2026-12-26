@@ -60,6 +60,9 @@ class BrowserActivity : BaseBrowserActivity() {
 
 	@Inject lateinit var coverLoader: dagger.Lazy<coil3.ImageLoader>
 	@Inject lateinit var smartReader: dagger.Lazy<SmartReader>
+	private lateinit var webReader: WebChapterReader
+	private val readerBars by lazy { org.koitharu.kotatsu.core.ui.util.SystemUiController(window) }
+	private val chapterComments by lazy { intent.getBooleanExtra(CHAPTER_COMMENTS, false) }
 	private val smart by lazy { intent.getBooleanExtra(SMART, false) }
 	private val prefs by lazy { getSharedPreferences("smart_browser", MODE_PRIVATE) }
 	private val books by viewModels<BrowserBookModel>()
@@ -92,7 +95,7 @@ class BrowserActivity : BaseBrowserActivity() {
 	@Volatile private var blockAds = true
 
 	override fun prepareBrowser() {
-		if (smart || privateMode) viewBinding.webView.isSaveEnabled = false
+		if (smart || privateMode || chapterComments) viewBinding.webView.isSaveEnabled = false
 		if (!privateMode) return
 		intent.putExtra(PRIVATE, true)
 		window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -118,6 +121,7 @@ class BrowserActivity : BaseBrowserActivity() {
 	}
 
 	private fun clearPage() {
+		webReader.reset()
 		lookup?.cancel()
 		books.clear()
 		pageCaption.value = ""
@@ -156,12 +160,15 @@ class BrowserActivity : BaseBrowserActivity() {
 
 	private fun configureSmartBrowser() {
 		val web = viewBinding.webView
+		webReader = WebChapterReader(viewBinding, { entryPoint.settings.isReaderFullscreenEnabled }, { readerBars })
 		viewBinding.toolbar.isVisible = false
 		session.connect(privateMode, prefs.getString("session", null)) { value ->
 			prefs.edit { putString("session", value) }
 		}
 		onBackPressedDispatcher.addCallback(this) {
 			when {
+				webReader.mode == WebChapterReader.Mode.COMMENTS -> webReader.resume()
+				webReader.mode == WebChapterReader.Mode.READING -> webReader.close()
 				atHome -> closeBrowser()
 				!resetHistory && resolvingUrl == null && web.canGoBack() -> {
 					history = history.dropLast(1)
@@ -306,19 +313,27 @@ class BrowserActivity : BaseBrowserActivity() {
 			KurohaTheme {
 				val snapshot = session.state.collectAsState().value
 				val tabs = snapshot.urls
-				BrowserHeader(
-					url = tabs.getOrNull(snapshot.current).orEmpty(),
-					tabCount = tabs.size.coerceAtLeast(1),
-					privateMode = privateMode,
-					onClose = ::showHome,
-					onAddress = {
-						finishPendingNavigation()
-						lookup?.cancel()
-						addressVisible.value = true
-					},
-					title = pageCaption.value,
-					onMore = { menuVisible = true },
-				)
+				when (webReader.mode) {
+					WebChapterReader.Mode.READING -> WebReaderHeader(
+						pageAddress.value, webReader::close, webReader::showComments,
+					)
+					WebChapterReader.Mode.COMMENTS -> PageHeader(
+						pageAddress.value, pageCaption.value, webReader::resume, true,
+					) { openExternalPage(web.url.orEmpty()) }
+					WebChapterReader.Mode.OFF -> BrowserHeader(
+						url = tabs.getOrNull(snapshot.current).orEmpty(),
+						tabCount = tabs.size.coerceAtLeast(1),
+						privateMode = privateMode,
+						onClose = ::showHome,
+						onAddress = {
+							finishPendingNavigation()
+							lookup?.cancel()
+							addressVisible.value = true
+						},
+						title = pageCaption.value,
+						onMore = { menuVisible = true },
+					)
+				}
 				if (menuVisible) PageMenu(
 					privateMode = privateMode,
 					pinned = web.url.orEmpty() in snapshot.favorites,
@@ -430,22 +445,26 @@ class BrowserActivity : BaseBrowserActivity() {
 					// Delay WebView's requests until the user returns from the reader.
 					returnUrl = url
 					session.record(url)
-					openTarget(target)
+					openTarget(target, url)
 				}
 			}
 		}
 		return true
 	}
 
-	private fun openTarget(target: SmartReader.Target) {
+	private fun openTarget(target: SmartReader.Target, chapterUrl: String? = null) {
 		val builder = ReaderIntent.Builder(this).manga(target.manga).state(target.state)
+		if (chapterUrl != null && target.state != null) builder.browserChapter(chapterUrl, target.state.chapterId)
 		if (privateMode) builder.incognito()
 		router.openReader(builder.build())
 	}
 
 	override fun onResume() {
 		super.onResume()
-		if (smart && hasViewBinding()) books.refreshProgress()
+		if (smart && hasViewBinding()) {
+			webReader.onResume()
+			books.refreshProgress()
+		}
 		returnUrl?.let { url ->
 			returnUrl = null
 			if (allowedPage(url)) viewBinding.webView.loadUrl(url)
@@ -463,11 +482,11 @@ class BrowserActivity : BaseBrowserActivity() {
 
 	private fun inspect(url: String, manual: Boolean = false, readNow: Boolean = false) {
 		val page = BrowserRules.page(url) ?: return
-		if (mainFrame.failed || atHome || !allowedPage(url)) return
+		if (mainFrame.failed || atHome || webReader.mode != WebChapterReader.Mode.OFF || !allowedPage(url)) return
 		val details = BrowserRules.detailsCandidate(page)
 		if (!manual && lastAttempt == url && !details) return
 		val automatic = !manual && !details
-		if (automatic && !prefs.getBoolean("auto", true)) return
+		if (automatic && (BrowserRules.isCommentsLink(page) || !prefs.getBoolean("auto", true))) return
 		lastAttempt = url
 		lookup?.cancel()
 		if (manual) message(R.string.smart_resolving)
@@ -479,7 +498,7 @@ class BrowserActivity : BaseBrowserActivity() {
 						?: return@withTimeoutOrNull false
 					if (atHome || viewBinding.webView.url != url || mainFrame.failed) return@withTimeoutOrNull false
 					if (automatic || readNow) {
-						if (!addressVisible.value && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) openTarget(target)
+						if (!addressVisible.value && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) openTarget(target, url.takeUnless { details })
 					} else {
 						val manga = target.manga
 						val cover = if (ToonGodCover.matches(url, manga.publicUrl)) {
@@ -495,13 +514,22 @@ class BrowserActivity : BaseBrowserActivity() {
 			if (viewBinding.webView.url != url || atHome || isFinishing) return@launch
 			if (result.getOrNull() != true) {
 				when (val error = result.exceptionOrNull()) {
+					is SmartReader.Filtered -> if (manual) message(R.string.smart_unavailable)
 					is BrowserBookModel.Ambiguous -> message(R.string.tmk_title_conflict)
 					is TooManyRequestExceptions -> rateLimited(url)
 					is CloudFlareProtectedException -> {
 						if (manual && !privateMode && BrowserRules.page(error.url)?.host == page.host) challenge = error
 						else if (manual) message(R.string.captcha_required_message)
 					}
-					else -> if (manual) message(R.string.smart_unavailable)
+					else -> when {
+						readNow || (!manual && prefs.getBoolean("auto", true) && !BrowserRules.isCommentsLink(page)) ->
+							webReader.tryOpen(url, manual = readNow, allowed = {
+								!atHome && !mainFrame.failed && !addressVisible.value && !menuVisible &&
+									!entryPoint.settings.offlineMode && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+									(readNow || (prefs.getBoolean("auto", true) && viewBinding.webView.scrollY == 0))
+							}, unavailable = { message(R.string.smart_unavailable) })
+						manual -> message(R.string.smart_unavailable)
+					}
 				}
 			}
 		}
@@ -558,7 +586,7 @@ class BrowserActivity : BaseBrowserActivity() {
 			}
 			lifecycleScope.launch {
 				repeatOnLifecycle(Lifecycle.State.STARTED) {
-					snapshotFlow { !imeVisible && !addressVisible.value && !menuVisible }
+					snapshotFlow { !imeVisible && !addressVisible.value && !menuVisible && webReader.mode == WebChapterReader.Mode.OFF }
 						.collectLatest { allowed ->
 							books.book.collectLatest { book ->
 								browserActions.isVisible = allowed && book != null
@@ -636,7 +664,7 @@ class BrowserActivity : BaseBrowserActivity() {
 		viewBinding.browserControls.isVisible = true
 		viewBinding.browserControls.setContent {
 			KurohaTheme {
-				PageHeader(pageAddress.value, pageCaption.value, ::closeBrowser) {
+				PageHeader(pageAddress.value, pageCaption.value, ::closeBrowser, chapterComments) {
 					openExternalPage(viewBinding.webView.url.orEmpty())
 				}
 			}
@@ -655,7 +683,14 @@ class BrowserActivity : BaseBrowserActivity() {
 			showHome()
 		} else {
 			configurePageHeader()
-			viewBinding.webView.webViewClient = BrowserClient(this)
+			val web = viewBinding.webView
+			web.webViewClient = if (chapterComments) {
+				blockAds = prefs.getBoolean("ads", true)
+				web.settings.allowFileAccess = false
+				web.settings.setSupportMultipleWindows(blockAds)
+				if (privateMode) web.settings.cacheMode = WebSettings.LOAD_NO_CACHE
+				ChapterCommentsClient(this, blockAds)
+			} else BrowserClient(this)
 		}
 		lifecycleScope.launch {
 			try {
@@ -681,7 +716,7 @@ class BrowserActivity : BaseBrowserActivity() {
 					viewBinding.webView.isVisible = true
 					if (allowedPage(url)) viewBinding.webView.loadUrl(url)
 				}
-			} else if (savedInstanceState == null) {
+			} else if (savedInstanceState == null || chapterComments) {
 				val url = intent?.dataString
 				if (url == null || BrowserRules.page(url) == null) {
 					finishAfterTransition()
@@ -738,6 +773,7 @@ class BrowserActivity : BaseBrowserActivity() {
 
 		const val TITLES = "discovery_titles"
 		const val PREFILL = "smart_prefill"
+		internal const val CHAPTER_COMMENTS = "chapter_comments"
 		const val SMART = "smart_browser"
 		internal const val PRIVATE = "smart_private"
 		const val TAG = "BrowserActivity"

@@ -12,6 +12,17 @@ import org.koitharu.kotatsu.list.domain.MangaListQuickFilter
 import org.koitharu.kotatsu.parsers.model.ContentType
 import org.koitharu.kotatsu.scrobbling.common.domain.model.ScrobblingStatus
 
+internal val shelfStatusTabs = listOf(
+	ListFilterOption.All,
+	ListFilterOption.TrackingStatus(ScrobblingStatus.READING),
+	ListFilterOption.TrackingStatus(ScrobblingStatus.PLANNED),
+	ListFilterOption.TrackingStatus(ScrobblingStatus.COMPLETED),
+	ListFilterOption.TrackingStatus(ScrobblingStatus.ON_HOLD),
+	ListFilterOption.TrackingStatus(ScrobblingStatus.RE_READING),
+	ListFilterOption.TrackingStatus(ScrobblingStatus.DROPPED),
+	ListFilterOption.Downloaded,
+)
+
 class FavoritesListQuickFilter @AssistedInject constructor(
 	@Assisted private val categoryId: Long,
 	private val settings: AppSettings,
@@ -33,14 +44,7 @@ class FavoritesListQuickFilter @AssistedInject constructor(
 
 	override suspend fun getAvailableFilterOptions(): List<ListFilterOption> = buildList {
 		if (categoryId == ID_TRACKING || categoryId == NO_ID) {
-			add(ListFilterOption.All)
-			add(ListFilterOption.Downloaded)
-			add(ListFilterOption.TrackingStatus(ScrobblingStatus.READING))
-			add(ListFilterOption.TrackingStatus(ScrobblingStatus.PLANNED))
-			add(ListFilterOption.TrackingStatus(ScrobblingStatus.COMPLETED))
-			add(ListFilterOption.TrackingStatus(ScrobblingStatus.ON_HOLD))
-			add(ListFilterOption.TrackingStatus(ScrobblingStatus.RE_READING))
-			add(ListFilterOption.TrackingStatus(ScrobblingStatus.DROPPED))
+			addAll(shelfStatusTabs)
 			return@buildList
 		}
 		add(ListFilterOption.All)

@@ -17,6 +17,8 @@ class SmartReader @Inject constructor(
     private val repositories: MangaRepository.Factory,
     private val settings: AppSettings,
 ) {
+    internal class Filtered : Exception()
+
     data class Target(val manga: Manga, val state: ReaderState? = null)
 
     suspend fun loadChapters(book: Manga): Manga {
@@ -34,7 +36,7 @@ class SmartReader @Inject constructor(
         if (automatic && gallery == null && parent == null && known == null) return null
         val series = gallery?.url ?: parent?.toString() ?: clean.toString()
         val manga = known ?: links.resolve(series.toUri())
-        if (settings.isNsfwContentDisabled && manga.isNsfw()) return null
+        if (settings.isNsfwContentDisabled && manga.isNsfw()) throw Filtered()
         if (gallery != null && gallery.page == null) return Target(manga)
         if (!automatic && parent == null && known == null && gallery == null) return Target(manga)
         val cached = data.findMangaById(manga.id, withChapters = true)

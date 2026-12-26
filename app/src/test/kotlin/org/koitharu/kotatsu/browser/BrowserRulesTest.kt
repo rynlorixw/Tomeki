@@ -23,6 +23,74 @@ class BrowserRulesTest {
         assertFalse(BrowserRules.canOpenDirectly(url("example.org/book/")))
     }
 
+    @Test fun commentsStayInTheBrowserAndUseTheMatchingChapter() {
+        val series = "https://example.org/series/one/"
+        val chapter = "/series/one/chapter-25/"
+        val direct = "https://example.org$chapter"
+        assertEquals(direct, BrowserRules.commentPage(series, chapter, null))
+        assertEquals(direct, BrowserRules.commentPage(series, direct, null))
+        assertEquals(direct, BrowserRules.commentPage(series, "opaque-id", direct + "#page-12"))
+        for (anchor in listOf("comments", "comment-67", "wpdcom", "disqus_thread", "respond")) {
+            assertFalse(BrowserRules.canOpenDirectly(url("$direct#$anchor")))
+        }
+        assertTrue(BrowserRules.canOpenDirectly(url(direct + "#page-12")))
+        assertEquals("https://nhentai.net/g/123/", BrowserRules.commentPage(
+            "https://nhentai.net/g/123/", "id", "https://nhentai.net/g/123/9/"))
+    }
+
+    @Test fun commentsRejectLocalFilesAndInvalidChapters() {
+        val series = "https://example.org/series/one/"
+        for (bad in listOf("content://storage/a", "file:///book", "chapter-1", "//other.org/book/chapter-1/",
+            "https://user:pass@example.org/series/one/chapter-1/", "/series/one/", "javascript:alert(1)")) {
+            assertNull(BrowserRules.commentPage(series, bad, null))
+        }
+        assertNull(BrowserRules.commentPage("file:///book", "/series/one/chapter-1/", null))
+    }
+
+    @Test fun knownChaptersCanUseSiteSpecificRoutesWithoutChangingAutoDetection() {
+        val series = "https://example.org/series/one/"
+        for ((chapter, expected) in listOf(
+            "/read/one/25.5/" to "https://example.org/read/one/25.5/",
+            "https://reader.example.org/12345#page-2" to "https://reader.example.org/12345",
+            "./23" to "https://example.org/series/one/23",
+            "part/a?lang=en" to "https://example.org/series/one/part/a?lang=en",
+            "?chapter=42&lang=id#comments" to "https://example.org/series/one/?chapter=42&lang=id",
+            "/#/read/one/25" to "https://example.org/#/read/one/25",
+            "#!/read/one/25" to "https://example.org/series/one/#!/read/one/25",
+        )) {
+            assertEquals(chapter, expected, BrowserRules.commentPage(series, chapter, null))
+            assertFalse(BrowserRules.canOpenDirectly(url(expected)))
+        }
+    }
+
+    @Test fun commentsPreferTheOpenedPageThenTheExtensionsWebLink() {
+        val series = "https://example.org/book/"
+        val opened = "https://example.org/read?id=29"
+        val publicPage = "https://reader.example.org/ep/29"
+        assertEquals(opened, BrowserRules.commentPage(series, "/read/29", "$opened#page-4", publicPage))
+        assertEquals(publicPage, BrowserRules.commentPage(series, "29", null, publicPage))
+        assertEquals("https://example.org/read/29", BrowserRules.commentPage(
+            series, "/read/29", null, "https://api.example.org/v2/chapters/29"))
+        val localSeries = "http://127.0.0.1:9090/series"
+        val localWeb = "http://127.0.0.1:9090/episode?id=1"
+        assertEquals(localWeb, BrowserRules.commentPage(localSeries, "file:///book", localWeb))
+        assertNull(BrowserRules.commentPage(localSeries, "file:///book", "http://127.0.0.1:8080/episode?id=1"))
+        assertNull(BrowserRules.commentPage(series, "id", "https://other.org/read/29"))
+        assertNull(BrowserRules.commentPage(series, "id", "http://example.org/read/29"))
+    }
+
+    @Test fun commentsSkipBareIdsApiRequestsAssetsAndUnsafeInput() {
+        val series = "https://example.org/series/one/"
+        for (bad in listOf(
+            "12345", "opaque-id", "#page-14", "/series/one", "/", "/api/v2/chapters/4",
+            "https://api.example.org/chapter-12", "/graphql?query=chapters", "/read/45?access_token=secret",
+            "/chapter-4/pages.json", "/read/45/1.jpg", "https:///bad", "/read\\@example.org/25",
+            "/read/one\n/2", "javascript:alert(1)//read", "//unrelated.org/25",
+        )) {
+            assertNull(bad, BrowserRules.commentPage(series, bad, null))
+        }
+    }
+
     @Test fun numericInputAndBareDomains() {
         assertEquals("https://nhentai.net/g/123456/", BrowserRules.explicitGallery(" 123456 ").toString())
         assertEquals("https://example.org/book", url("example.org/book").toString())
