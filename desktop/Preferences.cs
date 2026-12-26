@@ -23,6 +23,7 @@ internal sealed class Preferences
     [System.Text.Json.Serialization.JsonExtensionData] public Dictionary<string,JsonElement>? Extra { get;set; }
     public bool FitWidth {get;set;}
     public bool Motion {get;set;}=true;
+    public bool FollowWindowsMotion {get;set;}=true;
     public bool SidebarHidden {get;set;}
     public int Density {get;set;}=173;
     public string Browser {get;set;}="Windows default";

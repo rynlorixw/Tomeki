@@ -95,6 +95,10 @@ public sealed class Book : System.ComponentModel.INotifyPropertyChanged
     [JsonIgnore] public string Initial => Title.Trim().Length > 0 ? System.Globalization.StringInfo.GetNextTextElement(Title.Trim()).ToUpperInvariant() : "T";
     [JsonIgnore] public string Tint => new[] { "#853B37","#21566A","#483854","#836135","#475C59","#2E465E","#664550","#48447A","#306266","#90514A" }[(int)((ulong)Id % 10)];
     [JsonIgnore] public double ReadingChapter => HistoryChapter>0 ? HistoryChapter : LastChapter;
+    // Do not infer a reading position from the default "Ch. 1" caption.
+    [JsonIgnore] public double ReadingFraction =>
+        Status is "Reading" or "Re-reading" && !Offline && ReadingChapter>0 && Latest>=ReadingChapter
+            ? ReadingChapter/Latest : 0;
     [JsonIgnore] public string LatestLabel => Latest>0 ? $"Ch. {Latest:0.###}" :
         Chapters.Count>0 && Site!="ny_nhentai_net_all" ? Chapters[0].Label : "";
     [JsonIgnore] public bool Unread

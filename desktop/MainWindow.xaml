@@ -42,6 +42,32 @@
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
+  <Style x:Key="CoverTrack" TargetType="RepeatButton">
+   <Setter Property="Focusable" Value="False"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton">
+    <Grid Background="Transparent">
+     <Border CornerRadius="2" Height="4" Background="{TemplateBinding Background}"/>
+    </Grid>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="CoverSize" TargetType="Slider">
+   <Setter Property="Height" Value="26"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Slider">
+    <Track x:Name="PART_Track">
+     <Track.DecreaseRepeatButton>
+      <RepeatButton Style="{StaticResource CoverTrack}" Command="Slider.DecreaseLarge" Background="{StaticResource Peach}"/>
+     </Track.DecreaseRepeatButton>
+     <Track.Thumb>
+      <Thumb Width="18" Cursor="Hand"><Thumb.Template><ControlTemplate TargetType="Thumb">
+       <Ellipse Height="18" Fill="{StaticResource Peach}" Stroke="#421827" StrokeThickness="2"/>
+      </ControlTemplate></Thumb.Template></Thumb>
+     </Track.Thumb>
+     <Track.IncreaseRepeatButton>
+      <RepeatButton Style="{StaticResource CoverTrack}" Command="Slider.IncreaseLarge" Background="#625968"/>
+     </Track.IncreaseRepeatButton>
+    </Track>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
   <Style TargetType="ScrollBar">
    <Setter Property="Width" Value="10"/>
    <Setter Property="Background" Value="Transparent"/>
@@ -101,10 +127,10 @@
    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
     <Border x:Name="TabFrame" Background="Transparent" Padding="{TemplateBinding Padding}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
-     <ContentPresenter/>
+     <ContentPresenter x:Name="TabLabel"/>
     </Border>
     <ControlTemplate.Triggers>
-     <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="#FFF3EE"/></Trigger>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="TabLabel" Property="TextElement.Foreground" Value="#FFF3EE"/></Trigger>
      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="TabFrame" Property="Background" Value="#18FFAD99"/></Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
@@ -194,21 +220,41 @@
     <Border CornerRadius="9" Background="{Binding Tint}">
      <TextBlock Text="{Binding Initial}" Foreground="#CCFFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="Georgia" FontSize="34"/>
     </Border>
-    <Border CornerRadius="9" Loaded="LoadCover" DataContextChanged="ChangeCover" Unloaded="ReleaseCover"/>
+    <Border CornerRadius="9" Loaded="LoadCover" DataContextChanged="ChangeCover" Unloaded="ReleaseCover" MouseEnter="CoverHover" MouseLeave="CoverHover"/>
     <Border CornerRadius="9" BorderThickness="1" BorderBrush="#16FFFFFF"/>
    </Grid>
   </DataTemplate>
+  <Style x:Key="ChapterLabel" TargetType="TextBlock">
+   <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+   <Setter Property="VerticalAlignment" Value="Center"/>
+   <Setter Property="ToolTip" Value="{Binding Caption}"/>
+   <Style.Triggers>
+    <DataTrigger Binding="{Binding Unread}" Value="True">
+     <Setter Property="Foreground" Value="{StaticResource Peach}"/>
+    </DataTrigger>
+   </Style.Triggers>
+  </Style>
   <DataTemplate x:Key="Tile">
    <Grid Margin="8,4,8,17">
-    <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition MinHeight="52" Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <Button Height="{Binding CardHeight, RelativeSource={RelativeSource AncestorType=Window}}" Content="{Binding}" ContentTemplate="{StaticResource Cover}" Style="{StaticResource OpenCover}" Click="Launch" PreviewMouseRightButtonUp="Context"/>
+    <Border Background="#C5131118" IsHitTestVisible="False" CornerRadius="2" Margin="12,0,12,11" Height="4" VerticalAlignment="Bottom">
+     <Border.Style>
+      <Style TargetType="Border"><Style.Triggers>
+       <DataTrigger Binding="{Binding ReadingFraction}" Value="0"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+      </Style.Triggers></Style>
+     </Border.Style>
+     <Border Background="{StaticResource Peach}" CornerRadius="2">
+      <Border.RenderTransform><ScaleTransform ScaleX="{Binding ReadingFraction}"/></Border.RenderTransform>
+     </Border>
+    </Border>
     <Button Content="{Binding Star}" Foreground="#FFD4DF" FontFamily="Segoe UI Symbol" FontSize="17" Width="30" Height="30" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="9" Padding="0" Background="#D41D151D" Click="Star" ToolTip="{Binding StarAction}" AutomationProperties.Name="{Binding StarAction}"/>
-    <Grid Grid.Row="1" Margin="2,5,0,1"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <Grid Grid.Row="1" Margin="2,5,0,1" VerticalAlignment="Top"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <Button Style="{StaticResource OpenBook}" Padding="0,2" Click="Launch" PreviewMouseRightButtonUp="Context"><TextBlock Text="{Binding Title}" Style="{StaticResource BookTitle}"/></Button>
       <Button Grid.Column="1" Style="{StaticResource Flat}" Padding="5,2" FontFamily="Segoe MDL2 Assets" Content="&#xE712;" Click="Options" ToolTip="More actions" AutomationProperties.Name="{Binding Title, StringFormat='More actions for {0}'}"/>
     </Grid>
     <DockPanel Grid.Row="2" Margin="2,0,1,0">
-      <TextBlock Text="{Binding Caption}" DockPanel.Dock="Right" Foreground="{StaticResource Peach}" FontSize="12" Margin="5,0,0,0" VerticalAlignment="Center"/>
+      <TextBlock Text="{Binding Caption}" DockPanel.Dock="Right" Style="{StaticResource ChapterLabel}" FontSize="12" Margin="5,0,0,0"/>
       <Image Loaded="Logo" DataContextChanged="RefreshLogo" Width="15" Height="15" Margin="0,0,5,0"/>
       <TextBlock Text="{Binding ShortSource}" ToolTip="{Binding Source}" FontSize="12" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
     </DockPanel>
@@ -222,12 +268,19 @@
   <DataTemplate x:Key="Line">
    <Grid Margin="9,4,10,4" Background="Transparent" PreviewMouseRightButtonUp="Context">
     <Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/><ColumnDefinition Width="112"/><ColumnDefinition Width="115"/><ColumnDefinition Width="46"/><ColumnDefinition Width="40"/></Grid.ColumnDefinitions>
+    <Border Grid.ColumnSpan="6" Margin="-4,-2" CornerRadius="10" IsHitTestVisible="False">
+     <Border.Style><Style TargetType="Border"><Style.Triggers>
+      <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Grid}}" Value="True">
+       <Setter Property="Background" Value="#10FFCEDA"/>
+      </DataTrigger>
+     </Style.Triggers></Style></Border.Style>
+    </Border>
     <Button Content="{Binding}" ContentTemplate="{StaticResource Cover}" Height="69" Style="{StaticResource OpenCover}" Click="Launch"/>
     <Button Grid.Column="1" Style="{StaticResource OpenBook}" Click="Launch"><StackPanel><TextBlock Text="{Binding Title}" Style="{StaticResource BookTitle}"/><TextBlock Text="{Binding ShortSource}" ToolTip="{Binding Source}" TextTrimming="CharacterEllipsis" Style="{StaticResource SmallLabel}"/></StackPanel></Button>
-    <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="{Binding Caption}" Foreground="{StaticResource Peach}" TextTrimming="CharacterEllipsis"/>
+    <TextBlock Grid.Column="2" Style="{StaticResource ChapterLabel}" Text="{Binding Caption}" TextTrimming="CharacterEllipsis"/>
     <Button Grid.Column="3" Style="{StaticResource Flat}" Click="StatusPick" Content="{Binding Status}" FontSize="13" AutomationProperties.Name="{Binding Title, StringFormat='Change status for {0}'}" AutomationProperties.ItemStatus="{Binding Status}"/>
     <Button Grid.Column="4" Style="{StaticResource Flat}" FontSize="18" Foreground="{StaticResource Peach}" Content="{Binding Star}" Click="Star" ToolTip="{Binding StarAction}" AutomationProperties.Name="{Binding StarAction}"/>
-    <Button Grid.Column="5" Style="{StaticResource Flat}" Content="•••" Click="Options" ToolTip="More actions" AutomationProperties.Name="{Binding Title, StringFormat='More actions for {0}'}"/>
+    <Button Grid.Column="5" Style="{StaticResource Flat}" Padding="4,9" FontFamily="Segoe MDL2 Assets" Content="&#xE712;" Click="Options" ToolTip="More actions" AutomationProperties.Name="{Binding Title, StringFormat='More actions for {0}'}"/>
    </Grid>
   </DataTemplate>
  </Window.Resources>
@@ -286,6 +339,7 @@
   </Grid>
   <Grid x:Name="Overlay" Visibility="Collapsed" Background="#91000000">
    <Border Width="412" HorizontalAlignment="Right" Background="#201E26" Padding="24">
+    <Border.RenderTransform><TranslateTransform x:Name="DrawerSlide"/></Border.RenderTransform>
     <DockPanel>
      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,16">
       <Button DockPanel.Dock="Right" Content="&#xE711;" Style="{StaticResource IconButton}" Click="Dismiss" ToolTip="Cancel" AutomationProperties.Name="Cancel"/>

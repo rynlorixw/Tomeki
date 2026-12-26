@@ -57,7 +57,61 @@ public partial class MainWindow
             if(File.Exists(Path.Combine(dir,"sample")))Capture("grid");
             ViewMode(ListMode,new());Check(Shelf.Items.Count==visible.Count,"List");
             if(File.Exists(Path.Combine(dir,"sample"))){await Task.Delay(600);Capture("list");}
-            ViewMode(GridMode,new());Settings();Dismiss(this,new());
+            Shelf.ScrollIntoView(results[500]);
+            await Task.Delay(300);
+            var anchored=ShelfAnchor();
+            Check(anchored!=null,"Scrolled to a visible list item");
+            ViewMode(GridMode,new());
+            await Task.Delay(300);
+            bool InView(Book? target){
+                if(target==null)return false;
+                var viewport=FindScroll(Shelf)!;
+                int index=results.IndexOf(target);
+                if(index<0)return false;
+                var anchorRow=Shelf.ItemContainerGenerator.ContainerFromIndex(prefs.ListView?index:index/columns) as FrameworkElement;
+                return anchorRow!=null && anchorRow.TranslatePoint(new Point(),viewport).Y<viewport.ActualHeight &&
+                    anchorRow.TranslatePoint(new Point(0,anchorRow.ActualHeight),viewport).Y>0;
+            }
+            Check(InView(anchored),"Visible title retained on grid switch");
+            var sourceBefore=Shelf.ItemsSource;
+            ViewMode(GridMode,new());
+            Check(ReferenceEquals(sourceBefore,Shelf.ItemsSource),"Repeated grid click keeps rows");
+            var beforeResize=ShelfAnchor();
+            ToggleRail(this,new());
+            await Task.Delay(350);
+            Check(InView(beforeResize),"Sidebar resize retains place");
+            var beforeSettings=ShelfAnchor();
+            bool motion=prefs.Motion,follow=prefs.FollowWindowsMotion;
+            prefs.Motion=true;prefs.FollowWindowsMotion=false;
+            Settings();
+            if(!SystemParameters.HighContrast)Check(DrawerSlide.HasAnimatedProperties,"Drawer animation started");
+            await Task.Delay(400);
+            Check(DrawerSlide.X==0 && Overlay.Opacity==1,"Drawer animation settled");
+            if(File.Exists(Path.Combine(dir,"sample")))Capture("settings");
+            Submit(this,new());
+            Check(!Preferences.Load<Preferences>("Settings.json").FollowWindowsMotion,"Per-app motion persisted");
+            await Task.Delay(350);
+            Check(InView(beforeSettings),"Settings retain place");
+            var beforeList=ShelfAnchor();
+            ViewMode(ListMode,new());
+            await Task.Delay(300);
+            Check(InView(beforeList),"Visible title retained on list switch");
+            ToggleRail(this,new());
+            ViewMode(GridMode,new());
+            var firstTab=Tabs.Children[0];
+            status="Reading";Refresh();status="All";Refresh();
+            Check(ReferenceEquals(firstTab,Tabs.Children[0]),"Stable status controls");
+            prefs.Motion=false;
+            Settings();
+            Check(!DrawerSlide.HasAnimatedProperties && !Overlay.HasAnimatedProperties,"Reduced motion");
+            Dismiss(this,new());
+            prefs.Motion=motion;prefs.FollowWindowsMotion=follow;
+            var progress=new Book{Status="Reading",Latest=100};
+            Check(progress.ReadingFraction==0,"No invented reading progress");
+            progress.HistoryChapter=37.5;
+            Check(progress.ReadingFraction==.375,"Fractional chapter progress");
+            progress.Status="Completed";
+            Check(progress.ReadingFraction==0,"Completed titles clear active progress");
             Editor(null,"https://example.org/companion-test");
             Fields.Children.OfType<System.Windows.Controls.TextBox>().First().Text="Temporary companion test";
             Submit(this,new());
@@ -131,6 +185,20 @@ public partial class MainWindow
             Catalog.Export(fresh,restored.Next,false,false);
             var reimport=Catalog.Read(fresh,[],false).Next.Single(x=>x.Id==a.Id);
             Check(reimport.Favorite&&reimport.Status=="Completed"&&reimport.Tags==a.Tags&&reimport.Page==a.Page,"New mobile record");
+            if(File.Exists(Path.Combine(dir,"sample"))){
+                var sampleCover=Directory.EnumerateFiles(Store.CoversDir,"*.img").First();
+                var samples=Enumerable.Range(0,97).Select(_=>new Book{Id=Catalog.NewId()}).ToArray();
+                foreach(var entry in samples)File.Copy(sampleCover,entry.CoverFile);
+                Images.Reset();
+                var oldest=await Images.Cover(samples[0]);
+                var secondOldest=await Images.Cover(samples[1]);
+                foreach(var entry in samples.Skip(2).Take(94))await Images.Cover(entry);
+                await Images.Cover(samples[0]);
+                await Images.Cover(samples[96]);
+                Check(oldest!=null && ReferenceEquals(oldest,await Images.Cover(samples[0])) &&
+                    secondOldest!=null && !ReferenceEquals(secondOldest,await Images.Cover(samples[1])),
+                    "Recent cover retained when cache fills");
+            }
             File.AppendAllText(Path.Combine(dir,"results.txt"),"PASS\n");
             Application.Current.Shutdown(0);
         }catch(Exception ex){File.WriteAllText(Path.Combine(dir,"Error.txt"),ex.ToString());Application.Current.Shutdown(1);}

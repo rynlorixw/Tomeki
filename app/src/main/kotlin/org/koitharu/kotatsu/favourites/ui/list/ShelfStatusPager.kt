@@ -19,14 +19,18 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.ColorUtils
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.drop
@@ -65,6 +69,20 @@ internal fun ShelfStatusPager(
 	}
 	val view = LocalView.current
 	val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+	val colors = MaterialTheme.colorScheme
+	// Some palettes use a pale primary for filled buttons. Keep the hue, but give
+	// unfilled labels and their arrow enough contrast against the library surface.
+	val selectedInk = remember(colors) {
+		val surface = colors.surface.copy(alpha = 1f).toArgb()
+		val accent = colors.primary.toArgb()
+		val ink = colors.onSurface.toArgb()
+		val tint = (0..10).firstNotNullOfOrNull { step ->
+			ColorUtils.blendARGB(accent, ink, step / 10f).takeIf {
+				ColorUtils.calculateContrast(it, surface) >= 4.5
+			}
+		}
+		Color(tint ?: ink)
+	}
 	Column(Modifier.fillMaxSize()) {
 		Row(
 			modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
@@ -72,6 +90,7 @@ internal fun ShelfStatusPager(
 		) {
 			tabs.forEachIndexed { index, option ->
 				val active = pager.currentPage == index
+				val tabColor = if (active) selectedInk else colors.onSurfaceVariant
 				val requester = remember { BringIntoViewRequester() }
 				LaunchedEffect(active) { if (active) requester.bringIntoView() }
 				val label = when (option) {
@@ -88,11 +107,14 @@ internal fun ShelfStatusPager(
 						.heightIn(min = 48.dp).padding(horizontal = 14.dp),
 					contentAlignment = Alignment.Center,
 				) {
-					Text(stringResource(label), style = MaterialTheme.typography.titleSmall,
-						color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+					Text(stringResource(label), style = MaterialTheme.typography.titleSmall, color = tabColor)
 				}
 				if (option == ListFilterOption.All) {
-					IconButton(onClick = { haptic(HapticEffect.CONFIRM); onChooser() }, enabled = enabled) {
+					IconButton(
+						onClick = { haptic(HapticEffect.CONFIRM); onChooser() },
+						enabled = enabled,
+						colors = IconButtonDefaults.iconButtonColors(contentColor = tabColor),
+					) {
 						Icon(painterResource(R.drawable.ic_expand_more), stringResource(R.string.tmk_shelf_all_statuses))
 					}
 				}
@@ -130,9 +152,19 @@ internal fun ShelfStatusPager(
 					verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
 					horizontalAlignment = Alignment.CenterHorizontally,
 				) {
-					Icon(painterResource(last.icon), null, Modifier.size(64.dp))
-					Text(stringResource(last.textPrimary), style = MaterialTheme.typography.titleMedium)
-					Text(stringResource(last.textSecondary), style = MaterialTheme.typography.bodyMedium)
+					Icon(painterResource(last.icon), null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+					Text(
+						stringResource(last.textPrimary),
+						style = MaterialTheme.typography.titleMedium,
+						color = MaterialTheme.colorScheme.onSurface,
+						textAlign = TextAlign.Center,
+					)
+					Text(
+						stringResource(last.textSecondary),
+						style = MaterialTheme.typography.bodyMedium,
+						color = MaterialTheme.colorScheme.onSurfaceVariant,
+						textAlign = TextAlign.Center,
+					)
 					Button(onClick = onEmptyAction, enabled = current) { Text(stringResource(last.actionStringRes)) }
 				}
 				else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }

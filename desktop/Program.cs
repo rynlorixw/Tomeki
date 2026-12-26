@@ -89,7 +89,10 @@ internal static class Images
         {Timeout=TimeSpan.FromSeconds(12),MaxResponseContentBufferSize=10*1024*1024};
     static readonly SemaphoreSlim Network = new(3);
     static readonly SemaphoreSlim Disk = new(4);
-    static readonly Dictionary<long,BitmapSource> Cache = new();
+    // Keep the working set near the viewport warm when the user scrolls back.
+    const int CacheLimit=96;
+    static readonly LinkedList<long> Recency=new();
+    static readonly Dictionary<long,(BitmapSource Image,LinkedListNode<long> Node)> Cache=new();
     static readonly Dictionary<long,long> RetryAfter = new();
     static readonly Dictionary<long,Task<BitmapSource?>> Running = new();
     // Accessed on the dispatcher. Only decoding and temporary files run off-thread.
@@ -102,10 +105,15 @@ internal static class Images
         if (online) File.Delete(file); else File.WriteAllText(file,"");
         Reset();
     }
-    public static void Reset(){generation++;Running.Clear();Cache.Clear();RetryAfter.Clear();}
+    public static void Reset(){generation++;Running.Clear();Cache.Clear();Recency.Clear();RetryAfter.Clear();}
     public static async Task<BitmapSource?> Cover(Book book)
     {
-        if (Cache.TryGetValue(book.Id,out var image)) return image;
+        if (Cache.TryGetValue(book.Id,out var hit))
+        {
+            Recency.Remove(hit.Node);
+            Recency.AddLast(hit.Node);
+            return hit.Image;
+        }
         var request=generation;
         if (Running.TryGetValue(book.Id,out var task))
             try {var shared=await task;return request==generation?shared:null;}catch{return null;}
@@ -123,8 +131,12 @@ internal static class Images
             if(request!=generation)return null;
             if (result!=null)
             {
-                if (Cache.Count>=96) Cache.Remove(Cache.Keys.First());
-                Cache[book.Id]=result;
+                if (Cache.Count>=CacheLimit)
+                {
+                    Cache.Remove(Recency.First!.Value);
+                    Recency.RemoveFirst();
+                }
+                Cache.Add(book.Id,(result,Recency.AddLast(book.Id)));
             }
             return result;
         }

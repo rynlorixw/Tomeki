@@ -4,6 +4,9 @@ Tomeki Desktop manages a local manga library on Windows x64. It uses the .NET 9 
 
 ## Using the library
 
+- Active reading and re-reading titles show a progress line when both chapter numbers are known. Rose chapter labels indicate unread content. Switching between grid and list keeps a visible title on screen.
+- Under Settings → Animations, choose **Follow Windows**, **On in Tomeki**, or **Off**. High contrast disables motion in every mode.
+
 - Click a cover or title in either view to open its website. Windows handles links by default. An existing Floorp or Helium preference is preserved. Change it under Settings.
 - Press F2 on the selected title to edit. Right-click a title or use its menu for status, favorites, edit, copy link and removal. Removing a title keeps the files and reading record. Adding the same link lets you restore the old entry.
 - Collections are library categories. Create one from the sidebar or enter comma-separated names and tags in the editor. Settings controls which types appear. Filters narrow visible titles by type, tag and source.

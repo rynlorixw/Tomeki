@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Microsoft.Win32;
 
@@ -160,28 +161,73 @@ public partial class MainWindow : Window
     void BuildTabs()
     {
         drawnStatus=status;
-        Tabs.Children.Clear();
-        foreach(var s in new[]{"All"}.Concat(Store.Statuses)){
-            var tab=new Button{Style=(Style)Resources["Tab"],Content=s,FontSize=13,Margin=new Thickness(0,0,17,0),Padding=new Thickness(1,8,1,10),Foreground=s==status?Accent:Muted,BorderBrush=Accent,BorderThickness=new Thickness(0,0,0,s==status?2:0)};
-            if(s==status)AutomationProperties.SetItemStatus(tab,"Selected");
-            tab.Click+=(_,_)=>{status=s;Refresh();}; Tabs.Children.Add(tab);
+        if(Tabs.Children.Count==0){
+            foreach(var s in new[]{"All"}.Concat(Store.Statuses)){
+                var tab=new Button{Style=(Style)Resources["Tab"],Content=s,FontSize=13,Margin=new Thickness(0,0,17,0),Padding=new Thickness(1,8,1,10),BorderThickness=new Thickness(0,0,0,2)};
+                tab.Click+=(_,_)=>{if(status!=s){status=s;Refresh();}};
+                Tabs.Children.Add(tab);
+            }
+        }
+        foreach(Button tab in Tabs.Children){
+            bool active=(string)tab.Content==status;
+            tab.Foreground=active?Accent:Muted;
+            tab.BorderBrush=active?Accent:Brushes.Transparent;
+            AutomationProperties.SetItemStatus(tab,active?"Selected":"");
+            if(active && tab.IsLoaded && Motion)tab.BeginAnimation(OpacityProperty,Ease(.65,1,145));
         }
     }
-    void LayoutBooks(bool force)
+    // Only inspect realized rows. A virtualized list can contain thousands of books.
+    Book? ShelfAnchor()
+    {
+        if(FindScroll(Shelf) is not {VerticalOffset:>0} scroll)return null;
+        foreach(var item in RealizedRows(scroll)){
+            if(item.TranslatePoint(new Point(0,item.ActualHeight),scroll).Y<=1)continue;
+            return item.DataContext switch {Row row=>row.Books[0],Book book=>book,_=>null};
+        }
+        return null;
+    }
+    static IEnumerable<ListBoxItem> RealizedRows(DependencyObject node)
+    {
+        if(node is VirtualizingStackPanel panel)return panel.Children.OfType<ListBoxItem>();
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++){
+            var rows=RealizedRows(VisualTreeHelper.GetChild(node,i));
+            if(rows.Any())return rows;
+        }
+        return [];
+    }
+    int layoutVersion;
+    void RestoreAnchor(Book? anchor)
+    {
+        int version=++layoutVersion;
+        if(anchor==null)return;
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded,()=>{
+            if(version!=layoutVersion)return;
+            int index=results.IndexOf(anchor);
+            if(index>=0)Shelf.ScrollIntoView(Shelf.Items[prefs.ListView?index:index/columns]);
+        });
+    }
+    void LayoutBooks(bool force,Book? anchor=null)
     {
         double width=Math.Max(200,Shelf.ActualWidth-18);
         int n=Math.Max(1,(int)(width/Math.Clamp(prefs.Density,133,246)));
         CardHeight=Math.Floor((width/n-20)*1.38);
-        if(!force && columns==n)return;
+        if(!force && (columns==n||prefs.ListView))return;
+        if(!force)anchor=ShelfAnchor();
         columns=n;
         GridMode.Foreground=prefs.ListView?Muted:Accent;ListMode.Foreground=prefs.ListView?Accent:Muted;
         AutomationProperties.SetItemStatus(GridMode,prefs.ListView?"":"Selected");
         AutomationProperties.SetItemStatus(ListMode,prefs.ListView?"Selected":"");
         Shelf.ItemTemplate=(DataTemplate)Resources[prefs.ListView?"Line":"ShelfRow"];
         Shelf.ItemsSource=prefs.ListView?results:results.Chunk(n).Select(c=>new Row(n,c.ToList())).ToList();
+        RestoreAnchor(anchor);
     }
     void ResizeShelf(object s,SizeChangedEventArgs e){if(IsInitialized)LayoutBooks(false);}
-    void ViewMode(object s,RoutedEventArgs e){prefs.ListView=s==ListMode;LayoutBooks(true);}
+    void ViewMode(object s,RoutedEventArgs e){
+        if(prefs.ListView==(s==ListMode))return;
+        var anchor=ShelfAnchor();
+        prefs.ListView=s==ListMode;
+        LayoutBooks(true,anchor);
+    }
     void ToggleRail(object s,RoutedEventArgs e){prefs.SidebarHidden=!prefs.SidebarHidden;Navigate();}
     bool Filtering=>status!="All"||source!=""||kind!=""||tag!=""||!string.IsNullOrWhiteSpace(Search.Text);
     void Reset(object s,RoutedEventArgs e)
@@ -199,6 +245,23 @@ public partial class MainWindow : Window
         debounce.Stop();debounce.Start();
     }
     void ClearQuery(object s,RoutedEventArgs e){Search.Clear();Search.Focus();}
+    bool Motion=>prefs.Motion && (!prefs.FollowWindowsMotion || SystemParameters.ClientAreaAnimation)
+        && !SystemParameters.HighContrast;
+    static DoubleAnimation Ease(double from,double to,int ms)=>new(from,to,TimeSpan.FromMilliseconds(ms)){
+        EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.Stop
+    };
+    void CoverHover(object sender,MouseEventArgs e)
+    {
+        if(sender is not Border {Background:ImageBrush brush} box)return;
+        if(!Motion){brush.RelativeTransform=Transform.Identity;return;}
+        if(brush.RelativeTransform is not ScaleTransform scale || scale.IsFrozen)
+            brush.RelativeTransform=scale=new ScaleTransform(1,1,.5,.5);
+        double target=box.IsMouseOver?1.035:1;
+        var tween=Ease(scale.ScaleX,target,box.IsMouseOver?165:200);
+        scale.ScaleX=scale.ScaleY=target;
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty,tween);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty,tween);
+    }
     void LoadCover(object sender,RoutedEventArgs e)=>Paint((Border)sender);
     void ChangeCover(object sender,DependencyPropertyChangedEventArgs e){if(sender is Border {IsLoaded:true} b)Paint(b);}
     void ReleaseCover(object sender,RoutedEventArgs e)=>((Border)sender).Background=null;
@@ -240,7 +303,18 @@ public partial class MainWindow : Window
     {
         var b=Target(s);Pick((FrameworkElement)s,Store.Statuses,b.Status,x=>_ = ChangeStatus(b,x));
     }
-    async void Star(object s,RoutedEventArgs e)=>await Favorite(Target(s));
+    async void Star(object s,RoutedEventArgs e){
+        var book=Target(s);
+        if(!busy && Motion && !book.Favorite && s is Button button){
+            var scale=new ScaleTransform();
+            button.RenderTransformOrigin=new Point(.5,.5);
+            button.RenderTransform=scale;
+            var tween=Ease(.86,1,155);
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty,tween);
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty,tween);
+        }
+        await Favorite(book);
+    }
     Task Favorite(Book b)=>QuickUpdate(b,!b.Favorite,b.Status);
     Task ChangeStatus(Book b,string next)=>QuickUpdate(b,b.Favorite,next);
     Task QuickUpdate(Book b,bool favorite,string next)=>Run(async()=>{
@@ -307,12 +381,20 @@ public partial class MainWindow : Window
 
     Action? apply;
     bool busy;
+    UIElement? returnFocus;
     void PanelFor(string title,string action)
     {
         Fields.Children.Clear();Error.Text="";PanelTitle.Text=title;Apply.Content=action;
+        if(!Overlay.IsVisible)returnFocus=Keyboard.FocusedElement as UIElement;
         Body.IsEnabled=false;Overlay.Visibility=Visibility.Visible;PanelScroll.ScrollToTop();Apply.Focus();
+        DrawerSlide.BeginAnimation(TranslateTransform.XProperty,Motion?Ease(16,0,190):null);
+        Overlay.BeginAnimation(OpacityProperty,Motion?Ease(.65,1,145):null);
     }
-    void Dismiss(object s,RoutedEventArgs e){Overlay.Visibility=Visibility.Collapsed;Body.IsEnabled=true;apply=null;}
+    void Dismiss(object s,RoutedEventArgs e){
+        Overlay.Visibility=Visibility.Collapsed;Body.IsEnabled=true;apply=null;
+        if(returnFocus is {IsVisible:true,IsEnabled:true})returnFocus.Focus();
+        returnFocus=null;
+    }
     void Submit(object s,RoutedEventArgs e)
     {
         try{apply?.Invoke();Dismiss(s,e);}catch(Exception ex){Error.Text=ex.Message;}
@@ -345,17 +427,25 @@ public partial class MainWindow : Window
         PanelFor("Settings","Save settings");
         var browser=Choice("Open links with",prefs.Browser,["Windows default","Floorp","Helium"]);
         Label("Cover size");
-        var scale=Put(new Slider{Minimum=133,Maximum=246,TickFrequency=10,Value=prefs.Density,Margin=new Thickness(0,6,0,8)});
+        var scale=Put(new Slider{Minimum=133,Maximum=246,TickFrequency=10,Value=prefs.Density,Margin=new Thickness(0,0,0,6)});
+        if(!SystemParameters.HighContrast)scale.Style=(Style)Resources["CoverSize"];
+        AutomationProperties.SetName(scale,"Cover size");
         var icons=Toggle("Show website icons",prefs.Icons);
+        var motion=Choice("Animations",!prefs.Motion?"Off":prefs.FollowWindowsMotion?"Follow Windows":"On in Tomeki",
+            ["Follow Windows","On in Tomeki","Off"]);
         var net=Toggle("Fetch missing covers online",Images.Online);
         Label("Visible library types");
         var checks=Preferences.Types.ToDictionary(t=>t,t=>Toggle(t,!prefs.Hidden.Contains(t)));
         apply=()=>{
             if(!checks.Values.Any(c=>c.IsChecked==true))throw new InvalidDataException("Choose at least one type.");
+            var anchor=ShelfAnchor();
             prefs.Density=(int)scale.Value;prefs.Browser=(string)browser.Tag;prefs.Icons=icons.IsChecked==true;
+            prefs.Motion=(string)motion.Tag!="Off";
+            prefs.FollowWindowsMotion=(string)motion.Tag!="On in Tomeki";
             Images.SetOnline(net.IsChecked==true);
             prefs.Hidden=checks.Where(x=>x.Value.IsChecked!=true).Select(x=>x.Key).ToHashSet();
             prefs.Save();Shelf.ItemsSource=null;Reindex();
+            RestoreAnchor(anchor);
         };
     }
     void NewCollection()
