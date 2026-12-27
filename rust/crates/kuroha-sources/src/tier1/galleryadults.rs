@@ -349,8 +349,7 @@ fn is_nhentai(cfg: &SourceConfig) -> bool {
     base(cfg) == "https://nhentai.net"
 }
 
-fn remember_gallery(http: &HttpClient, cfg: &SourceConfig, url: &str, doc: &scraper::Html) {
-    let pages = reader_pages(doc, url);
+fn remember_gallery(http: &HttpClient, cfg: &SourceConfig, url: &str, pages: Vec<Page>, prefetch: bool) {
     let Some(first) = pages.first().cloned() else { return };
     let client = http.clone();
     let config = cfg.clone();
@@ -364,12 +363,12 @@ fn remember_gallery(http: &HttpClient, cfg: &SourceConfig, url: &str, doc: &scra
             task.abort();
         }
         // Resolve only the first reader link while the detail screen is visible.
-        let task = tokio::spawn(async move { resolve_image(&client, &config, &first).await });
+        let task = prefetch.then(|| tokio::spawn(async move { resolve_image(&client, &config, &first).await }));
         *cache = Some(GalleryPreview {
             url: url.to_owned(),
             created: std::time::Instant::now(),
             pages,
-            first_image: Some(task),
+            first_image: task,
             resolved: HashMap::new(),
         });
     }
@@ -413,7 +412,7 @@ pub async fn details(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result
         .next()
         .ok_or_else(|| SourceError::ParseMismatch(format!("GalleryAdults details missing at {url}")))?;
     if is_nhentai(cfg) {
-        remember_gallery(http, cfg, url, &doc);
+        remember_gallery(http, cfg, url, reader_pages(&doc, url), true);
     }
     let title = select_in(info, "h1")
         .first()
@@ -584,6 +583,9 @@ pub async fn pages(http: &HttpClient, cfg: &SourceConfig, url: &str) -> Result<V
     let doc = parse_html(&html);
     if is_nhentai(cfg) {
         let pages = reader_pages(&doc, url);
+        // Direct downloads skip details. Cache resolved links for retries without
+        // prefetching page one, which may already be saved in a checkpoint.
+        remember_gallery(http, cfg, url, pages.clone(), false);
         return if pages.is_empty() {
             Err(SourceError::ParseMismatch(format!("Gallery reader links missing at {url}")))
         } else {

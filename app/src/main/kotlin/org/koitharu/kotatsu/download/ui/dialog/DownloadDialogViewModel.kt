@@ -14,6 +14,7 @@ import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.model.getPreferredBranch
 import org.koitharu.kotatsu.core.model.parcelable.ParcelableManga
 import org.koitharu.kotatsu.core.nav.AppRouter
+import org.koitharu.kotatsu.core.parser.MangaDataRepository
 import org.koitharu.kotatsu.core.parser.MangaRepository
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.prefs.DownloadFormat
@@ -22,6 +23,7 @@ import org.koitharu.kotatsu.core.util.ext.MutableEventFlow
 import org.koitharu.kotatsu.core.util.ext.call
 import org.koitharu.kotatsu.core.util.ext.printStackTraceDebug
 import org.koitharu.kotatsu.core.util.ext.require
+import org.koitharu.kotatsu.download.ui.worker.DownloadPolicy
 import org.koitharu.kotatsu.download.ui.worker.DownloadTask
 import org.koitharu.kotatsu.download.ui.worker.DownloadWorker
 import org.koitharu.kotatsu.history.data.HistoryRepository
@@ -42,6 +44,7 @@ class DownloadDialogViewModel @Inject constructor(
 	private val localStorageManager: LocalStorageManager,
 	private val localMangaRepository: LocalMangaRepository,
 	private val mangaRepositoryFactory: MangaRepository.Factory,
+	private val mangaDataRepository: MangaDataRepository,
 	private val historyRepository: HistoryRepository,
 	private val settings: AppSettings,
 ) : BaseViewModel() {
@@ -50,10 +53,16 @@ class DownloadDialogViewModel @Inject constructor(
 		it.manga
 	}
 	private val mangaDetails = suspendLazy {
-		coroutineScope {
-			manga.map { m ->
-				async { m.getDetails() }
-			}.awaitAll()
+		// A gallery is one chapter. Let the queue fetch it after confirmation.
+		if (manga.all { DownloadPolicy.isSingleGallery(it.publicUrl) }) {
+			manga.map { item ->
+				mangaDataRepository.findMangaById(item.id, withChapters = true)
+					?.takeIf { it.source == item.source && !it.chapters.isNullOrEmpty() } ?: item
+			}
+		} else {
+			manga.chunked(2).flatMap { batch ->
+				coroutineScope { batch.map { m -> async { m.getDetails() } }.awaitAll() }
+			}
 		}
 	}
 	val onScheduled = MutableEventFlow<Boolean>()
@@ -93,7 +102,9 @@ class DownloadDialogViewModel @Inject constructor(
 	) {
 		launchLoadingJob(Dispatchers.Default) {
 			val tasks = mangaDetails.get().map { m ->
-				val chapters = checkNotNull(m.chapters) { "Manga \"${m.title}\" cannot be loaded" }
+				val chapters = if (chaptersMacro is ChaptersSelectMacro.WholeManga) {
+					m.chapters.orEmpty()
+				} else checkNotNull(m.chapters) { "Manga \"${m.title}\" cannot be loaded" }
 				m to DownloadTask(
 					mangaId = m.id,
 					isPaused = !startNow,
@@ -142,6 +153,10 @@ class DownloadDialogViewModel @Inject constructor(
 
 	private suspend fun loadAvailableOptions() {
 		val details = mangaDetails.get()
+		if (details.all { DownloadPolicy.isSingleGallery(it.publicUrl) } && details.any { it.chapters.isNullOrEmpty() }) {
+			chaptersSelectOptions.value = chaptersSelectOptions.value.copy(wholeManga = ChaptersSelectMacro.WholeManga(details.size))
+			return
+		}
 		var totalChapters = 0
 		val branches = ArrayMap<String?, Int>()
 		var maxChapters = 0

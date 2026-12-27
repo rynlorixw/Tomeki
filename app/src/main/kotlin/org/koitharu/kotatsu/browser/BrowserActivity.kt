@@ -38,7 +38,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.koitharu.kotatsu.core.nav.ReaderIntent
 import org.koitharu.kotatsu.parsers.util.runCatchingCancellable
 import org.koitharu.kotatsu.settings.compose.KurohaTheme
-import java.io.ByteArrayInputStream
 import javax.inject.Inject
 import android.content.Intent
 import android.os.Bundle
@@ -100,7 +99,7 @@ class BrowserActivity : BaseBrowserActivity() {
 	private var lastAttempt: String? = null
 	private var resolvingUrl: String? = null
 	private var returnUrl: String? = null
-	@Volatile private var blockAds = true
+	private val adFilter = BrowserAdFilter()
 
 	override fun prepareBrowser() {
 		if (smart || privateMode || chapterComments) viewBinding.webView.isSaveEnabled = false
@@ -277,16 +276,12 @@ class BrowserActivity : BaseBrowserActivity() {
 				}
 			}
 		}
-		blockAds = prefs.getBoolean("ads", true)
 		web.settings.apply {
 			if (privateMode) cacheMode = WebSettings.LOAD_NO_CACHE
 			allowFileAccess = false
-			javaScriptCanOpenWindowsAutomatically = false
 			mediaPlaybackRequiresUserGesture = true
-			// The chrome client declines new windows. Otherwise WebView redirects the current tab.
-			setSupportMultipleWindows(blockAds)
 		}
-		web.webViewClient = object : BrowserClient(this) {
+		web.webViewClient = object : FilteredBrowserClient(this, adFilter) {
 			override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
 				if (atHome || url == "about:blank") return
 				if (url != webFallback) webFallback = null
@@ -325,8 +320,6 @@ class BrowserActivity : BaseBrowserActivity() {
 			override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
 				if (super.shouldOverrideUrlLoading(view, request)) return true
 				val uri = request.url
-				if (uri.scheme !in listOf("https", "http") ||
-					(blockAds && BrowserRules.blocked(uri.host.orEmpty()))) return true
 				if (!request.isForMainFrame || !request.hasGesture() || request.method != "GET") return false
 				val prior = view.url?.let { BrowserTabs.Position(it, view.scrollY) }
 				if (tryDirect(uri.toString())) {
@@ -335,12 +328,6 @@ class BrowserActivity : BaseBrowserActivity() {
 				}
 				pendingLink = prior
 				return false
-			}
-
-			override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-				if (!blockAds || request.isForMainFrame || !BrowserRules.blocked(request.url.host.orEmpty())) return null
-				return WebResourceResponse("text/plain", "utf-8", 204, "No Content",
-					emptyMap(), ByteArrayInputStream(ByteArray(0)))
 			}
 
 			override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
@@ -422,7 +409,7 @@ class BrowserActivity : BaseBrowserActivity() {
 					loading = loading || resolvingUrl != null,
 					forward = web.canGoForward(),
 					automatic = prefs.getBoolean("auto", true),
-					blocking = blockAds,
+					blocking = adFilter.enabled,
 					dismiss = { menuVisible = false },
 					run = ::command,
 				)
@@ -729,9 +716,8 @@ class BrowserActivity : BaseBrowserActivity() {
 				if (enabled) { lastAttempt = null; inspect(url) }
 			}
 			PageCommand.ADS -> {
-				blockAds = !blockAds
-				prefs.edit { putBoolean("ads", blockAds) }
-				web.settings.setSupportMultipleWindows(blockAds)
+				adFilter.configure(web, !adFilter.enabled)
+				BrowserAdFilter.setEnabled(this, adFilter.enabled)
 				if (allowedPage(url)) web.reload()
 			}
 			PageCommand.EXTERNAL -> openExternalPage(url)
@@ -774,6 +760,8 @@ class BrowserActivity : BaseBrowserActivity() {
 
 	override fun onCreate2(savedInstanceState: Bundle?, source: MangaSource, repository: ParserMangaRepository?) {
 		setDisplayHomeAsUp(isEnabled = true, showUpAsClose = true)
+		val verification = intent.getBooleanExtra(VERIFICATION, false)
+		if (!verification) adFilter.configure(viewBinding.webView, BrowserAdFilter.isEnabled(this))
 		if (smart) {
 			if (savedInstanceState == null) {
 				if (intent.data == null) newTabRequest++
@@ -787,12 +775,10 @@ class BrowserActivity : BaseBrowserActivity() {
 			configurePageHeader()
 			val web = viewBinding.webView
 			web.webViewClient = if (chapterComments) {
-				blockAds = prefs.getBoolean("ads", true)
 				web.settings.allowFileAccess = false
-				web.settings.setSupportMultipleWindows(blockAds)
 				if (privateMode) web.settings.cacheMode = WebSettings.LOAD_NO_CACHE
-				ChapterCommentsClient(this, blockAds)
-			} else BrowserClient(this)
+				ChapterCommentsClient(this, adFilter)
+			} else if (verification) BrowserClient(this) else FilteredBrowserClient(this, adFilter)
 		}
 		lifecycleScope.launch {
 			try {
@@ -858,7 +844,7 @@ class BrowserActivity : BaseBrowserActivity() {
 			url = input.url,
 			source = input.source,
 			title = null,
-		)
+		).putExtra(VERIFICATION, true)
 
 		override fun parseResult(resultCode: Int, intent: Intent?): Unit = Unit
 	}
@@ -871,6 +857,7 @@ class BrowserActivity : BaseBrowserActivity() {
 		const val TITLES = "discovery_titles"
 		const val PREFILL = "smart_prefill"
 		internal const val CHAPTER_COMMENTS = "chapter_comments"
+		private const val VERIFICATION = "browser_verification"
 		const val SMART = "smart_browser"
 		internal const val PRIVATE = "smart_private"
 		const val TAG = "BrowserActivity"

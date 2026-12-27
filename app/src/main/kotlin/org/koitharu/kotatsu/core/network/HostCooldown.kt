@@ -45,6 +45,6 @@ internal object HostCooldown {
 		if (wait > 0) throw TooManyRequestExceptions(url, wait)
 	}
 
-	fun nativeLimit(url: String) =
-		TooManyRequestExceptions(url, record(url.toHttpUrlOrNull()?.host.orEmpty(), null))
+	fun nativeLimit(url: String, retryAfter: String? = null) =
+		TooManyRequestExceptions(url, record(url.toHttpUrlOrNull()?.host.orEmpty(), retryAfter))
 }

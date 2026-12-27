@@ -210,7 +210,7 @@ object KurohaRustBridge {
 					throw NotFoundException("HTTP $status", url)
 				}
 				if (status == 429) {
-					throw HostCooldown.nativeLimit(url)
+					throw HostCooldown.nativeLimit(url, parts.getOrNull(3))
 				}
 			}
 			throw e
@@ -229,7 +229,7 @@ object KurohaRustBridge {
 		}
 		val errMsg = env.error ?: "Unknown Rust engine error"
 		val errUrl = env.url.orEmpty().ifEmpty { fallbackUrl }
-		if (env.status == 429) throw HostCooldown.nativeLimit(errUrl)
+		if (env.status == 429) throw HostCooldown.nativeLimit(errUrl, env.retryAfter)
 		if (source != null && (env.cloudflare || env.category == "cloudflare_blocked")) {
 			throw CloudFlareProtectedException(errUrl, source, headers)
 		}
@@ -247,6 +247,7 @@ private data class RustEnvelope<T>(
 	val error: String? = null,
 	val category: String? = null,
 	val status: Int? = null,
+	@SerialName("retry_after") val retryAfter: String? = null,
 	val url: String? = null,
 	val cloudflare: Boolean = false,
 )

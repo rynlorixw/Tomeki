@@ -7,28 +7,20 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import com.google.android.material.snackbar.Snackbar
 import org.koitharu.kotatsu.R
-import java.io.ByteArrayInputStream
 
 /** Jump to the discussion once, leaving subsequent browsing and scrolling to the reader. */
 internal class ChapterCommentsClient(
     activity: BrowserActivity,
-    private val blockAds: Boolean,
-) : BrowserClient(activity) {
+    filter: BrowserAdFilter,
+) : FilteredBrowserClient(activity, filter) {
     private val mainFrame = MainFrameFailure()
     private var pending = true
     private var document = 0
 
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
         if (super.shouldOverrideUrlLoading(view, request)) return true
-        if (blockAds && BrowserRules.blocked(request.url.host.orEmpty())) return true
         if (request.isForMainFrame && request.hasGesture()) pending = false
         return false
-    }
-
-    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-        if (!blockAds || request.isForMainFrame || !BrowserRules.blocked(request.url.host.orEmpty())) return null
-        return WebResourceResponse("text/plain", "utf-8", 204, "No Content",
-            emptyMap(), ByteArrayInputStream(ByteArray(0)))
     }
 
     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {

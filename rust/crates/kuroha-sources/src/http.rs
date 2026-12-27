@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
 use url::Url;
 use wreq::header::{HeaderMap, HeaderName, HeaderValue, ACCEPT, ACCEPT_LANGUAGE, COOKIE, REFERER, USER_AGENT};
@@ -49,7 +49,7 @@ fn cfsolve_paths() -> Option<(PathBuf, PathBuf)> {
 /// Two in-flight requests per host keeps parity behavior realistic.
 struct HostGate {
     sem: Arc<Semaphore>,
-    reduced: AtomicBool,
+    cooldown: Mutex<Option<(Instant, u64)>>,
 }
 
 static HOST_GATES: OnceLock<Mutex<HashMap<String, Arc<HostGate>>>> = OnceLock::new();
@@ -58,7 +58,7 @@ fn host_gate(url: &str) -> Arc<HostGate> {
     let key = Url::parse(url)
         .ok()
         .and_then(|u| u.host_str().map(str::to_string))
-        .unwrap_or_else(|| url.to_string());
+        .unwrap_or_default();
     let gates = HOST_GATES.get_or_init(|| Mutex::new(HashMap::new()));
     let mut gates = gates.lock().unwrap();
     gates
@@ -66,19 +66,41 @@ fn host_gate(url: &str) -> Arc<HostGate> {
         .or_insert_with(|| {
             Arc::new(HostGate {
                 sem: Arc::new(Semaphore::new(2)),
-                reduced: AtomicBool::new(false),
+                cooldown: Mutex::new(None),
             })
         })
         .clone()
 }
 
+// Convert the server's wall-clock deadline once, then use monotonic elapsed
+// time. Returning whole seconds rounded up prevents an early Android retry.
+fn retry_seconds(header: Option<&str>, now: i64) -> u64 {
+    let Some(value) = header.map(str::trim).filter(|v| !v.is_empty()) else { return 60 };
+    if value.bytes().all(|c| c.is_ascii_digit()) {
+        return value.parse::<u64>().unwrap_or(u64::MAX).max(1);
+    }
+    time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc2822)
+        .map(|date| date.unix_timestamp().saturating_sub(now).max(1) as u64)
+        .unwrap_or(60)
+}
+
 impl HostGate {
-    /// A site that answered 429 gets permanently throttled to one in-flight
-    /// request. No host names are stored in the binary; this adapts per host.
-    fn throttle(&self) {
-        if !self.reduced.swap(true, Ordering::SeqCst) {
-            self.sem.forget_permits(1);
+    // Let the app queue handle waiting. A 429 on one connection must also stop
+    // already queued native calls to the same host, even from other clients.
+    fn check(&self, url: &str, new_wait: Option<u64>) -> Result<()> {
+        let mut cooldown = self.cooldown.lock().unwrap();
+        let remaining = cooldown.map_or(0, |(start, delay)| delay.saturating_sub(start.elapsed().as_secs()));
+        let wait = new_wait.unwrap_or(0).max(remaining);
+        if wait == 0 {
+            *cooldown = None;
+            return Ok(());
         }
+        if new_wait.is_some_and(|secs| secs >= remaining) {
+            *cooldown = Some((Instant::now(), wait));
+        }
+        Err(SourceError::HttpStatus {
+            status: 429, url: url.to_owned(), cloudflare: false, retry_after: Some(wait),
+        })
     }
 }
 
@@ -573,6 +595,7 @@ impl HttpClient {
         }
         let referer = page.referer.as_deref().or(Some(base_url));
         let req_url = page.image_url.split('#').next().unwrap_or(&page.image_url).to_string();
+        host_gate(&req_url).check(&req_url, None)?;
         let mut hdrs = self.build_headers(&req_url, &merged, referer);
         hdrs.insert(
             ACCEPT,
@@ -627,7 +650,7 @@ impl HttpClient {
         if matches!(resp.status().as_u16(), 401 | 403) && req_url.starts_with("http://") {
             let https_url = req_url.replacen("http://", "https://", 1);
             if let Ok(r_https) = self.active_client(&https_url).get(&https_url).timeout(image_timeout).read_timeout(idle_timeout).headers(hdrs.clone()).send().await {
-                if r_https.status().is_success() {
+                if r_https.status().is_success() || r_https.status().as_u16() == 429 {
                     resp = r_https;
                 }
             }
@@ -640,7 +663,7 @@ impl HttpClient {
                 base_hdrs.insert(REFERER, hv);
             }
             if let Ok(r_base) = self.active_client(&req_url).get(&req_url).timeout(image_timeout).read_timeout(idle_timeout).headers(base_hdrs).send().await {
-                if r_base.status().is_success() {
+                if r_base.status().is_success() || r_base.status().as_u16() == 429 {
                     resp = r_base;
                 }
             }
@@ -650,7 +673,7 @@ impl HttpClient {
             let mut no_ref = hdrs.clone();
             no_ref.remove(REFERER);
             if let Ok(r2) = self.client.get(&req_url).timeout(image_timeout).read_timeout(idle_timeout).headers(no_ref).send().await {
-                if r2.status().is_success() {
+                if r2.status().is_success() || r2.status().as_u16() == 429 {
                     resp = r2;
                 } else if matches!(r2.status().as_u16(), 401 | 403) {
                     // Retry 3: same-origin Referer + fallback browser emulation
@@ -665,7 +688,7 @@ impl HttpClient {
                             orig_hdrs.insert(REFERER, hv);
                         }
                         if let Ok(r3) = self.fallback_client.get(&req_url).timeout(image_timeout).read_timeout(idle_timeout).headers(orig_hdrs).send().await {
-                            if r3.status().is_success() {
+                            if r3.status().is_success() || r3.status().as_u16() == 429 {
                                 resp = r3;
                             }
                         }
@@ -750,67 +773,52 @@ impl HttpClient {
     ) -> Result<Response> {
         let gate = host_gate(url);
         let _permit = gate.sem.acquire().await.unwrap();
-        let mut attempt = 0u32;
-        loop {
-            let hdrs = self.build_headers(url, headers, referer);
-            let sent = self.active_client(url).get(url).headers(hdrs.clone()).send().await;
-            let resp = match sent {
-                Ok(resp) if resp.status().as_u16() == 429 && attempt < 4 => {
-                    attempt += 1;
-                    gate.throttle();
-                    let wait_ms = resp
+        gate.check(url, None)?;
+        let hdrs = self.build_headers(url, headers, referer);
+        let sent = self.active_client(url).get(url).headers(hdrs.clone()).send().await;
+        let resp = match sent {
+            Ok(resp) if matches!(resp.status().as_u16(), 403 | 503) => {
+                let is_cf_hdr = resp.headers().contains_key("cf-mitigated")
+                    || resp
                         .headers()
-                        .get("retry-after")
+                        .get("server")
                         .and_then(|v| v.to_str().ok())
-                        .and_then(|s| s.trim().parse::<u64>().ok())
-                        .map(|secs| secs.clamp(1, 6) * 1000)
-                        .unwrap_or(600 * (1u64 << (attempt - 1)).min(6));
-                    tokio::time::sleep(Duration::from_millis(wait_ms)).await;
-                    continue;
-                }
-                Ok(resp) if matches!(resp.status().as_u16(), 403 | 503) => {
-                    let is_cf_hdr = resp.headers().contains_key("cf-mitigated")
-                        || resp
-                            .headers()
-                            .get("server")
-                            .and_then(|v| v.to_str().ok())
-                            .is_some_and(|s| s.to_ascii_lowercase().contains("cloudflare"));
-                    if !self.has_clearance(url) {
-                        // First try Safari26_2 fallback client (fast, often passes soft CF rules)
-                        let mut fb_hdrs = hdrs.clone();
-                        fb_hdrs.remove(REFERER);
-                        if let Ok(r2) = self.fallback_client.get(url).headers(fb_hdrs).send().await {
-                            if r2.status().is_success() {
-                                return Ok(r2);
-                            }
-                        }
-                        // If Cloudflare challenge, invoke native pure-Rust cfsolve solver
-                        if is_cf_hdr && self.try_solve_cloudflare(url).await {
-                            let solved_hdrs = self.build_headers(url, headers, referer);
-                            if let Ok(r3) = self.fallback_client.get(url).headers(solved_hdrs).send().await {
-                                return check_response(url, r3).await;
-                            }
+                        .is_some_and(|s| s.to_ascii_lowercase().contains("cloudflare"));
+                if !self.has_clearance(url) {
+                    // First try Safari26_2 fallback client (fast, often passes soft CF rules)
+                    let mut fb_hdrs = hdrs.clone();
+                    fb_hdrs.remove(REFERER);
+                    if let Ok(r2) = self.fallback_client.get(url).headers(fb_hdrs).send().await {
+                        if r2.status().is_success() || r2.status().as_u16() == 429 {
+                            return check_response(url, r2).await;
                         }
                     }
-                    resp
-                }
-                Ok(resp) => resp,
-                Err(e) => {
-                    let dbg = format!("{e:?}").to_ascii_lowercase();
-                    if dbg.contains("certificate") || dbg.contains("tls") || dbg.contains("verify") {
-                        self.insecure_client
-                            .get(url)
-                            .headers(hdrs)
-                            .send()
-                            .await
-                            .map_err(|e2| map_wreq_err(url, e2))?
-                    } else {
-                        return Err(map_wreq_err(url, e));
+                    // If Cloudflare challenge, invoke native pure-Rust cfsolve solver
+                    if is_cf_hdr && self.try_solve_cloudflare(url).await {
+                        let solved_hdrs = self.build_headers(url, headers, referer);
+                        if let Ok(r3) = self.fallback_client.get(url).headers(solved_hdrs).send().await {
+                            return check_response(url, r3).await;
+                        }
                     }
                 }
-            };
-            return check_response(url, resp).await;
-        }
+                resp
+            }
+            Ok(resp) => resp,
+            Err(e) => {
+                let dbg = format!("{e:?}").to_ascii_lowercase();
+                if dbg.contains("certificate") || dbg.contains("tls") || dbg.contains("verify") {
+                    self.insecure_client
+                        .get(url)
+                        .headers(hdrs)
+                        .send()
+                        .await
+                        .map_err(|e2| map_wreq_err(url, e2))?
+                } else {
+                    return Err(map_wreq_err(url, e));
+                }
+            }
+        };
+        check_response(url, resp).await
     }
 }
 
@@ -916,7 +924,7 @@ mod reader_tests {
     async fn rate_limits_and_denials_do_not_retry() {
         for status in [401, 403, 429] {
             let result: Result<()> = reader_request(
-                async { Err(SourceError::HttpStatus { status, url: String::new(), cloudflare: false }) },
+                async { Err(SourceError::HttpStatus { status, url: String::new(), cloudflare: false, retry_after: None }) },
                 async { panic!("HTTP status must be respected") },
                 &AtomicBool::new(false), &Semaphore::new(1), Duration::ZERO,
             ).await;
@@ -949,6 +957,11 @@ async fn check_response(url: &str, resp: Response) -> Result<Response> {
     if resp.status().is_success() {
         return Ok(resp);
     }
+    if status == 429 {
+        let header = resp.headers().get("retry-after").and_then(|value| value.to_str().ok());
+        let wait = retry_seconds(header, time::OffsetDateTime::now_utc().unix_timestamp());
+        host_gate(url).check(url, Some(wait))?;
+    }
     let cf_hdr = resp.headers().contains_key("cf-mitigated")
         || resp
             .headers()
@@ -961,6 +974,7 @@ async fn check_response(url: &str, resp: Response) -> Result<Response> {
         status,
         url: url.to_string(),
         cloudflare: cf,
+        retry_after: None,
     })
 }
 
@@ -1032,5 +1046,55 @@ fn map_wreq_err(url: &str, e: wreq::Error) -> SourceError {
         url: url.to_string(),
         message: msg,
         is_dns,
+    }
+}
+
+#[cfg(test)]
+mod cooldown_tests {
+    use super::*;
+
+    #[test]
+    fn understands_retry_after_in_both_http_forms() {
+        assert_eq!(retry_seconds(Some(" 47 "), 0), 47);
+        assert_eq!(retry_seconds(Some("Thu, 01 Jan 1970 00:00:23 GMT"), 0), 23);
+        assert_eq!(retry_seconds(Some("0"), 0), 1);
+        assert_eq!(retry_seconds(Some("later"), 0), 60);
+        assert_eq!(retry_seconds(None, 0), 60);
+    }
+
+    #[tokio::test]
+    async fn real_429_blocks_the_next_request_before_connecting() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/gallery", listener.local_addr().unwrap());
+        let client = HttpClient::new(5).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            socket.read(&mut buf).unwrap();
+            socket.write_all(b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 47\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+        });
+        let result = client.get_text(&url, &HashMap::new(), None).await;
+        server.join().unwrap();
+        assert!(matches!(result, Err(SourceError::HttpStatus { status: 429, retry_after: Some(47), .. })));
+        // The listener is gone. A second connection would fail with a transport error.
+        let second = client.get_text(&url, &HashMap::new(), None).await;
+        *host_gate(&url).cooldown.lock().unwrap() = None;
+        assert!(matches!(second, Err(SourceError::HttpStatus { status: 429, retry_after: Some(46..=47), .. })));
+    }
+
+    #[test]
+    fn wait_is_shared_by_host_and_does_not_shorten() {
+        let url = "https://cooldown.invalid/first";
+        let gate = host_gate(url);
+        assert!(gate.check(url, Some(47)).is_err());
+        let next = "https://cooldown.invalid/second";
+        assert!(matches!(host_gate(next).check(next, Some(1)),
+            Err(SourceError::HttpStatus { status: 429, retry_after: Some(46..=47), .. })));
+        assert!(host_gate(next).check(next, None).is_err());
+        let other = "https://available.invalid/next";
+        assert!(host_gate(other).check(other, None).is_ok());
+        *gate.cooldown.lock().unwrap() = Some((Instant::now() - Duration::from_secs(3), 2));
+        assert!(gate.check(url, None).is_ok());
     }
 }

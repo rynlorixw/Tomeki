@@ -19,6 +19,15 @@ internal object BrowserRules {
         "exoclick.com", "exosrv.com", "juicyads.com", "trafficjunky.net", "popads.net",
         "popcash.net", "propellerads.com", "adsterra.com", "a-ads.com", "adsterra.net",
         "hilltopads.net", "adroll.com", "adcolony.com", "adskeeper.com", "mgid.com",
+        "googletagservices.com", "ad-delivery.net",
+        "adsterra.org", "adsterratools.com", "profitablecpmrate.com", "highperformanceformat.com",
+        "effectivegatecpm.com", "topcreativeformat.com", "onclicka.com",
+        "onclickads.net", "popunder.net", "popads.com", "popcash.com",
+        "juicyads.me", "trafficstars.com", "trafficfactory.biz", "adnium.com", "adxpansion.com",
+        "exoclick.net", "exdynsrv.com", "tsyndicate.com", "tsyndicate.net", "plugrush.com",
+        "clickadu.com", "adcash.com", "realsrv.com", "realsrvcdn.com", "ero-advertising.com",
+        "adglare.net", "adserver.com", "adnuntius.com", "monetag.com",
+        "propellerads.net", "ad-maven.com", "ad-maven.net", "aads.com", "adsco.re",
     )
 
     fun blocked(host: String): Boolean {
@@ -28,6 +37,30 @@ internal object BrowserRules {
             name = name.substringAfter('.', "")
         }
         return false
+    }
+
+    private val adResource = Regex(
+        """(?:^|/)(?:adsbygoogle|popunder|popads|adserver|adscript|ad-banner|ad-popup|ad-overlay|prebid|ads)(?:[.-]min)?\.js$|^/(?:ads|adserver|advertisements|popunder)/""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun blockRequest(host: String, path: String, mainFrame: Boolean): Boolean =
+        blocked(host) || (!mainFrame && adResource.containsMatchIn(path))
+
+    // Only for script-driven top-level navigations. A real link tap, an HTTP
+    // redirect and a frame loading content are handled separately by WebView.
+    fun unsolicitedNavigation(from: String?, to: String): Boolean {
+        val current = from?.toHttpUrlOrNull() ?: return false
+        val target = to.toHttpUrlOrNull() ?: return false
+        if (current.host == target.host) return false
+        return try {
+            (current.topPrivateDomain() ?: current.host) != (target.topPrivateDomain() ?: target.host)
+        } catch (_: IllegalStateException) {
+            // OkHttp may lack the Android public suffix asset. Only trust direct subdomains.
+            val a = current.host.removePrefix("www.")
+            val b = target.host.removePrefix("www.")
+            a != b && !a.endsWith(".$b") && !b.endsWith(".$a")
+        }
     }
 
     fun explicitGallery(input: String): HttpUrl? {

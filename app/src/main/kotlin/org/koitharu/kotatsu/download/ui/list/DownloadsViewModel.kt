@@ -34,6 +34,7 @@ import org.koitharu.kotatsu.core.util.ext.isEmpty
 import org.koitharu.kotatsu.download.domain.DownloadState
 import org.koitharu.kotatsu.download.ui.list.chapters.DownloadChapter
 import org.koitharu.kotatsu.download.ui.worker.DownloadTask
+import org.koitharu.kotatsu.download.ui.worker.DownloadPolicy
 import org.koitharu.kotatsu.download.ui.worker.DownloadWorker
 import org.koitharu.kotatsu.list.ui.model.EmptyState
 import org.koitharu.kotatsu.list.ui.model.ListHeader
@@ -81,6 +82,7 @@ data class DownloadsSummary(
 	val overallProgress: Float = 0f,
 	val hasIndeterminate: Boolean = false,
 	val eta: Long = -1L,
+	val bytesPerSecond: Long = 0L,
 ) {
 	val hasOngoing: Boolean
 		get() = activeCount > 0 || queuedCount > 0 || pausedCount > 0 || failedCount > 0
@@ -96,10 +98,12 @@ internal fun List<DownloadItemModel>.downloadSummary(): DownloadsSummary {
 	var totalMax = 0L
 	var totalProgress = 0L
 	var maxEta = -1L
+	var rate = 0L
 	for (item in this) {
 		when {
 			item.isActive -> {
 				active++
+				rate += item.bytesPerSecond
 				canPause = canPause || item.canPause
 				if (!item.isIndeterminate && !item.isVerifying && item.max > 0) {
 					totalMax += item.max
@@ -123,6 +127,7 @@ internal fun List<DownloadItemModel>.downloadSummary(): DownloadsSummary {
 		overallProgress = if (totalMax > 0L) totalProgress.toFloat() / totalMax else 0f,
 		hasIndeterminate = active > 0 && totalMax == 0L,
 		eta = maxEta,
+		bytesPerSecond = rate,
 	)
 }
 
@@ -416,6 +421,7 @@ class DownloadsViewModel @Inject constructor(
 			eta = DownloadState.getEta(workData),
 			isStuck = DownloadState.isStuck(workData),
 			bytesPerSecond = DownloadState.getSpeed(workData),
+			retryAtMillis = DownloadState.retryAtMillis(workData),
 			isVerifying = DownloadState.isVerifying(workData),
 			restoredPages = DownloadState.restoredPages(workData),
 			chapterPages = DownloadState.chapterPages(workData),
@@ -452,12 +458,15 @@ class DownloadsViewModel @Inject constructor(
 
 	private fun observeChapters(manga: Manga, workId: UUID): StateFlow<List<DownloadChapter>?> = flow {
 		val chapterIds = workScheduler.getTask(workId)?.chaptersIds
-		val chapters = (tryLoad(manga) ?: manga).chapters ?: return@flow
+		// Opening the queue must not refetch every gallery, including old jobs.
+		val known = manga.chapters?.takeIf { it.isNotEmpty() }
+			?: if (DownloadPolicy.isSingleGallery(manga.publicUrl)) null else tryLoad(manga)?.chapters
 
 		suspend fun mapChapters(): List<DownloadChapter> {
+			val saved = localMangaRepository.findSavedManga(manga)?.manga?.chapters
+			val chapters = known ?: saved ?: return emptyList()
 			val size = chapterIds?.size ?: chapters.size
-			val localChapters =
-				localMangaRepository.findSavedManga(manga)?.manga?.chapters?.mapToSet { it.id }.orEmpty()
+			val localChapters = saved?.mapToSet { it.id }.orEmpty()
 			return chapters.mapNotNullTo(ArrayList(size)) {
 				if (chapterIds == null || it.id in chapterIds) {
 					DownloadChapter(
@@ -476,7 +485,7 @@ class DownloadsViewModel @Inject constructor(
 				emit(mapChapters())
 			}
 		}
-	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, null)
+	}.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(5000), null)
 
 	private suspend fun tryLoad(manga: Manga) = runCatchingCancellable {
 		mangaRepositoryFactory.create(manga.source).getDetails(manga)

@@ -254,6 +254,7 @@ private fun ExpressiveSummaryCard(
 	val colors = MaterialTheme.colorScheme
 	val haptic = rememberHapticEffect()
 	val parts = buildList {
+		if (summary.bytesPerSecond > 0) add(formatRate(summary.bytesPerSecond))
 		if (summary.activeCount > 0) add(stringResource(R.string.download_summary_active, summary.activeCount))
 		if (summary.queuedCount > 0) add(stringResource(R.string.download_summary_queued, summary.queuedCount))
 		if (summary.pausedCount > 0) add(stringResource(R.string.download_summary_paused, summary.pausedCount))
@@ -296,6 +297,7 @@ private fun ExpressiveSummaryCard(
 					Text(
 						text = when {
 							summary.activeCount > 0 -> stringResource(R.string.manga_downloading_)
+							summary.queuedCount > 0 -> stringResource(R.string.queued)
 							summary.failedCount > 0 -> stringResource(R.string.error)
 							else -> stringResource(R.string.paused)
 						},
@@ -639,6 +641,12 @@ private fun DownloadCard(
 		isRunning && item.isStuck && item.bytesPerSecond == 0L -> stringResource(R.string.download_waiting_data)
 		isRunning && item.chapterPages > 0 -> stringResource(R.string.smart_saved_pages, item.savedPages, item.chapterPages)
 		isRunning -> stringResource(R.string.manga_downloading_)
+		isQueued && item.retryAtMillis > 0L -> stringResource(
+			R.string.download_source_retry_at,
+			remember(item.retryAtMillis) {
+				java.text.DateFormat.getTimeInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(item.retryAtMillis))
+			},
+		)
 		isQueued -> stringResource(R.string.queued)
 		isSucceeded && item.chapterPages > 0 -> stringResource(R.string.smart_verified)
 		isSucceeded -> stringResource(R.string.download_complete)
@@ -652,12 +660,13 @@ private fun DownloadCard(
 		label = "chapterExpand",
 	)
 
-	val coverRequest = remember(item.manga?.id, item.manga?.coverUrl) {
+	val coverRequest = remember(item.manga?.id, item.manga?.coverUrl, isQueued) {
 		val manga = item.manga
 		ImageRequest.Builder(context)
 			.data(manga?.coverUrl)
 			.mangaSourceExtra(manga?.source)
 			.stableMangaCoverKey(manga, manga?.coverUrl)
+			.apply { if (isQueued) networkCachePolicy(coil3.request.CachePolicy.DISABLED) }
 			.build()
 	}
 

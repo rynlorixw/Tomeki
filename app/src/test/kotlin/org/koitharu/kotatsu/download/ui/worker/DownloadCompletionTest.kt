@@ -35,6 +35,20 @@ class DownloadCompletionTest {
 		}
 	}
 
+	@Test fun rateLimitIsQueuedWithoutFailureAndKeepsSavedPages() {
+		val source = ParserMangaSource("catalog", "Catalog", "en", ContentType.MANHWA)
+		val manga = Manga(id = 1, title = "Test", url = "/1", publicUrl = "", source = source)
+		val waiting = DownloadState(manga, false, totalChapters = 1, totalPages = 18,
+			currentPage = 8, isQueued = true, retryAtMillis = 47_000L)
+		val data = waiting.toWorkData()
+		assertFalse(waiting.isFinalState)
+		assertTrue(DownloadState.isQueued(data))
+		assertNull(DownloadState.getError(data))
+		assertEquals(47_000L, DownloadState.retryAtMillis(data))
+		assertEquals(9, DownloadState.savedPages(data))
+		assertEquals(0L, waiting.completed(LocalManga(manga, folder.newFile())).retryAtMillis)
+	}
+
 	@Test fun recoveredDownloadClearsCaptchaAndReportsFullProgress() {
 		val source = ParserMangaSource("catalog", "Catalog", "en", ContentType.MANHWA)
 		val manga = Manga(id = 1, title = "Test", url = "/1", publicUrl = "", source = source)

@@ -27,6 +27,7 @@ data class DownloadState(
 	val priority: Int = 0,
 	val isVerifying: Boolean = false,
 	val restoredPages: Int = 0,
+	val retryAtMillis: Long = 0L,
 ) {
 
 	val max: Int = totalChapters * totalPages
@@ -50,6 +51,7 @@ data class DownloadState(
 		errorMessage = null,
 		isPaused = false,
 		isQueued = false,
+		retryAtMillis = 0L,
 		isStopped = false,
 		isStuck = false,
 		isIndeterminate = false,
@@ -68,6 +70,7 @@ data class DownloadState(
 		.putBoolean(DATA_STUCK, isStuck)
 		.putBoolean(DATA_QUEUED, isQueued)
 		.putLong(DATA_SPEED, bytesPerSecond)
+		.putLong("retry_at", retryAtMillis)
 		.putBoolean("verifying", isVerifying)
 		.putInt("restored_pages", restoredPages)
 		.putInt("chapter_pages", totalPages)
@@ -111,6 +114,8 @@ data class DownloadState(
 		fun getEta(data: Data): Long = data.getLong(DATA_ETA, -1L)
 
 		fun isQueued(data: Data): Boolean = data.getBoolean(DATA_QUEUED, false)
+
+		fun retryAtMillis(data: Data): Long = data.getLong("retry_at", 0L)
 
 		fun getSpeed(data: Data): Long = data.getLong(DATA_SPEED, 0L)
 		fun isVerifying(data: Data) = data.getBoolean("verifying", false)

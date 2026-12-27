@@ -38,6 +38,7 @@ data class DownloadItemModel(
 	val restoredPages: Int = 0,
 	val chapterPages: Int = 0,
 	val savedPages: Int = 0,
+	val retryAtMillis: Long = 0L,
 ) : ListModel, Comparable<DownloadItemModel> {
 
 	val isHighPriority: Boolean

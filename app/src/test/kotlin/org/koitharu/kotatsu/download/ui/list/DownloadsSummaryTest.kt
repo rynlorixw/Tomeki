@@ -30,6 +30,17 @@ class DownloadsSummaryTest {
 	)
 
 	@Test
+	fun combinedRateExcludesQueuedAndPausedTransfers() {
+		val job = verifying.copy(isVerifying = false, bytesPerSecond = 200_000L)
+		val summary = listOf(job, job.copy(bytesPerSecond = 300_000L),
+			job.copy(workState = State.ENQUEUED, retryAtMillis = 47_000L),
+			job.copy(isPaused = true)).downloadSummary()
+		assertEquals(500_000L, summary.bytesPerSecond)
+		assertEquals(1, summary.queuedCount)
+		assertEquals(1, summary.pausedCount)
+	}
+
+	@Test
 	fun verificationCountsAsActiveWithoutOfferingPauseOrClaimingCompletion() {
 		val summary = listOf(verifying).downloadSummary()
 		assertTrue(DownloadFilter.ACTIVE.matches(verifying))

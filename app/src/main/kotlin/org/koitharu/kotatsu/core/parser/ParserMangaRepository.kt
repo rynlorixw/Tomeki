@@ -126,7 +126,9 @@ class ParserMangaRepository(
 			return block()
 		}
 		val initialResult = runCatchingCancellable { block() }
-		if (initialResult.isValidResult()) {
+		// A server-directed wait is not a broken mirror.
+		if (initialResult.exceptionOrNull() is org.koitharu.kotatsu.parsers.exception.TooManyRequestExceptions ||
+			initialResult.isValidResult()) {
 			return initialResult.getOrThrow()
 		}
 		val newResult = mirrorSwitcher.trySwitchMirror(this, block)

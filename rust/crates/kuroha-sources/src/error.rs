@@ -42,6 +42,7 @@ pub enum SourceError {
         status: u16,
         url: String,
         cloudflare: bool,
+        retry_after: Option<u64>,
     },
 
     #[error("Network/transport error for {url}: {message}")]

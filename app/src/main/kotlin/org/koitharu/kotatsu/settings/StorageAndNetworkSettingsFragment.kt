@@ -23,6 +23,7 @@ import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.network.DoHProvider
+import org.koitharu.kotatsu.browser.BrowserAdFilter
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.util.FileSize
 import org.koitharu.kotatsu.core.util.ext.observeEvent
@@ -142,7 +143,7 @@ private fun StorageNetworkScreen(
 	var imageProxy by rememberStringPref(AppSettings.KEY_IMAGES_PROXY, "-1")
 	var sslBypass by rememberBooleanPref(AppSettings.KEY_SSL_BYPASS, false)
 	var noOffline by rememberBooleanPref(AppSettings.KEY_OFFLINE_DISABLED, false)
-	var adblock by rememberBooleanPref(AppSettings.KEY_ADBLOCK, false)
+	var adblock by rememberBooleanPref(AppSettings.KEY_ADBLOCK, remember(ctx) { BrowserAdFilter.legacyDefault(ctx) })
 
 	val storageSummary = usage?.let {
 		val used = it.savedManga.bytes + it.pagesCache.bytes + it.otherCache.bytes

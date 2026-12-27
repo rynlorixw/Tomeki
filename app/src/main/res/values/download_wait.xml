@@ -1,0 +1,4 @@
+<resources>
+	<string name="download_source_wait">Source limit reached. Retrying automatically.</string>
+	<string name="download_source_retry_at">Source limit · Retry after %1$s</string>
+</resources>

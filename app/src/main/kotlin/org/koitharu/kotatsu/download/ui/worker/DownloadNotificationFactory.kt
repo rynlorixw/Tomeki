@@ -14,6 +14,7 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.work.WorkManager
 import coil3.ImageLoader
 import coil3.request.ImageRequest
+import org.koitharu.kotatsu.core.util.ext.stableMangaCoverKey
 import coil3.request.allowHardware
 import coil3.size.Scale
 import dagger.assisted.Assisted
@@ -31,7 +32,6 @@ import org.koitharu.kotatsu.core.util.ext.getDrawableOrThrow
 import org.koitharu.kotatsu.core.util.ext.getNotificationIconSize
 import org.koitharu.kotatsu.core.util.ext.isReportable
 import org.koitharu.kotatsu.core.util.ext.mangaSourceExtra
-import org.koitharu.kotatsu.core.util.ext.printStackTraceDebug
 import org.koitharu.kotatsu.download.domain.DownloadState
 import org.koitharu.kotatsu.download.ui.list.DownloadsActivity
 import org.koitharu.kotatsu.parsers.model.Manga
@@ -53,7 +53,7 @@ class DownloadNotificationFactory @AssistedInject constructor(
 	@Assisted val isSilent: Boolean,
 ) {
 
-	private val covers = HashMap<Manga, Drawable>() // TODO cache
+	private val covers = HashMap<Manga, Drawable?>()
 	private val builder = NotificationCompat.Builder(context, if (isSilent) CHANNEL_ID_SILENT else CHANNEL_ID_DEFAULT)
 	private val mutex = Mutex()
 
@@ -132,10 +132,11 @@ class DownloadNotificationFactory @AssistedInject constructor(
 		builder.setSmallIcon(android.R.drawable.stat_sys_download)
 		builder.setContentIntent(queueIntent)
 		builder.setStyle(null)
-		builder.setLargeIcon(if (state != null) getCover(state.manga)?.toBitmap() else null)
+		builder.setLargeIcon(if (state != null && !state.isQueued) getCover(state.manga)?.toBitmap() else null)
 		builder.clearActions()
 		builder.setSubText(null)
 		builder.setShowWhen(false)
+		builder.setUsesChronometer(false)
 		builder.setVisibility(
 			if (state != null && state.manga.isNsfw()) {
 				NotificationCompat.VISIBILITY_SECRET
@@ -160,7 +161,13 @@ class DownloadNotificationFactory @AssistedInject constructor(
 
 			state.isStopped || (state.isQueued && state.error == null) -> {
 				builder.setProgress(0, 0, false)
-				builder.setContentText(context.getString(R.string.queued))
+				if (!state.isStopped && state.retryAtMillis > System.currentTimeMillis()) {
+					builder.setContentText(context.getString(R.string.download_source_wait))
+						.setWhen(state.retryAtMillis).setShowWhen(true)
+						.setUsesChronometer(true).setChronometerCountDown(true)
+				} else {
+					builder.setContentText(context.getString(R.string.queued))
+				}
 				builder.setCategory(NotificationCompat.CATEGORY_PROGRESS)
 				builder.setStyle(null)
 				builder.setOngoing(true)
@@ -280,22 +287,21 @@ class DownloadNotificationFactory @AssistedInject constructor(
 		false,
 	)
 
-	private suspend fun getCover(manga: Manga) = covers[manga] ?: run {
-		runCatchingCancellable {
+	private suspend fun getCover(manga: Manga): Drawable? {
+		if (covers.containsKey(manga)) return covers[manga]
+		return runCatchingCancellable {
 			coil.execute(
 				ImageRequest.Builder(context)
 					.data(manga.coverUrl)
+					.stableMangaCoverKey(manga, manga.coverUrl)
+					.networkCachePolicy(coil3.request.CachePolicy.DISABLED)
 					.allowHardware(false)
 					.mangaSourceExtra(manga.source)
 					.size(context.resources.getNotificationIconSize())
 					.scale(Scale.FILL)
 					.build(),
 			).getDrawableOrThrow()
-		}.onSuccess {
-			covers[manga] = it
-		}.onFailure {
-			it.printStackTraceDebug()
-		}.getOrNull()
+		}.getOrNull().also { covers[manga] = it }
 	}
 
 	private fun createChannels() {

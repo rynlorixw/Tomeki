@@ -66,6 +66,7 @@ struct ErrEnvelope {
     error: String,
     category: String,
     status: Option<u16>,
+    retry_after: Option<String>,
     url: Option<String>,
     cloudflare: bool,
 }
@@ -76,21 +77,23 @@ fn ok_json<T: Serialize>(data: T) -> String {
 }
 
 fn err_source(e: &SourceError) -> String {
-    let (status, url, cloudflare) = match e {
+    let (status, url, cloudflare, retry_after) = match e {
         SourceError::HttpStatus {
             status,
             url,
             cloudflare,
-        } => (Some(*status), Some(url.clone()), *cloudflare),
-        SourceError::Network { url, .. } => (None, Some(url.clone()), false),
-        SourceError::InvalidImage { url, .. } => (None, Some(url.clone()), false),
-        _ => (None, None, false),
+            retry_after,
+        } => (Some(*status), Some(url.clone()), *cloudflare, retry_after.map(|s| s.to_string())),
+        SourceError::Network { url, .. } | SourceError::InvalidImage { url, .. } =>
+            (None, Some(url.clone()), false, None),
+        _ => (None, None, false, None),
     };
     serde_json::to_string(&ErrEnvelope {
         ok: false,
         error: e.to_string(),
         category: e.category().to_string(),
         status,
+        retry_after,
         url,
         cloudflare,
     })
@@ -103,6 +106,7 @@ fn err_plain(msg: &str) -> String {
         error: msg.to_string(),
         category: "config_error".to_string(),
         status: None,
+        retry_after: None,
         url: None,
         cloudflare: false,
     })
@@ -327,15 +331,20 @@ pub extern "system" fn Java_org_koitharu_kotatsu_core_parser_rust_KurohaRustBrid
         let src = instantiate_source(&id).map_err(|e| format!("ERR|{e}"))?;
         match runtime().block_on(src.fetch_image(&page)) {
             Ok(img) => Ok(img.bytes),
+            Err(SourceError::HttpStatus { status: 429, url, retry_after, .. }) => {
+                Err(format!("HTTP|429|{url}|{}", retry_after.unwrap_or(60)))
+            }
             Err(SourceError::HttpStatus {
                 status,
                 url,
                 cloudflare: true,
+                ..
             }) => Err(format!("CLOUDFLARE|{url}|HTTP {status} Cloudflare challenge")),
             Err(SourceError::HttpStatus {
                 status: 403,
                 url,
                 cloudflare: false,
+                ..
             }) => Err(format!("CLOUDFLARE|{url}|HTTP 403 Forbidden")),
             Err(SourceError::HttpStatus { status, url, .. }) => {
                 Err(format!("HTTP|{status}|{url}|HTTP {status}"))

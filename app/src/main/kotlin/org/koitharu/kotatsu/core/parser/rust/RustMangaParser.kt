@@ -243,7 +243,11 @@ class RustMangaParser(
 		val fallbackUrl = manga.publicUrl.ifEmpty { variant.baseUrl }
 		val details = runCatching {
 			KurohaRustBridge.details(source, variant.id, mangaUrl, headers, fallbackUrl)
-		}.getOrNull()
+		}.getOrElse {
+			if (it is org.koitharu.kotatsu.parsers.exception.TooManyRequestExceptions ||
+				it is kotlinx.coroutines.CancellationException) throw it
+			null
+		}
 		val rawChapters = KurohaRustBridge.chapters(source, variant.id, mangaUrl, headers, fallbackUrl)
 		val orderedChapters = normalizeChapterOrder(rawChapters)
 		val mappedChapters = orderedChapters.mapIndexed { idx, ch ->

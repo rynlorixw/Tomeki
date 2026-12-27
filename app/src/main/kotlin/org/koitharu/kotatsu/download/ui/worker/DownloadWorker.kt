@@ -39,6 +39,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.internal.closeQuietly
 import okio.IOException
+import org.koitharu.kotatsu.core.network.HostCooldown
+import org.koitharu.kotatsu.parsers.exception.TooManyRequestExceptions
 import okio.ForwardingSource
 import okio.Buffer
 import okio.buffer
@@ -224,7 +226,17 @@ class DownloadWorker @AssistedInject constructor(
 					return@withLock
 				}
 				val repo = mangaRepositoryFactory.create(manga.source)
-				val mangaDetails = if (manga.chapters.isNullOrEmpty() || manga.description.isNullOrEmpty()) repo.getDetails(manga) else manga
+				val sourceName = repo.source.name
+				// Galleries often have no description, even when the chapter list is complete.
+				val known = manga.chapters
+				val needDetails = known.isNullOrEmpty() || when {
+					requested != null && requested.isNotEmpty() -> !known.ids().containsAll(requested.toList())
+					else -> manga.description.isNullOrEmpty() && !DownloadPolicy.isSingleGallery(manga.publicUrl)
+				}
+				val mangaDetails = if (needDetails) {
+					runFailsafe(sourceName) { repo.getDetails(manga) }
+						?: throw IOException("Incomplete download. Chapter details were skipped.")
+				} else manga
 				val chapters = getChapters(mangaDetails, task)
 				if (saved != null && chapters.all { it.value.id in chaptersToSkip }) {
 					publishState(currentState.alreadySaved(saved, chapters.size))
@@ -239,7 +251,7 @@ class DownloadWorker @AssistedInject constructor(
 				)
 				val coverUrl = mangaDetails.largeCoverUrl.ifNullOrEmpty { mangaDetails.coverUrl }
 				if (!coverUrl.isNullOrEmpty()) {
-					runFailsafe { downloadFile(coverUrl, destination, repo, tempFiles) }?.let { file ->
+					runFailsafe(sourceName) { downloadFile(coverUrl, destination, repo, tempFiles) }?.let { file ->
 						output.addCover(file, getMediaType(coverUrl, file))
 						file.deleteAwait()
 					}
@@ -251,7 +263,7 @@ class DownloadWorker @AssistedInject constructor(
 						publishState(currentState.copy(downloadedChapters = currentState.downloadedChapters + 1))
 						continue
 					}
-					val pages = runFailsafe {
+					val pages = runFailsafe(sourceName) {
 						repo.getPages(mangaDetails, chapter.value)
 					} ?: throw IOException("Incomplete download. Chapter page list was skipped.")
 					output.manifest.expect(chapter.value.branch.hashCode(), chapter.index + 1, pages.size)
@@ -271,7 +283,7 @@ class DownloadWorker @AssistedInject constructor(
 							val pageIndex = missing[slot]
 							val page = pages[pageIndex]
 							var allowCache = attempt == 0
-							val saved = runFailsafe(deferTransport = !last, previousAttempts = attempt) {
+							val saved = runFailsafe(sourceName, deferTransport = !last, previousAttempts = attempt) {
 								val url = repo.getPageUrl(page)
 								val cached = if (allowCache) cache[url] else null
 								allowCache = false
@@ -365,18 +377,24 @@ class DownloadWorker @AssistedInject constructor(
 	}
 
 	private suspend fun <R> runFailsafe(
+		sourceName: String,
 		deferTransport: Boolean = false,
 		previousAttempts: Int = 0,
 		block: suspend () -> R,
 	): R? {
 		checkIsPaused()
 		var retries = previousAttempts
+		var rejections = 0
 		failsafe@ while (true) {
 			try {
-				return block()
+				return DownloadPolicy.transfer(sourceName, block)
 			} catch (e: IOException) {
 				if (deferTransport && PageRecovery.isTransient(e)) throw e
-				val retryDelay = DownloadPolicy.retryDelay(e, retries)
+				val retryDelay = when {
+					e !is TooManyRequestExceptions -> DownloadPolicy.retryDelay(e, retries++)
+					e.url.isEmpty() -> DownloadPolicy.retryDelay(e, 0) // No request was sent.
+					else -> DownloadPolicy.retryDelay(e, rejections++)
+				}
 				if (retryDelay == null) {
 					val pausingHandle = PausingHandle.current()
 					if (pausingHandle.skipAllErrors()) {
@@ -392,6 +410,7 @@ class DownloadWorker @AssistedInject constructor(
 						),
 					)
 					retries = 0
+					rejections = 0
 					pausingHandle.pause()
 					ticket.leave()
 					pausingHandle.awaitResumed()
@@ -400,10 +419,8 @@ class DownloadWorker @AssistedInject constructor(
 					checkIsPaused()
 					if (skip) return null
 				} else {
-					retries++
-					if (e is org.koitharu.kotatsu.parsers.exception.TooManyRequestExceptions) {
-						ticket.deferFor(retryDelay)
-						publishState(currentState.copy(isQueued = true, bytesPerSecond = 0L, eta = -1L, isStuck = false))
+					if (e is TooManyRequestExceptions) {
+						deferSource(maxOf(retryDelay, DownloadPolicy.remaining(sourceName)))
 					} else {
 						delay(retryDelay)
 					}
@@ -411,6 +428,14 @@ class DownloadWorker @AssistedInject constructor(
 				}
 			}
 		}
+	}
+
+	private suspend fun deferSource(wait: Long) {
+		val until = System.currentTimeMillis() + wait
+		ticket.deferFor(wait)
+		if (currentState.isQueued && currentState.retryAtMillis >= until - 500L) return
+		publishState(currentState.copy(isQueued = true, bytesPerSecond = 0L, eta = -1L,
+			isStuck = false, retryAtMillis = until))
 	}
 
 	private suspend fun checkIsPaused() {
@@ -424,9 +449,14 @@ class DownloadWorker @AssistedInject constructor(
 			}
 			ticket.awaitTurn()
 			if (pausingHandle.isPaused) continue
+			val wait = DownloadPolicy.remaining(currentState.manga.source.name)
+			if (wait in 1L..7_200_000L) {
+				deferSource(wait)
+				continue
+			}
 			if (currentState.isQueued) {
 				speed.reset()
-				publishState(currentState.copy(isQueued = false, bytesPerSecond = 0L))
+				publishState(currentState.copy(isQueued = false, bytesPerSecond = 0L, retryAtMillis = 0L))
 			}
 			return
 		}
@@ -446,7 +476,6 @@ class DownloadWorker @AssistedInject constructor(
 		tempFiles: MutableCollection<File>,
 		page: MangaPage? = null,
 	): File {
-		val source = repo.source
 		if (url.startsWith("content:", ignoreCase = true) || url.startsWith("file:", ignoreCase = true)) {
 			val uri = url.toUri()
 			val cr = applicationContext.contentResolver
@@ -467,9 +496,7 @@ class DownloadWorker @AssistedInject constructor(
 			}
 			return file
 		}
-		return DownloadPolicy.transfer(source.name) {
-			fetchRemoteFile(url, destination, repo, tempFiles, page)
-		}
+		return fetchRemoteFile(url, destination, repo, tempFiles, page)
 	}
 
 	private suspend fun fetchRemoteFile(
@@ -487,6 +514,9 @@ class DownloadWorker @AssistedInject constructor(
 				val request = PageLoader.createPageRequest(url, source, imageHeaders)
 				imageProxyInterceptor.interceptPageRequest(request, okHttp)
 			}
+		if (response.code == 429) {
+			response.use { throw HostCooldown.nativeLimit(it.request.url.toString(), it.header("Retry-After")) }
+		}
 		return response
 			.ensureSuccess()
 			.use { response ->
@@ -538,15 +568,16 @@ class DownloadWorker @AssistedInject constructor(
 			etaEstimator.reset()
 			notificationThrottler.reset()
 		}
+		if (!state.isFinalState && previousState.retryAtMillis == state.retryAtMillis &&
+			previousState.isQueued == state.isQueued && previousState.isPaused == state.isPaused &&
+			!notificationThrottler.throttle()) return
 		val notification = notificationFactory.create(state)
 		if (state.isFinalState) {
 			if (!notificationFactory.isSilent) {
 				notificationManager.notify(id.toString(), id.hashCode(), notification)
 			}
-		} else if (notificationThrottler.throttle()) {
-			notificationManager.notify(id.hashCode(), notification)
 		} else {
-			return
+			notificationManager.notify(id.hashCode(), notification)
 		}
 		setProgress(state.toWorkData())
 	}
@@ -693,7 +724,10 @@ class DownloadWorker @AssistedInject constructor(
 		suspend fun schedule(tasks: Collection<Pair<Manga, DownloadTask>>) {
 			if (tasks.isEmpty()) return
 			val requests = tasks.map { (manga, task) ->
-				mangaDataRepository.storeManga(manga, replaceExisting = true)
+				// A deferred gallery may only have the summary passed by the selection dialog.
+				// Do not overwrite an existing library record with it.
+				mangaDataRepository.storeManga(manga, replaceExisting = !manga.chapters.isNullOrEmpty() &&
+					!DownloadPolicy.isSingleGallery(manga.publicUrl))
 				request(task)
 			}
 			workManager.enqueue(requests).await()
