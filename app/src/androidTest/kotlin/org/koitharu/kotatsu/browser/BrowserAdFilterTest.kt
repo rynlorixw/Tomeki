@@ -7,6 +7,7 @@ import android.webkit.WebView
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -105,6 +106,81 @@ class BrowserAdFilterTest {
                 web.evaluateJavascript("location.assign('chapter-1')", null)
             }
             assertEquals(chapter, withTimeout(5000) { next.await() })
+        } finally {
+            withContext(Dispatchers.Main) { web.destroy() }
+        }
+    }
+
+    @Test fun strictStylePolicyStillHidesLateAdsWithoutHidingReaderControls() = runBlocking<Unit> {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val filter = BrowserAdFilter()
+        val web = withContext(Dispatchers.Main) {
+            WebView(context).apply { settings.javaScriptEnabled = true }
+        }
+        suspend fun evaluate(script: String): String {
+            val result = CompletableDeferred<String>()
+            withContext(Dispatchers.Main) { web.evaluateJavascript(script) { result.complete(it) } }
+            return withTimeout(5000) { result.await() }
+        }
+        val body = """
+            <!doctype html><style>#next { display: none }</style>
+            <body><div class="reader">
+              <button id="next">Next chapter</button>
+              <div id="later">Placeholder</div>
+            </div></body>
+        """
+        val inspect = """
+            (() => {
+              const visible = selector => {
+                const el = document.querySelector(selector);
+                if (!el) return false;
+                for (let p = el; p; p = p.parentElement) {
+                  const s = getComputedStyle(p);
+                  if (s.display === 'none' || s.visibility === 'hidden') return false;
+                  if (selector === '#next' && s.pointerEvents === 'none') return false;
+                }
+                return true;
+              };
+              return ['#next', '#later', '.videoad', '#ad-banner-top', '.sponsored-post', '.ad-modal'].map(visible);
+            })()
+        """
+        try {
+            for (enabled in listOf(true, false, true)) {
+                val page = "https://reader.example.org/strict/" + System.nanoTime()
+                val ready = CompletableDeferred<Unit>()
+                withContext(Dispatchers.Main) {
+                    filter.configure(web, enabled)
+                    web.webViewClient = object : FilteredBrowserClient(callbacks, filter) {
+                        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
+                            WebResourceResponse("text/html", "utf-8", 200, "OK",
+                                mapOf("Content-Security-Policy" to "style-src 'none'"), body.byteInputStream())
+
+                        override fun onPageFinished(webView: WebView, url: String) {
+                            super.onPageFinished(webView, url)
+                            if (url == page) ready.complete(Unit)
+                        }
+                    }
+                    web.loadUrl(page)
+                }
+                withTimeout(15000) { ready.await() }
+                // The page's own style must be blocked and the placeholder initially visible.
+                assertEquals("[true,true,false,false,false,false]", evaluate(inspect))
+                evaluate("""
+                    document.getElementById('later').className = 'ad-overlay';
+                    document.querySelector('.reader').insertAdjacentHTML('beforeend',
+                      '<section><div class="videoad">Video</div><div id="ad-banner-top">Sale</div>' +
+                      '<article class="sponsored-post">Sponsored</article><aside class="ad-modal">Popup</aside></section>');
+                """)
+                val expected = if (enabled) "[true,false,false,false,false,false]" else "[true,true,true,true,true,true]"
+                // Allow the observer to process inserted descendants and the class mutation.
+                var actual = evaluate(inspect)
+                val deadline = android.os.SystemClock.elapsedRealtime() + 5000
+                while (actual != expected && android.os.SystemClock.elapsedRealtime() < deadline) {
+                    delay(50)
+                    actual = evaluate(inspect)
+                }
+                assertEquals("Strict style policy, blocking=$enabled", expected, actual)
+            }
         } finally {
             withContext(Dispatchers.Main) { web.destroy() }
         }

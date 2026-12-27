@@ -31,4 +31,14 @@ class BrowserAdRulesTest {
         assertFalse(BrowserRules.unsolicitedNavigation(null, "https://reader.org/"))
         assertFalse(BrowserRules.unsolicitedNavigation("about:blank", "https://reader.org/"))
     }
+
+    @Test fun adSpecificPopupAssetsDoNotBlockReaderOrCommentDialogs() {
+        for (path in listOf("/assets/popup-ad.min.js", "/video-ads.js", "/ad-popup/overlay", "/js/interstitial-ad.js")) {
+            assertTrue(path, BrowserRules.blockRequest("reader.org", path, false))
+            assertFalse(path, BrowserRules.blockRequest("reader.org", path, true))
+        }
+        for (path in listOf("/popup.js", "/reader/video.js", "/comments/dialog.js", "/manga/ad-popup/page1.jpg")) {
+            assertFalse(path, BrowserRules.blockRequest("reader.org", path, false))
+        }
+    }
 }

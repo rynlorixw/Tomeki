@@ -40,7 +40,7 @@ internal object BrowserRules {
     }
 
     private val adResource = Regex(
-        """(?:^|/)(?:adsbygoogle|popunder|popads|adserver|adscript|ad-banner|ad-popup|ad-overlay|prebid|ads)(?:[.-]min)?\.js$|^/(?:ads|adserver|advertisements|popunder)/""",
+        """(?:^|/)(?:adsbygoogle|popunder|popads|adserver|adscript|ad-banner|ad-popup|ad-overlay|popup-ad|popunder-ads|interstitial-ad|video-ads?|prebid|ads)(?:[.-]min)?\.js$|^/(?:ads|adserver|advertisements|popunder|ad-popup|interstitial-ads)/""",
         RegexOption.IGNORE_CASE,
     )
 
