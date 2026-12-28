@@ -357,7 +357,7 @@ class FavouritesListViewModel @Inject constructor(
 			ActiveParsers.observe(),
 			appSettings.shelfSelection,
 		) { filters, genres, visibility, _, lens ->
-			filters + genres + ListFilterOption.Visibility(lens.applyTo(visibility)) +
+			filters + genres + ListFilterOption.Visibility(lens.applyTo(visibility), shelfRules = lens.rules) +
 				listOfNotNull(lens.source?.let { ListFilterOption.Source(it) })
 		}
 

@@ -100,6 +100,18 @@ class SearchActivity :
 			selectionDecoration = selectionDecoration,
 		)
 		viewBinding.recyclerView.adapter = adapter
+		adapter.stateRestorationPolicy = androidx.recyclerview.widget.RecyclerView.Adapter.StateRestorationPolicy.PREVENT
+		adapter.addListListener { _, rows ->
+			if (rows.any { it is SearchResultsListModel }) {
+				adapter.stateRestorationPolicy = androidx.recyclerview.widget.RecyclerView.Adapter.StateRestorationPolicy.ALLOW
+			}
+		}
+		viewBinding.recyclerView.addOnItemTouchListener(object : androidx.recyclerview.widget.RecyclerView.SimpleOnItemTouchListener() {
+			override fun onInterceptTouchEvent(rv: androidx.recyclerview.widget.RecyclerView, e: android.view.MotionEvent): Boolean {
+				if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) viewModel.holdOrder(adapter.items)
+				return false
+			}
+		})
 		viewBinding.recyclerView.setHasFixedSize(true)
 		viewBinding.recyclerView.addItemDecoration(TypedListSpacingDecoration(this, true))
 

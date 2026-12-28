@@ -21,6 +21,7 @@ class FeedMenuProvider(
 
 	override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
 		menuInflater.inflate(R.menu.opt_feed, menu)
+		menu.findItem(R.id.action_tracker_debug)?.setTitle(R.string.tmk_checks_activity)
 	}
 
 	override fun onPrepareMenu(menu: Menu) {

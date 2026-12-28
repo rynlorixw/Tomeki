@@ -13,6 +13,7 @@ internal object BrowserRules {
         "json", "xml", "jpg", "jpeg", "png", "webp", "gif", "avif", "pdf", "cbz", "cbr", "zip", "epub",
     )
     private val ads = setOf(
+        "ropsumemu.com",
         "doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.com",
         "adnxs.com", "adform.net", "adsrvr.org", "taboola.com", "outbrain.com", "pubmatic.com",
         "rubiconproject.com", "openx.net", "criteo.com", "criteo.net", "amazon-adsystem.com",

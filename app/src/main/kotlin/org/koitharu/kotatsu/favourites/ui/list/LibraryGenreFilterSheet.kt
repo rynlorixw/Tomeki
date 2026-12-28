@@ -140,6 +140,7 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 		val categoryId = remember { arguments?.getLong(ARG_CATEGORY_ID, NO_ID) ?: NO_ID }
 
 		val lens by settings.shelfSelection.collectAsStateWithLifecycle()
+		var excludeMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
 		val types = remember { LibraryType.entries.filterNot { it in settings.libraryVisibility.hiddenTypes } }
 		val prefs = remember { requireContext().getSharedPreferences("saved_shelf", 0) }
 		val legacyName = stringResource(R.string.tmk_shelf_previous)
@@ -252,6 +253,7 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 							haptic(HapticEffect.CONFIRM)
 							currentShelf?.clearFilter()
 							selected = emptySet()
+							excludeMode = false
 							settings.shelfSelection.value = ShelfSelection()
 							search = ""
 							settings.libraryGenreFilters = emptySet()
@@ -278,14 +280,17 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 					settings.shelfSelection.value = lens.copy(source = sources.getOrNull(i - 1))
 				}
 			}
-			FlowRow(Modifier.fillMaxWidth()) {
+			FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+				ChapterRangeFilter(lens.rules.range) { range ->
+					settings.shelfSelection.value = lens.copy(rules = lens.rules.copy(range = range))
+				}
 				FilterChip(selected = lens.group, label = { Text(stringResource(R.string.group_galleries)) },
 					onClick = { settings.shelfSelection.value = lens.copy(group = !lens.group) })
 				val status = quick.filterIsInstance<ListFilterOption.TrackingStatus>().singleOrNull()?.status
 				ShelfPresetPicker(
 					store = presets,
 					current = ShelfPreset("", selected, lens.type?.name, lens.source?.name, lens.group, status?.name,
-						downloaded = ListFilterOption.Downloaded in quick),
+						downloaded = ListFilterOption.Downloaded in quick, rules = lens.rules),
 					ready = sourcesReady,
 				) { preset ->
 					val canUseStatus = currentShelf != null && (categoryId == NO_ID || categoryId == ID_TRACKING)
@@ -298,9 +303,11 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 					} else {
 						search = ""
 						selected = preset.genres
+						excludeMode = false
 						settings.libraryGenreFilters = selected
 						settings.shelfSelection.value = ShelfSelection(
 							types.find { it.name == preset.type }, sources.find { it.name == preset.source }, preset.group,
+							rules = preset.rules,
 						)
 						if (canUseStatus) {
 							currentShelf?.toggleFilterOption(ListFilterOption.All)
@@ -379,6 +386,10 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 				modifier = Modifier.padding(bottom = 8.dp),
 			)
 
+			Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+				FilterChip(!excludeMode, { excludeMode = false }, label = { Text(stringResource(R.string.tmk_include_genre)) })
+				FilterChip(excludeMode, { excludeMode = true }, label = { Text(stringResource(R.string.tmk_exclude_genre)) })
+			}
 			if (optionsFailed) Text(stringResource(R.string.tmk_shelf_missing_options), color = colors.error)
 			if (allGenres.size > 10) {
 				OutlinedTextField(
@@ -407,25 +418,27 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 					modifier = Modifier.fillMaxWidth(),
 				) {
 					visibleGenres.take(shown).forEach { genre ->
-						val isSelected = genre in selected
+						val excluded = genre in lens.rules.excluded
+						val isSelected = genre in selected || excluded
 						FilterChip(
 							selected = isSelected,
 							onClick = {
 								haptic(HapticEffect.CONFIRM)
-								val next = selected.toMutableSet()
-								if (!next.add(genre)) {
-									next.remove(genre)
-								}
+								val next = if (!excludeMode && genre !in selected) selected + genre else selected - genre
+								val omit = if (excludeMode && !excluded) lens.rules.excluded + genre else lens.rules.excluded - genre
+								settings.shelfSelection.value = lens.copy(rules = lens.rules.copy(excluded = omit))
 								selected = next
 								settings.libraryGenreFilters = next
 							},
 							label = {
 								Text(
-									text = genre,
+									text = if (excluded) "− $genre" else genre,
 									fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
 								)
 							},
-							leadingIcon = if (isSelected) {
+							leadingIcon = if (excluded) {
+								{ Text(stringResource(R.string.tmk_excluded_genre), style = MaterialTheme.typography.labelSmall) }
+							} else if (isSelected) {
 								{
 									Icon(
 										painter = painterResource(R.drawable.ic_check),
@@ -440,9 +453,9 @@ class LibraryGenreFilterSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 							colors = FilterChipDefaults.filterChipColors(
 								containerColor = colors.surfaceContainer,
 								labelColor = colors.onSurfaceVariant,
-								selectedContainerColor = colors.primary,
-								selectedLabelColor = colors.onPrimary,
-								selectedLeadingIconColor = colors.onPrimary,
+								selectedContainerColor = if (excluded) colors.errorContainer else colors.primary,
+								selectedLabelColor = if (excluded) colors.onErrorContainer else colors.onPrimary,
+								selectedLeadingIconColor = if (excluded) colors.onErrorContainer else colors.onPrimary,
 							),
 							border = null,
 						)

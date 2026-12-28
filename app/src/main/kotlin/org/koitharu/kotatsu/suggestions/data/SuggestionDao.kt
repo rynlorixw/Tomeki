@@ -27,6 +27,7 @@ abstract class SuggestionDao : MangaQueryBuilder.ConditionCallback {
 		filterOptions: Collection<ListFilterOption>
 	): Flow<List<SuggestionWithManga>> = observeAllImpl(
 		MangaQueryBuilder("suggestions", this)
+			.where("NOT EXISTS (SELECT 1 FROM favourites f WHERE f.manga_id = suggestions.manga_id AND f.deleted_at = 0)")
 			.filters(filterOptions)
 			.orderBy("relevance DESC")
 			.limit(limit)
@@ -78,7 +79,7 @@ abstract class SuggestionDao : MangaQueryBuilder.ConditionCallback {
 	protected abstract suspend fun getRandomIds(limit: Int): LongArray
 
 	@Transaction
-	@RawQuery(observedEntities = [SuggestionEntity::class])
+	@RawQuery(observedEntities = [SuggestionEntity::class, org.koitharu.kotatsu.favourites.data.FavouriteEntity::class])
 	protected abstract fun observeAllImpl(query: SupportSQLiteQuery): Flow<List<SuggestionWithManga>>
 
 	override fun getCondition(option: ListFilterOption): String? = when (option) {

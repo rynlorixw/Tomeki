@@ -2,8 +2,8 @@
 <resources>
     <color name="tomeki_icon_background">#170E10</color>
     <style name="Theme.Tomeki.Splash" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/kuroha_background</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/tomeki_splash</item>
+        <item name="windowSplashScreenBackground">@color/tomeki_icon_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/tomeki_coral_foreground</item>
         <item name="postSplashScreenTheme">@style/Theme.Kotatsu</item>
     </style>
 </resources>

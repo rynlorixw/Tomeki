@@ -80,6 +80,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.work.WorkInfo
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flow
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -606,6 +609,29 @@ private fun SectionHeader(header: ListHeader) {
 	}
 }
 
+// Keep ticks local to visible labels. Stop as soon as the source is eligible again.
+@Composable
+private fun SourceWaitLabel(deadline: Long) {
+	val timer = remember(deadline) {
+		flow {
+			while (true) {
+				val left = deadline - System.currentTimeMillis()
+				emit(left)
+				if (left <= 0) break
+				delay(minOf(1_000L, left))
+			}
+		}
+	}
+	val left by timer.collectAsStateWithLifecycle(initialValue = deadline - System.currentTimeMillis())
+	Text(
+		text = if (left > 0L) stringResource(
+			R.string.download_retry_countdown, android.text.format.DateUtils.formatElapsedTime((left + 999) / 1000)
+		) else stringResource(R.string.queued),
+		style = MaterialTheme.typography.bodySmall,
+		color = MaterialTheme.colorScheme.onSurfaceVariant,
+	)
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DownloadCard(
@@ -636,17 +662,11 @@ private fun DownloadCard(
 	val hasInlineActions = !isSelectionMode && (item.canPause || item.canResume || item.canRetry || item.canPrioritize || !item.workState.isFinished)
 
 	val statusText = when {
-		isRunning && item.isPaused -> stringResource(R.string.paused)
+		isRunning && item.isPaused -> item.error ?: stringResource(R.string.paused)
 		isRunning && item.isVerifying -> stringResource(R.string.smart_verifying)
 		isRunning && item.isStuck && item.bytesPerSecond == 0L -> stringResource(R.string.download_waiting_data)
 		isRunning && item.chapterPages > 0 -> stringResource(R.string.smart_saved_pages, item.savedPages, item.chapterPages)
 		isRunning -> stringResource(R.string.manga_downloading_)
-		isQueued && item.retryAtMillis > 0L -> stringResource(
-			R.string.download_source_retry_at,
-			remember(item.retryAtMillis) {
-				java.text.DateFormat.getTimeInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(item.retryAtMillis))
-			},
-		)
 		isQueued -> stringResource(R.string.queued)
 		isSucceeded && item.chapterPages > 0 -> stringResource(R.string.smart_verified)
 		isSucceeded -> stringResource(R.string.download_complete)
@@ -746,13 +766,17 @@ private fun DownloadCard(
 						}
 					}
 
-					Text(
-						text = statusText,
-						style = MaterialTheme.typography.bodySmall,
-						color = if (isFailed) colors.error else colors.onSurfaceVariant,
-						maxLines = if (isCompact) 1 else 2,
-						overflow = TextOverflow.Ellipsis,
-					)
+					if (isQueued && item.retryAtMillis > 0L) {
+						SourceWaitLabel(item.retryAtMillis)
+					} else {
+						Text(
+							text = statusText,
+							style = MaterialTheme.typography.bodySmall,
+							color = if (isFailed) colors.error else colors.onSurfaceVariant,
+							maxLines = if (isCompact) 1 else 2,
+							overflow = TextOverflow.Ellipsis,
+						)
+					}
 
 					val transferring = isRunning && !item.isPaused && !item.isVerifying
 					val metaParts = buildList {
@@ -764,7 +788,7 @@ private fun DownloadCard(
 								add(stringResource(R.string.smart_time_left, duration))
 							}
 						}
-						if ((isFailed || item.isPaused || item.isVerifying || item.isStuck && item.bytesPerSecond == 0L) && item.chapterPages > 0) {
+						if ((isQueued || isFailed || item.isPaused || item.isVerifying || item.isStuck && item.bytesPerSecond == 0L) && item.chapterPages > 0) {
 							add(stringResource(R.string.smart_saved_pages, item.savedPages, item.chapterPages))
 						}
 						if (isRunning && item.restoredPages > 0) {

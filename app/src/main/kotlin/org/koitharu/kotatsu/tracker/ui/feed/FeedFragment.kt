@@ -123,7 +123,13 @@ class FeedFragment :
 	override fun onSecondaryButtonClick(tipView: TipView) = Unit
 
 	override fun onListHeaderClick(item: ListHeader, view: View) {
-		router.openMangaUpdates()
+		when (val payload = item.payload) {
+			is FeedGroupKey -> viewModel.toggleGroup(payload)
+			FeedAction.CHECKS -> startActivity(android.content.Intent(requireContext(),
+				org.koitharu.kotatsu.tracker.ui.debug.TrackerDebugActivity::class.java))
+			FeedAction.MORE -> viewModel.requestMoreItems()
+			else -> router.openMangaUpdates()
+		}
 	}
 
 	private fun onIsTrackerRunningChanged(isRunning: Boolean) {

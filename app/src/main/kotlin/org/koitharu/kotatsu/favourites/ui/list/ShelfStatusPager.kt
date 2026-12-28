@@ -90,7 +90,10 @@ internal fun ShelfStatusPager(
 		) {
 			tabs.forEachIndexed { index, option ->
 				val active = pager.currentPage == index
-				val tabColor = if (active) selectedInk else colors.onSurfaceVariant
+				val tabColor by androidx.compose.animation.animateColorAsState(
+					if (active) selectedInk else colors.onSurfaceVariant,
+					org.koitharu.kotatsu.core.ui.motion.TomekiMotion.select(), label = "Shelf status",
+				)
 				val requester = remember { BringIntoViewRequester() }
 				LaunchedEffect(active) { if (active) requester.bringIntoView() }
 				val label = when (option) {
@@ -107,7 +110,8 @@ internal fun ShelfStatusPager(
 						.heightIn(min = 48.dp).padding(horizontal = 14.dp),
 					contentAlignment = Alignment.Center,
 				) {
-					Text(stringResource(label), style = MaterialTheme.typography.titleSmall, color = tabColor)
+					Text(stringResource(label), style = MaterialTheme.typography.titleSmall, color = tabColor,
+						textDecoration = if (active) androidx.compose.ui.text.style.TextDecoration.Underline else null)
 				}
 				if (option == ListFilterOption.All) {
 					IconButton(

@@ -242,6 +242,7 @@ private fun AppearanceScreen(
 	var colorScheme by rememberStringPref(AppSettings.KEY_COLOR_THEME, ColorScheme.default.name)
 	var theme by rememberStringPref(AppSettings.KEY_THEME, "-1")
 	var amoled by rememberBooleanPref(AppSettings.KEY_THEME_AMOLED, false)
+	var coverAccents by rememberBooleanPref(AppSettings.KEY_COVER_ACCENTS, false)
 	var appIcon by rememberStringPref(AppSettings.KEY_APP_ICON, AppIcon.THEMED.name)
 	var appIconStyle by rememberStringPref(AppSettings.KEY_APP_ICON_STYLE, AppIconStyle.CALLIGRAPHIC.name)
 	var uiScale by rememberIntPref(AppSettings.KEY_UI_SCALE, 100)
@@ -313,6 +314,16 @@ private fun AppearanceScreen(
 						onCheckedChange = { amoled = it },
 						icon = R.drawable.ic_eye_off,
 						enabled = isDarkActive,
+						shape = pos.shape,
+					)
+				}
+				item { pos ->
+					SwitchSettingsItem(
+						title = stringResource(R.string.tmk_book_accent),
+						subtitle = stringResource(R.string.tmk_book_accent_hint),
+						checked = coverAccents,
+						onCheckedChange = { coverAccents = it },
+						icon = R.drawable.ic_theme_mode,
 						shape = pos.shape,
 					)
 				}

@@ -2,13 +2,11 @@ package org.koitharu.kotatsu.reader.domain
 
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
+import okio.Buffer
+import okio.ForwardingSource
 import org.koitharu.kotatsu.core.model.isLocal
 import org.koitharu.kotatsu.core.network.MangaHttpClient
 import org.koitharu.kotatsu.core.network.imageproxy.ImageProxyInterceptor
@@ -26,7 +24,6 @@ import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.parsers.util.requireBody
 import org.koitharu.kotatsu.parsers.util.runCatchingCancellable
-import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -48,7 +45,7 @@ class PagePreloader @Inject constructor(
 	private val imageProxyInterceptor: ImageProxyInterceptor,
 ) {
 
-	private val downloads = ConcurrentHashMap<String, Job>()
+	internal val transfers = PageTransfers()
 
 	suspend fun preload(manga: Manga, chapter: MangaChapter, startPage: Int, withImages: Boolean) {
 		if (manga.isLocal || chapter.source.isLocal || networkState.isOfflineOrRestricted()) {
@@ -66,15 +63,20 @@ class PagePreloader @Inject constructor(
 					val page = pages[index]
 					launch {
 						val url = repository.getPageUrl(page)
-						download(url) {
+						transfers.fetch(url, speculative = true) { onBytes ->
+							cache[url]?.let { return@fetch it }
 							val response = repository.getImageStream(url, page) ?: run {
 								val imageHeaders = repository.getImageRequestHeaders(url, page)
 								val request = PageLoader.createPageRequest(url, page.source, imageHeaders)
 								imageProxyInterceptor.interceptPageRequest(request, okHttp)
 							}
 							response.ensureSuccess().use { r ->
-								r.requireBody().use {
-									cache.set(url, it.source(), it.contentType()?.toMimeType())
+								r.requireBody().use { body ->
+									val source = object : ForwardingSource(body.source()) {
+										override fun read(sink: Buffer, byteCount: Long): Long =
+											super.read(sink, byteCount).also { if (it > 0L) onBytes() }
+									}
+									cache.set(url, source, body.contentType()?.toMimeType())
 								}
 							}
 						}
@@ -84,27 +86,6 @@ class PagePreloader @Inject constructor(
 		}.onFailure {
 			// Nothing depends on this: the reader asks again, and handles a failure properly
 			it.printStackTraceDebug()
-		}
-	}
-
-	/** So that a page tapped into while it is on its way here is not downloaded a second time. */
-	suspend fun awaitDownload(url: String) {
-		val download = downloads[url] ?: return
-		withTimeoutOrNull(MAX_WAIT_MS) { download.join() }
-	}
-
-	private suspend fun download(url: String, block: suspend () -> Unit) {
-		if (cache.get(url) != null) {
-			return
-		}
-		val job = currentCoroutineContext().job
-		if (downloads.putIfAbsent(url, job) != null) {
-			return
-		}
-		try {
-			block()
-		} finally {
-			downloads.remove(url, job)
 		}
 	}
 
@@ -125,7 +106,5 @@ class PagePreloader @Inject constructor(
 		/** Roughly what fills the screen when the reader opens. */
 		const val MAX_IMAGES = 3
 
-		/** A stuck download is no reason for the reader to sit there: it starts its own after this. */
-		const val MAX_WAIT_MS = 10_000L
 	}
 }

@@ -1,0 +1,3 @@
+<resources>
+    <string name="download_retry_countdown">Source limit · Auto-retry in %1$s</string>
+</resources>

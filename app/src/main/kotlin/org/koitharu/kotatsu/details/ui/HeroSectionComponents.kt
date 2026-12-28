@@ -6,6 +6,7 @@ import org.koitharu.kotatsu.core.util.ext.galleryCoverData
 import org.koitharu.kotatsu.core.util.ext.mangaExtra
 import org.koitharu.kotatsu.core.ui.motion.pressFeedback
 import org.koitharu.kotatsu.core.ui.motion.TomekiMotion
+import coil3.request.allowHardware
 import org.koitharu.kotatsu.core.ui.motion.coverEntrance
 import org.koitharu.kotatsu.core.ui.motion.rememberCoverOrigin
 import androidx.compose.animation.animateColor
@@ -79,6 +80,7 @@ private val COMPACT_COVER_HEIGHT = 178.dp
 
 @Composable
 internal fun HeroSection(
+	onCoverLoaded: ((android.graphics.Bitmap) -> Unit)?,
 	centered: Boolean,
 	manga: Manga,
 	details: MangaDetails?,
@@ -105,6 +107,7 @@ internal fun HeroSection(
 			horizontalAlignment = Alignment.CenterHorizontally,
 		) {
 			CoverCard(
+				onCoverLoaded = onCoverLoaded,
 				manga = manga,
 				sourceManga = details?.sourceManga,
 				coverUrl = coverUrl,
@@ -147,6 +150,7 @@ internal fun HeroSection(
 				.padding(horizontal = SCREEN_PADDING),
 			content = {
 				CoverCard(
+					onCoverLoaded = onCoverLoaded,
 					manga = manga,
 					sourceManga = details?.sourceManga,
 					coverUrl = coverUrl,
@@ -211,6 +215,7 @@ internal fun HeroSection(
 
 @Composable
 internal fun CoverCard(
+	onCoverLoaded: ((android.graphics.Bitmap) -> Unit)?,
 	manga: Manga,
 	/** The pristine manga, used to tell a source cover apart from a user override. */
 	sourceManga: Manga?,
@@ -238,8 +243,9 @@ internal fun CoverCard(
 		// cover's key and keeps showing in lists after the override is reverted.
 		val keyManga = sourceManga ?: manga
 		val isSourceCover = coverUrl == keyManga.coverUrl || coverUrl == keyManga.largeCoverUrl
-		val coverRequest = remember(coverUrl, manga.id, manga.source, isSourceCover, coverRefreshes) {
+		val coverRequest = remember(coverUrl, manga.id, manga.source, isSourceCover, coverRefreshes, onCoverLoaded) {
 			ImageRequest.Builder(ctx)
+				.apply { if (onCoverLoaded != null) allowHardware(false) }
 				.data(galleryCoverData(coverUrl, manga))
 				.apply { if (origin != null) placeholderMemoryCacheKey(origin.image.data) }
 				.crossfade(origin == null)
@@ -270,6 +276,9 @@ internal fun CoverCard(
 		Box(modifier = Modifier.fillMaxSize()) {
 			AsyncImage(
 				model = coverRequest,
+				onSuccess = { result ->
+					(result.result.image as? coil3.BitmapImage)?.bitmap?.let { onCoverLoaded?.invoke(it) }
+				},
 				imageLoader = imageLoader,
 				contentDescription = null,
 				contentScale = ContentScale.Crop,

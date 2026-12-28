@@ -59,6 +59,8 @@ class TrackerNotificationHelper @Inject constructor(
 			return null
 		}
 		val id = manga.url.hashCode()
+		if (settings.libraryVisibility.isHidden(manga)) return null
+		val sensitive = manga.isNsfw()
 		val builder = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
 		val summary = applicationContext.resources.getQuantityStringSafe(
 			R.plurals.new_chapters,
@@ -67,9 +69,9 @@ class TrackerNotificationHelper @Inject constructor(
 		)
 		with(builder) {
 			setContentText(summary)
-			setContentTitle(manga.title)
+			setContentTitle(if (sensitive) applicationContext.getString(R.string.app_name) else manga.title)
 			setNumber(newChapters.size)
-			setLargeIcon(
+			if (!sensitive) setLargeIcon(
 				coil.execute(
 					ImageRequest.Builder(applicationContext)
 						.data(manga.coverUrl)
@@ -80,10 +82,10 @@ class TrackerNotificationHelper @Inject constructor(
 			setSmallIcon(R.drawable.ic_stat_book_plus)
 			setGroup(GROUP_NEW_CHAPTERS)
 			val style = NotificationCompat.InboxStyle(this)
-			for (chapter in newChapters) {
+			if (!sensitive) for (chapter in newChapters) {
 				style.addLine(chapter.getLocalizedTitle(applicationContext.resources))
 			}
-			style.setSummaryText(manga.title)
+			if (!sensitive) style.setSummaryText(manga.title)
 			style.setBigContentTitle(summary)
 			setStyle(style)
 			val intent = AppRouter.detailsIntent(applicationContext, manga)
@@ -97,7 +99,7 @@ class TrackerNotificationHelper @Inject constructor(
 				),
 			)
 			setVisibility(if (manga.isNsfw()) VISIBILITY_SECRET else VISIBILITY_PRIVATE)
-			setShortcutId(manga.id.toString())
+			if (!sensitive) setShortcutId(manga.id.toString())
 			applyCommonSettings(this)
 		}
 		return NotificationInfo(id, TAG, builder.build(), manga, newChapters.size)
@@ -118,10 +120,11 @@ class TrackerNotificationHelper @Inject constructor(
 				newChaptersCount,
 			)
 			setContentTitle(title)
-			setContentText(notifications.joinToString { it.manga.title })
+			val visible = notifications.filterNot { it.manga.isNsfw() }
+			if (visible.isNotEmpty()) setContentText(visible.joinToString { it.manga.title })
 			setSmallIcon(R.drawable.ic_stat_book_plus)
 			val style = NotificationCompat.InboxStyle(this)
-			for (item in notifications) {
+			for (item in visible) {
 				style.addLine(
 					applicationContext.getString(R.string.new_chapters_pattern, item.manga.title, item.newChapters),
 				)
@@ -171,16 +174,17 @@ class TrackerNotificationHelper @Inject constructor(
 				manga.size,
 			)
 			setContentTitle(title)
-			setContentText(
+			val visible = manga.filterNot { it.isNsfw() }
+			if (visible.isNotEmpty()) setContentText(
 				applicationContext.getString(
 					R.string.tracker_stale_text,
-					manga.joinToString(limit = STALE_TEXT_TITLES, truncated = "…") { it.title },
+					visible.joinToString(limit = STALE_TEXT_TITLES, truncated = "…") { it.title },
 				),
 			)
 			setNumber(manga.size)
 			setSmallIcon(R.drawable.ic_stat_paused)
 			val style = NotificationCompat.InboxStyle(this)
-			for (item in manga.take(STALE_INBOX_LINES)) {
+			for (item in visible.take(STALE_INBOX_LINES)) {
 				style.addLine(
 					applicationContext.getString(
 						R.string.tracker_stale_line,
@@ -189,7 +193,7 @@ class TrackerNotificationHelper @Inject constructor(
 					),
 				)
 			}
-			if (manga.size > STALE_INBOX_LINES) {
+			if (visible.size > STALE_INBOX_LINES) {
 				style.addLine("…")
 			}
 			style.setBigContentTitle(title)

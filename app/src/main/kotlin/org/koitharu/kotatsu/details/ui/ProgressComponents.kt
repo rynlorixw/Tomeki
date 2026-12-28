@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -25,15 +26,28 @@ import androidx.compose.ui.unit.dp
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.details.ui.model.HistoryInfo
 import org.koitharu.kotatsu.list.domain.ReadingProgress
+import org.koitharu.kotatsu.parsers.model.MangaChapter
 
 @Composable
-internal fun ProgressCard(historyInfo: HistoryInfo, isLoading: Boolean, accent: Color, modifier: Modifier = Modifier) {
+internal fun ProgressCard(historyInfo: HistoryInfo, chapters: List<MangaChapter>, isLoading: Boolean, accent: Color, modifier: Modifier = Modifier) {
 	val ctx = LocalContext.current
 	val res = ctx.resources
+	val currentId = historyInfo.history?.chapterId
+	val numbering = remember(currentId, chapters) {
+		val current = chapters.firstOrNull { it.id == currentId }
+		val last = current?.let { c -> chapters.lastOrNull { it.branch == c.branch } }
+		val number = current?.numberString()
+		val end = last?.numberString()
+		if (current != null && last != null && number != null && end != null &&
+			current.volume == last.volume && current.number <= last.number) {
+			number to end
+		} else null
+	}
 	val chaptersText = when {
 		isLoading && historyInfo.totalChapters < 0 -> stringResource(R.string.loading_)
 		historyInfo.currentChapter >= 0 -> withTime(
-			stringResource(R.string.chapter_d_of_d, historyInfo.currentChapter + 1, historyInfo.totalChapters),
+			if (numbering != null) stringResource(R.string.tmk_log_progress, numbering.first, numbering.second)
+			else stringResource(R.string.chapter_d_of_d, historyInfo.currentChapter + 1, historyInfo.totalChapters),
 			historyInfo, res,
 		)
 		historyInfo.totalChapters == 0 -> stringResource(R.string.no_chapters)

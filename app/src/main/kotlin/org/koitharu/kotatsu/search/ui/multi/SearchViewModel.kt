@@ -83,6 +83,10 @@ class SearchViewModel @Inject constructor(
 	val isPinnedOnly: Boolean get() = pinnedOnly.value
 	val isHideEmpty: Boolean get() = hideEmpty.value
 	private val results = MutableStateFlow<List<SearchResultsListModel>>(emptyList())
+	private val order = ResultOrder<Pair<String, Int>>()
+	fun holdOrder(rows: List<ListModel>) {
+		order.hold(rows.filterIsInstance<SearchResultsListModel>().map { it.source.name to it.titleResId })
+	}
 	private val remainingSources = MutableStateFlow<List<MangaSource>>(emptyList())
 
 	/**
@@ -126,7 +130,7 @@ class SearchViewModel @Inject constructor(
 			list.filter { it.list.isNotEmpty() || it.error is org.koitharu.kotatsu.core.exceptions.InteractiveActionRequiredException }
 		} else {
 			list
-		}.sortedForDisplay()
+		}.sortedForDisplay().let { ranked -> order.arrange(ranked) { it.source.name to it.titleResId } }
 		when {
 			filteredList.isEmpty() -> listOf(
 				when {
@@ -164,6 +168,7 @@ class SearchViewModel @Inject constructor(
 	}
 
 	fun retry() {
+		order.reset()
 		searchJob?.cancel()
 		results.value = emptyList()
 		remainingSources.value = emptyList()

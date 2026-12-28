@@ -1,6 +1,8 @@
 package org.koitharu.kotatsu.suggestions.ui
 
 import androidx.lifecycle.viewModelScope
+import org.koitharu.kotatsu.favourites.domain.observeLibraryVisibility
+import org.koitharu.kotatsu.core.model.isNsfw
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
@@ -52,9 +54,14 @@ class SuggestionsViewModel @Inject constructor(
 		quickFilter.appliedOptions,
 		observeListModeWithTriggers(),
 		dismissals.observe(),
-	) { stored, filters, mode, dismissed ->
+		combine(settings.observeLibraryVisibility(),
+			settings.observeAsFlow(AppSettings.KEY_DISABLE_NSFW) { isNsfwContentDisabled },
+			settings.observeAsFlow(AppSettings.KEY_SUGGESTIONS_EXCLUDE_NSFW) { isSuggestionsExcludeNsfw },
+		) { visibility, global, suggestions -> visibility to (global || suggestions) },
+	) { stored, filters, mode, dismissed, policy ->
 		// Also what was passed on since the worker last ran, or under another name than the one it is stored by
-		val list = stored.filterNot { dismissed.matches(it) }
+		val list = stored.filterNot { dismissed.matches(it) || policy.first.isHidden(it) || (policy.second && it.isNsfw()) }
+			.distinctBy { it.id }
 		when {
 			list.isEmpty() -> if (filters.isEmpty()) {
 				listOf(

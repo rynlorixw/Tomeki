@@ -191,6 +191,7 @@ sealed interface ListFilterOption {
 	data class Visibility(
 		val visibility: LibraryVisibility,
 		val showHidden: Boolean = false,
+		val shelfRules: org.koitharu.kotatsu.favourites.domain.ShelfRules = org.koitharu.kotatsu.favourites.domain.ShelfRules(),
 	) : ListFilterOption {
 		override val titleResId: Int get() = R.string.tomeki_hidden_titles
 		override val iconResId: Int get() = 0

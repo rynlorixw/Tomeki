@@ -18,6 +18,7 @@ internal data class ShelfPreset(
 	val group: Boolean = false,
 	val status: String? = null,
 	val downloaded: Boolean = false,
+	val rules: ShelfRules = ShelfRules(),
 ) {
 	fun isAvailable(types: Set<String>, sources: Set<String>, statuses: Set<String>): Boolean =
 		(!downloaded || (statuses.isNotEmpty() && status == null)) &&
@@ -64,13 +65,9 @@ internal class ShelfPresets(private val prefs: SharedPreferences, private val le
 		if (after != null) check(after.name.isNotBlank() && !current.nameInUse(after.name, id))
 		val edit = prefs.edit()
 		if (id == legacy) {
-			if (after == null) {
-				for (key in listOf("genres", "type", "source", "group", "previous_name", "previous_status", "previous_downloaded")) edit.remove(key)
-			} else {
-				edit.putString("previous_name", after.name).putStringSet("genres", after.genres.toSet())
-					.putString("type", after.type).putString("source", after.source).putBoolean("group", after.group)
-					.putString("previous_status", after.status).putBoolean("previous_downloaded", after.downloaded)
-			}
+			// Upgrade only the entry explicitly edited, in the same preferences commit.
+			for (key in listOf("genres", "type", "source", "group", "previous_name", "previous_status", "previous_downloaded")) edit.remove(key)
+			if (after != null) edit.putString(prefix + UUID.randomUUID(), Json.encodeToString(after))
 		} else if (after == null) {
 			edit.remove(requireNotNull(id))
 		} else {

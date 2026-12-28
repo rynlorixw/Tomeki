@@ -16,24 +16,33 @@
 ## Downloads
 
 <p align="center">
-  <a href="https://github.com/rynlorixw/Tomeki/releases/download/v2.5.1/Tomeki-V2.5.1-debug.apk"><img src="https://img.shields.io/badge/Download-Android_APK-28664E?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="Download Android APK"></a>
+  <a href="https://github.com/rynlorixw/Tomeki/releases/download/v2.6.0/Tomeki-V2.6.0.apk"><img src="https://img.shields.io/badge/Download-Android_APK-28664E?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="Download Android APK"></a>
   <a href="https://github.com/rynlorixw/Tomeki/releases/download/v2.5.1/Tomeki-Desktop-0.5.1-win-x64.zip"><img src="https://img.shields.io/badge/Download-Windows_x64-385184?style=for-the-badge" alt="Download Windows ZIP"></a>
   <a href="https://tomekiapp.pages.dev/"><img src="https://img.shields.io/badge/Website-Tomeki-9E4051?style=for-the-badge&amp;logo=cloudflarepages&amp;logoColor=white" alt="Tomeki website"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/rynlorixw/Tomeki/releases/tag/v2.5.1">Release notes</a> · <a href="#screenshots">Screenshots</a> ·
-  <a href="https://github.com/rynlorixw/Tomeki/blob/v2.5.1/packages/SHA256SUMS.txt">SHA-256 checksums</a> ·
+  <a href="https://github.com/rynlorixw/Tomeki/releases/tag/v2.6.0">Release notes</a> · <a href="#screenshots">Screenshots</a> ·
+  <a href="https://github.com/rynlorixw/Tomeki/blob/v2.6.0/packages/SHA256SUMS.txt">SHA-256 checksums</a> ·
   <a href="https://tomekiapp.pages.dev/">Try the sample library</a>
 </p>
 
-**Android 8.0+ · V2.5.1 debug**
-Open the APK to install. If you already have Tomeki, back up your library and choose **Update**. If Android reports a signature conflict, keep your existing installation.
+**Android 8.0+ · V2.6.0**
+
+Back up your library in **Settings → Backup and restore**, then open the APK and choose **Update**. If Android reports a signature conflict, keep your existing installation.
 
 **Windows x64 · Desktop 0.5.1**
 Install the [.NET 9 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/9.0), extract the ZIP and open `Tomeki.exe`. Keep both DLLs beside it. [Desktop guide](desktop/README.md)
 
 <p align="center"><img src="docs/readme/divider.svg" width="184" alt=""></p>
+
+## New in Android 2.6.0
+
+- **Find a series by length.** Set a chapter range, exclude genres and save the combination for later. You can include books whose chapter counts are still unknown.
+- **Correct your place.** Open a title’s reading log to edit the chapter, status, dates and rating. Changing the chapter starts it on page one. Other edits keep your place.
+- **See why updates stopped.** Open **Activity → Chapter checks** to see which titles need attention and retry a source when it’s ready.
+- **Keep downloads moving.** Interrupted images can resume partway through when the server supports it. A countdown shows when a rate-limited download will retry.
+- **Match the cover.** Turn on **Settings → Appearance → Cover accents** to use a color from the cover on title details.
 
 ## Screenshots
 
@@ -162,7 +171,9 @@ On Windows, prepare the native libraries in WSL, then run the wrapper from the p
 .\gradlew.bat --max-workers=2 :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
 
-The debug APK is written to `app/build/outputs/apk/debug/`. The release application ID is `com.tomeki.reader`. The debug build uses `com.tomeki.reader.debug`.
+For the non-debuggable build used for GitHub downloads, run `./gradlew --max-workers=2 :app:assembleCompatible`. The output is `app/build/outputs/apk/compatible/app-compatible.apk`.
+
+The published APK keeps the original `com.tomeki.reader.debug` ID and signing certificate so existing installations can update in place. Android debugging is disabled. Local builds use your own debug keystore and cannot update an official install without the matching key. The separate `release` variant uses `com.tomeki.reader`.
 
 </details>
 

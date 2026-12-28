@@ -6,6 +6,9 @@ import org.junit.Test
 
 class BrowserAdRulesTest {
     @Test fun blocksAdServersButDoesNotMatchLookalikes() {
+        assertTrue(BrowserRules.blockRequest("ropsumemu.com", "/rotation", false))
+        assertTrue(BrowserRules.blockRequest("cdn.ropsumemu.com", "/frame", false))
+        assertFalse(BrowserRules.blockRequest("ropsumemu.com.reader.org", "/cover", false))
         assertTrue(BrowserRules.blockRequest("cdn.HighPerformanceFormat.com.", "/a", false))
         assertTrue(BrowserRules.blockRequest("track.exoclick.com", "/redirect", true))
         assertFalse(BrowserRules.blockRequest("notexoclick.com", "/chapter/ads", false))

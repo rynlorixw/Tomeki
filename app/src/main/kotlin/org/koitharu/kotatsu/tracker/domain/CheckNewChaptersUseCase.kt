@@ -40,7 +40,7 @@ class CheckNewChaptersUseCase @Inject constructor(
 		if (tracking == null) {
 			Log.w(
 				TAG,
-				"[${manga.id}] \"${manga.title}\": no track row after updateTracks - manga is not tracked " +
+				"[${manga.id}]: no track row after updateTracks - manga is not tracked " +
 					"(not in history/tracked favourite category, or tracking sources disabled)",
 			)
 			return@withLock MangaUpdates.Failure(
@@ -176,7 +176,7 @@ class CheckNewChaptersUseCase @Inject constructor(
 				compareAgainst(manga, branch, chapters, historyChapterId)?.let {
 					Log.i(
 						TAG,
-						"[${manga.id}] \"${manga.title}\": no baseline yet, anchored on history " +
+						"[${manga.id}]: no baseline yet, anchored on history " +
 							"chapter $historyChapterId: new=${it.newChapters.size}",
 					)
 					return it
@@ -184,37 +184,37 @@ class CheckNewChaptersUseCase @Inject constructor(
 			}
 			Log.i(
 				TAG,
-				"[${manga.id}] \"${manga.title}\": no baseline yet, re-baselining without reporting updates " +
+				"[${manga.id}]: no baseline yet, re-baselining without reporting updates " +
 					"(chapters=${chapters?.size ?: 0} in branch \"$branch\", historyChapterId=$historyChapterId)",
 			)
 			return MangaUpdates.Success(manga, branch, emptyList(), isValid = false)
 		}
 		val chapters = requireNotNull(manga.getChapters(branch))
 		compareAgainst(manga, branch, chapters, track.lastChapterId)?.let {
-			Log.d(TAG, "[${manga.id}] \"${manga.title}\": compared by lastChapterId anchor, new=${it.newChapters.size}")
+			Log.d(TAG, "[${manga.id}]: compared by lastChapterId anchor, new=${it.newChapters.size}")
 			return it
 		}
 		Log.i(
 			TAG,
-			"[${manga.id}] \"${manga.title}\": lastChapterId=${track.lastChapterId} not found among " +
+			"[${manga.id}]: lastChapterId=${track.lastChapterId} not found among " +
 				"${chapters.size} chapter(s) of branch \"$branch\", falling back to date baseline",
 		)
 		// lastChapterId is stale (not in the fresh list) -> prefer the date baseline.
 		compareByDate(manga, branch, chapters, track.lastChapterDate?.toEpochMilli() ?: 0L)?.let {
-			Log.i(TAG, "[${manga.id}] \"${manga.title}\": compared by date ${track.lastChapterDate}, new=${it.newChapters.size}")
+			Log.i(TAG, "[${manga.id}]: compared by date ${track.lastChapterDate}, new=${it.newChapters.size}")
 			return it
 		}
 		// No usable id or date -> last resort: the user's reading position.
 		if (historyChapterId != 0L && historyChapterId != track.lastChapterId) {
 			compareAgainst(manga, branch, chapters, historyChapterId)?.let {
-				Log.i(TAG, "[${manga.id}] \"${manga.title}\": compared by history chapter $historyChapterId, new=${it.newChapters.size}")
+				Log.i(TAG, "[${manga.id}]: compared by history chapter $historyChapterId, new=${it.newChapters.size}")
 				return it
 			}
 		}
 		// Nothing usable; can't tell what's new. Re-baseline silently.
 		Log.w(
 			TAG,
-			"[${manga.id}] \"${manga.title}\": no usable anchor " +
+			"[${manga.id}]: no usable anchor " +
 				"(lastChapterId=${track.lastChapterId}, lastChapterDate=${track.lastChapterDate}, " +
 				"historyChapterId=$historyChapterId, chapters=${chapters.size}), re-baselining without reporting updates",
 		)
@@ -288,10 +288,9 @@ class CheckNewChaptersUseCase @Inject constructor(
 			val dropped = newChapters - filtered.toSet()
 			Log.i(
 				TAG,
-				"[${manga.id}] \"${manga.title}\": dropped ${dropped.size} of ${newChapters.size} new chapter(s) " +
+				"[${manga.id}]: dropped ${dropped.size} of ${newChapters.size} new chapter(s) " +
 					"as read/stale (readChapters=$readChapters, historyChapterId=${history?.chapterId}, " +
-					"similarHistories=${similarHistories.size}): " +
-					dropped.joinToString(limit = DROPPED_CHAPTERS_LOG_LIMIT) { x -> x.name },
+					"similarHistories=${similarHistories.size})",
 			)
 			copy(newChapters = filtered)
 		}
@@ -336,6 +335,5 @@ class CheckNewChaptersUseCase @Inject constructor(
 		const val TAG = "Tracker"
 		const val SIMILAR_HISTORY_LIMIT = 8
 		const val MAX_STALE_CHAPTER_DAYS = 90L
-		const val DROPPED_CHAPTERS_LOG_LIMIT = 10
 	}
 }

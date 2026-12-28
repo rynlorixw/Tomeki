@@ -1,6 +1,13 @@
 package org.koitharu.kotatsu.tracker.ui.feed
 
 import androidx.lifecycle.viewModelScope
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.update
+import org.koitharu.kotatsu.tracker.domain.CheckReports
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -44,9 +51,17 @@ import javax.inject.Inject
 
 private const val PAGE_SIZE = 20
 
+internal data class FeedGroupKey(val mangaId: Long, val day: LocalDate)
+internal fun feedGroupKey(id: Long, time: Instant, zone: ZoneId): FeedGroupKey =
+	FeedGroupKey(id, time.atZone(zone).toLocalDate())
+
+internal enum class FeedAction { CHECKS, MORE }
+
 @HiltViewModel
 class FeedViewModel @Inject constructor(
 	private val settings: AppSettings,
+	@ApplicationContext private val appContext: Context,
+	reports: CheckReports,
 	private val repository: TrackingRepository,
 	private val scheduler: TrackWorker.Scheduler,
 	private val mangaListMapper: MangaListMapper,
@@ -54,6 +69,11 @@ class FeedViewModel @Inject constructor(
 ) : BaseViewModel(), QuickFilterListener by quickFilter {
 
 	private val limit = MutableStateFlow(PAGE_SIZE)
+	private val expanded = MutableStateFlow(emptySet<FeedGroupKey>())
+
+	internal fun toggleGroup(key: FeedGroupKey) {
+		expanded.update { if (key in it) it - key else it + key }
+	}
 	private val isReady = AtomicBoolean(false)
 
 	val isRunning = scheduler.observeIsRunning()
@@ -73,11 +93,19 @@ class FeedViewModel @Inject constructor(
 		quickFilter.appliedOptions,
 		combine(limit, quickFilter.appliedOptions.combineWithSettings(), ::Pair)
 			.flatMapLatest { repository.observeTrackingLog(it.first, it.second) },
-	) { header, filters, list ->
+		reports.summary,
+		expanded,
+	) { header, filters, list, summary, open ->
 		val result = ArrayList<ListModel>((list.size * 1.4).toInt().coerceAtLeast(3))
 		quickFilter.filterItem(filters)?.let(result::add)
 		if (header != null) {
 			result += header
+		}
+		if (summary != null) {
+			val issues = summary.failed + summary.paused
+			val text = if (issues > 0) appContext.getString(R.string.tmk_checks_issues, issues)
+				else appContext.getString(R.string.tmk_checks_done, summary.checked)
+			result += ListHeader(text, R.string.tmk_checks_activity, FeedAction.CHECKS)
 		}
 		if (list.isEmpty()) {
 			result += EmptyState(
@@ -87,8 +115,11 @@ class FeedViewModel @Inject constructor(
 				actionStringRes = 0,
 			)
 		} else {
-			isReady.set(true)
-			list.mapListTo(result)
+			val more = list.size >= limit.value
+			isReady.set(more)
+			list.mapListTo(result, open)
+			// A collapsed page can be too short to trigger the scroll listener.
+			if (more) result += ListHeader(R.string.tmk_checks_feed_older, R.string.more, FeedAction.MORE)
 		}
 		result as List<ListModel>
 	}.catch { e ->
@@ -142,19 +173,26 @@ class FeedViewModel @Inject constructor(
 		}
 	}
 
-	private suspend fun List<TrackingLogItem>.mapListTo(destination: MutableList<ListModel>) {
+	private suspend fun List<TrackingLogItem>.mapListTo(destination: MutableList<ListModel>, open: Set<FeedGroupKey>) {
+		val zone = ZoneId.systemDefault()
 		var prevDate: DateTimeAgo? = null
-		for (item in this) {
-			val date = calculateTimeAgo(item.createdAt)
+		for ((key, entries) in groupBy { feedGroupKey(it.manga.id, it.createdAt, zone) }) {
+			val date = calculateTimeAgo(entries.first().createdAt)
 			if (prevDate != date) {
-				destination += if (date != null) {
-					ListHeader(date)
-				} else {
-					ListHeader(R.string.unknown)
-				}
+				destination += if (date != null) ListHeader(date) else ListHeader(R.string.unknown)
 			}
 			prevDate = date
-			destination += mangaListMapper.toFeedItem(item)
+			if (entries.size > 1) {
+				val first = mangaListMapper.toFeedItem(entries.first())
+				val unread = entries.count { it.isNew }
+				destination += ListHeader(
+					appContext.getString(R.string.tmk_checks_feed_group, first.title, entries.size),
+					if (key in open) R.string.collapse else R.string.expand,
+					key, badge = unread.takeIf { it > 0 }?.toString(),
+				)
+				if (key !in open) continue
+			}
+			for (item in entries) destination += mangaListMapper.toFeedItem(item)
 		}
 	}
 

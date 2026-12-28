@@ -58,6 +58,7 @@ internal class BrowserAdFilter {
                         [id^="div-gpt-ad-"], [id^="google_ads_"], iframe[id^="aswift_"],
                         [aria-label="Advertisement" i], iframe[title="Advertisement" i],
                         .advertisement, .advertisements, .ad-container, .ads-container,
+                        .ad.c-ads, .c-ads.body-top-ads, .c-ads.body-bottom-ads,
                         .ad-wrapper, .ads-wrapper, .ad-slot, .ad-unit, .ad-placement,
                         .ad-banner, .ads-banner, .banner-ad, .banner-ads, .adsbox,
                         [id^="ad-banner-"], [id^="ads-banner-"], [id^="ad-slot-"],

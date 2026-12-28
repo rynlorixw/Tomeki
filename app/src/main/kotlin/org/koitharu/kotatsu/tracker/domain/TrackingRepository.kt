@@ -125,13 +125,13 @@ class TrackingRepository @Inject constructor(
 			}
 			currentOffset += window.size
 			for (item in window) {
-				val manga = item.manga.toManga(emptySet(), null)
+				val manga = item.manga.toManga(item.tags.toMangaTags(), null)
 				// A paused site must not occupy every slot while other sources are ready.
-                if (paused.getOrPut(manga.source.name) { challenges.get().isBackgroundPaused(manga.source) }) continue
+                if (limit != Int.MAX_VALUE && paused.getOrPut(manga.source.name) { challenges.get().isBackgroundPaused(manga.source) }) continue
                 if (isUpdateCheckingDisabled(manga)) {
 					Log.i(
 						TAG,
-						"getTracks: [${manga.id}] \"${manga.title}\" skipped: " +
+						"getTracks: [${manga.id}] skipped: " +
 							"update checking disabled for source ${manga.source.name}",
 					)
 					continue
@@ -358,7 +358,6 @@ class TrackingRepository @Inject constructor(
 				TAG,
 				"updateTracks: existing=$size, +history=$addedFromHistory, +favourites=$addedFromFavourites, " +
 					"removed=${ids.size}" +
-					(if (ids.isEmpty()) "" else " (ids: ${ids.take(REMOVED_IDS_LOG_LIMIT)})") +
 					" trackSources=${settings.trackSources}",
 			)
 		}
@@ -378,25 +377,24 @@ class TrackingRepository @Inject constructor(
 				lastCheckTime = System.currentTimeMillis(),
 				lastChapterDate = lastChapterDate,
 				lastResult = TrackEntity.RESULT_FAILED,
-				lastError = updates.error?.toString(),
+				lastError = updates.error?.javaClass?.simpleName,
 			)
 
 			is MangaUpdates.Success -> {
 				val chapters = updates.manga.getChapters(updates.branch)
+				val uncertain = needsBaselineReview(updates.isValid, lastChapterId != NO_ID, chapters.isEmpty())
 				TrackEntity(
 					mangaId = mangaId,
-					lastChapterId = chapters.lastOrNull()?.id ?: NO_ID,
-					// Cap at the total chapter count: the unread counter can never exceed how many
-					// chapters exist, even if a transient detection glitch tries to inflate it.
-					newChapters = if (updates.isValid) {
-						(newChapters + updates.newChapters.size).coerceIn(0, chapters.size)
-					} else {
-						0
-					},
+					lastChapterId = chapters.lastOrNull()?.id ?: lastChapterId,
+					newChapters = unreadAfterCheck(newChapters, updates.isValid, updates.newChapters.size, chapters.size),
 					lastCheckTime = System.currentTimeMillis(),
 					lastChapterDate = updates.lastChapterDate().ifZero { lastChapterDate },
-					lastResult = if (updates.isNotEmpty()) TrackEntity.RESULT_HAS_UPDATE else TrackEntity.RESULT_NO_UPDATE,
-					lastError = null,
+					lastResult = when {
+						uncertain -> TrackEntity.RESULT_FAILED
+						updates.isNotEmpty() -> TrackEntity.RESULT_HAS_UPDATE
+						else -> TrackEntity.RESULT_NO_UPDATE
+					},
+					lastError = if (uncertain) "UncertainBaseline" else null,
 				)
 			}
 		}
@@ -449,7 +447,6 @@ class TrackingRepository @Inject constructor(
 
 		const val TAG = "Tracker"
 		const val MAX_STALE_UPDATE_DAYS = 90L
-		const val REMOVED_IDS_LOG_LIMIT = 20
 
 		// Enough for the release days StaleTrackPolicy looks at, unless several chapters land on most of them
 		const val RELEASE_DATES_LIMIT = 64

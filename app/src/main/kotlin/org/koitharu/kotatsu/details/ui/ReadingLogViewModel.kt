@@ -12,9 +12,11 @@ import java.time.ZoneId
 import javax.inject.Inject
 import kotlin.math.roundToInt
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import org.json.JSONObject
 import org.koitharu.kotatsu.core.db.MangaDatabase
+import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.scrobbling.common.data.ScrobblingEntity
 
 internal data class ReadingLog(val start: LocalDate? = null, val finish: LocalDate? = null, val rating: Int = 0) {
@@ -27,6 +29,10 @@ internal data class ReadingLog(val start: LocalDate? = null, val finish: LocalDa
 
 internal data class LogChange(val id: Long, val title: String, val before: ReadingLog, val after: ReadingLog)
 internal data class ImportState(val changes: List<LogChange> = emptyList(), val busy: Boolean = false, val message: String = "")
+internal sealed interface ReadingNotice {
+    data class Saved(val before: ReadingRecord, val after: ReadingRecord) : ReadingNotice
+    object Failed : ReadingNotice
+}
 
 @HiltViewModel
 class ReadingLogViewModel @Inject constructor(
@@ -63,14 +69,78 @@ class ReadingLogViewModel @Inject constructor(
         }
     }
 
-    internal fun save(id: Long, before: ReadingLog, after: ReadingLog, done: (Boolean) -> Unit) {
-        viewModelScope.launch {
+    private val draft = MutableStateFlow<ReadingEdit?>(null)
+    internal val editor = draft.asStateFlow()
+    private val message = MutableStateFlow<ReadingNotice?>(null)
+    internal val notice = message.asStateFlow()
+    private val corrections = Channel<Long>(Channel.CONFLATED)
+    internal val correctedChapter = corrections.receiveAsFlow()
+    private var operation: Job? = null
+
+    private suspend fun snapshot(id: Long): ReadingRecord {
+        check(db.getFavouritesDao().findCategoriesCount(id) > 0)
+        val row = dao.find(0, id)
+        return ReadingRecord(id, current(id, row, dao.dates(id)), row, db.getHistoryDao().findIncludingDeleted(id))
+    }
+
+    internal fun startEdit(id: Long) {
+        if (operation?.isActive == true || draft.value != null) return
+        message.value = null
+        operation = viewModelScope.launch {
             try {
-                db.withTransaction { saveChanges(listOf(LogChange(id, "", before, after))) }
-                revision.value++
-                done(true)
+                draft.value = ReadingEdit(db.withTransaction { snapshot(id) })
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { done(false) }
+            catch (_: Exception) { message.value = ReadingNotice.Failed }
+        }
+    }
+
+    internal fun edit(value: ReadingEdit?) {
+        if (draft.value?.saving == false) draft.value = value
+    }
+
+    // Manual corrections are local. Avoid the reader's automatic tracker, completion and feed side effects.
+    private suspend fun applyRecord(before: ReadingRecord, after: ReadingRecord) {
+        val id = before.id
+        check(snapshot(id).matches(before))
+        if (after.local !== before.local) {
+            if (after.local != null) dao.upsert(after.local) else dao.deleteLocalStatusRow(id)
+        }
+        if (before.log.start != after.log.start || before.log.finish != after.log.finish) {
+            dao.saveDates(ReadingDates(id, after.log.start?.toString(), after.log.finish?.toString()))
+        }
+        if (before.history != after.history) {
+            val history = db.getHistoryDao()
+            if (after.history != null) history.upsertForSync(after.history) else history.delete(id)
+        }
+    }
+
+    internal fun saveEdit(chapters: List<MangaChapter>) {
+        val pending = draft.value ?: return
+        if (pending.saving || !pending.changed || !pending.log.valid) return
+        draft.value = pending.copy(saving = true)
+        operation = viewModelScope.launch {
+            try {
+                val saved = db.withTransaction {
+                    val after = pending.result(chapters, System.currentTimeMillis())
+                    applyRecord(pending.original, after)
+                    ReadingNotice.Saved(pending.original, after)
+                }
+                draft.value = null
+                if (saved.before.chapterId != saved.after.chapterId) saved.after.chapterId?.let { corrections.trySend(it) }
+                message.value = saved
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { draft.value = pending.copy(failed = true) }
+        }
+    }
+
+    internal fun finishNotice(notice: ReadingNotice, undo: Boolean) {
+        if (!message.compareAndSet(notice, null) || !undo || notice !is ReadingNotice.Saved) return
+        operation = viewModelScope.launch {
+            try {
+                db.withTransaction { applyRecord(notice.after, notice.before) }
+                if (notice.before.chapterId != notice.after.chapterId) notice.before.chapterId?.let { corrections.trySend(it) }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { message.value = ReadingNotice.Failed }
         }
     }
 

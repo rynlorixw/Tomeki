@@ -36,8 +36,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapNotNull
-import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.Dispatchers
+import androidx.work.workDataOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -49,13 +50,20 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.koitharu.kotatsu.core.exceptions.resolve.CaptchaHandler
 import org.koitharu.kotatsu.core.model.ids
+import org.koitharu.kotatsu.core.model.isNsfw
 import org.koitharu.kotatsu.core.nav.AppRouter
 import org.koitharu.kotatsu.core.parser.MangaDataRepository
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.prefs.TrackerDownloadStrategy
 import org.koitharu.kotatsu.core.util.ext.awaitUniqueWorkInfoByName
 import org.koitharu.kotatsu.core.util.ext.checkNotificationPermission
-import org.koitharu.kotatsu.core.util.ext.onEachIndexed
+import org.koitharu.kotatsu.tracker.domain.CheckOutcome
+import org.koitharu.kotatsu.tracker.domain.CheckReports
+import org.koitharu.kotatsu.tracker.domain.CheckSummary
+import org.koitharu.kotatsu.tracker.domain.shouldRetryIssue
+import org.koitharu.kotatsu.tracker.domain.needsBaselineReview
+import org.koitharu.kotatsu.tracker.data.TrackEntity
+import org.koitharu.kotatsu.parsers.exception.TooManyRequestExceptions
 import org.koitharu.kotatsu.core.util.ext.printStackTraceDebug
 import org.koitharu.kotatsu.core.util.ext.trySetForeground
 import org.koitharu.kotatsu.download.ui.worker.DownloadTask
@@ -101,6 +109,7 @@ class TrackWorker @AssistedInject constructor(
 	@Assisted context: Context,
 	@Assisted workerParams: WorkerParameters,
 	private val captchaHandler: CaptchaHandler,
+	private val reports: CheckReports,
 	private val notificationHelper: TrackerNotificationHelper,
 	private val settings: AppSettings,
 	private val getTracksUseCase: GetTracksUseCase,
@@ -127,7 +136,7 @@ class TrackWorker @AssistedInject constructor(
 		val isFullRun = TAG_ONESHOT in tags
 		Log.i(LOG_TAG, "doWork: tags=$tags isForeground=$isForeground isFullRun=$isFullRun")
 		return try {
-			doWorkImpl(isFullRun = isFullRun)
+			withContext(Dispatchers.IO) { runLock.withLock { doWorkImpl(isFullRun = isFullRun) } }
 		} catch (e: CancellationException) {
 			throw e
 		} catch (e: Throwable) {
@@ -147,14 +156,26 @@ class TrackWorker @AssistedInject constructor(
 			return Result.success()
 		}
 		val limit = if (isFullRun) Int.MAX_VALUE else BATCH_SIZE
-		val tracks = getTracksUseCase(limit)
+		val retrySource = inputData.getString(RETRY_SOURCE)
+		val eligible = getTracksUseCase(limit)
+		val tracks = if (retrySource == null) eligible else {
+			val failed = dbProvider.get().getTracksDao().findFailedIds(TrackEntity.RESULT_FAILED).toHashSet()
+			val visibility = settings.libraryVisibility
+			eligible.filter { track ->
+				val manga = track.manga
+				if (manga.source.name != retrySource || visibility.isHidden(manga) ||
+					(settings.isNsfwContentDisabled && manga.isNsfw())) return@filter false
+				shouldRetryIssue(manga.id in failed, track.lastCheck?.toEpochMilli() ?: 0L, reports.deferredAt(manga.id))
+			}
+		}
 		Log.i(LOG_TAG, "doWorkImpl: isFullRun=$isFullRun limit=$limit -> fetched ${tracks.size} track(s) to check")
 		if (tracks.isEmpty()) {
+			if (isFullRun) reports.finish(CheckSummary(), emptyMap(), emptyMap(), emptyMap())
 			return Result.success()
 		}
 
 		val notifications = checkUpdatesAsync(tracks)
-		Log.i(LOG_TAG, "doWorkImpl: checked ${tracks.size} track(s), ${notifications.size} produced notifications")
+		Log.i(LOG_TAG, "doWorkImpl: processed ${tracks.size} track(s), ${notifications.size} produced notifications")
 		if (notifications.isNotEmpty() && applicationContext.checkNotificationPermission(null)) {
 			val groupNotification = notificationHelper.createGroupNotification(notifications)
 			notifications.forEach { notificationManager.notify(it.tag, it.id, it.notification) }
@@ -178,9 +199,10 @@ class TrackWorker @AssistedInject constructor(
 		runCatchingCancellable {
 			val useCase = staleTracksUseCaseLazy.get()
 			val now = System.currentTimeMillis()
-			val manga = useCase.findUnreported(now)
+			val visibility = settings.libraryVisibility
+			val manga = useCase.findUnreported(now).filterNot(visibility::isHidden)
 			if (manga.isNotEmpty()) {
-				Log.i(LOG_TAG, "notifyStaleTracks: ${manga.size} stale: ${manga.joinToString(limit = 20) { it.title }}")
+				Log.i(LOG_TAG, "notifyStaleTracks: ${manga.size} stale")
 				notificationManager.notify(
 					TrackerNotificationHelper.STALE_TAG,
 					TrackerNotificationHelper.STALE_NOTIFICATION_ID,
@@ -193,68 +215,71 @@ class TrackWorker @AssistedInject constructor(
 		}
 	}
 
+	private data class Checked(val id: Long, val source: String, val outcome: CheckOutcome, val update: MangaUpdates? = null,
+		val deadline: Long = 0L, val time: Long = System.currentTimeMillis())
+
 	@CheckResult
 	private suspend fun checkUpdatesAsync(tracks: List<MangaTracking>): List<NotificationInfo> {
 		val semaphore = Semaphore(MAX_PARALLELISM)
-		// A challenge on the first title should stop queued checks from the same source.
-		val sourceLocks = tracks.associate { it.manga.source.name to Mutex() }
-		return channelFlow {
-			for (track in tracks) {
+		val notifications = mutableListOf<NotificationInfo>()
+		val deferred = mutableMapOf<Long, Long>()
+		val success = mutableMapOf<String, Long>()
+		val deadlines = mutableMapOf<String, Long>()
+		var summary = CheckSummary()
+		val notify = applicationContext.checkNotificationPermission(WORKER_CHANNEL_ID)
+		channelFlow {
+			// One serial lane per source. A challenge or Retry-After stops this lane only.
+			for ((name, batch) in tracks.groupBy { it.manga.source.name }) {
 				launch {
-					val source = track.manga.source
-					sourceLocks.getValue(source.name).withLock {
-						if (captchaHandler.isBackgroundPaused(source)) return@withLock
+					var deadline = reports.retryAfter(name)
+					for (track in batch) {
+						val title = track.manga
+						if (deadline > System.currentTimeMillis() || captchaHandler.isBackgroundPaused(title.source)) {
+							send(Checked(title.id, name, CheckOutcome.PAUSED))
+							continue
+						}
 						val update = semaphore.withPermit {
 							runCatchingCancellable {
 								checkNewChaptersUseCase.invoke(track)
-							}.getOrElse { error ->
-								MangaUpdates.Failure(manga = track.manga, error = error)
+							}.getOrElse { MangaUpdates.Failure(title, it) }
+						}
+						val outcome = when (update) {
+							is MangaUpdates.Failure -> {
+								val error = update.error
+								if (error != null) captchaHandler.recordBackgroundFailure(error)
+								if (error is TooManyRequestExceptions) {
+									val now = System.currentTimeMillis()
+									deadline = now + error.getRetryDelay().coerceIn(1_000L, Long.MAX_VALUE - now)
+								}
+								CheckOutcome.FAILED
 							}
+							is MangaUpdates.Success -> if (needsBaselineReview(
+								update.isValid, !track.isEmpty(), update.manga.getChapters(update.branch).isEmpty(),
+							)) CheckOutcome.FAILED else CheckOutcome.CHECKED
 						}
-						if (update is MangaUpdates.Failure) {
-							update.error?.let { captchaHandler.recordBackgroundFailure(it) }
-						}
-						send(update)
+						send(Checked(title.id, name, outcome, update, deadline))
 					}
 				}
 			}
-		}.onEachIndexed { index, it ->
-			if (applicationContext.checkNotificationPermission(WORKER_CHANNEL_ID)) {
-				notificationManager.notify(WORKER_NOTIFICATION_ID, createWorkerNotification(tracks.size, index + 1))
+		}.collect { item ->
+			val update = item.update as? MangaUpdates.Success
+			summary = summary.add(item.outcome, update?.newChapters?.size ?: 0)
+			deferred[item.id] = if (item.outcome == CheckOutcome.CHECKED) 0L else item.time
+			if (item.deadline > 0) deadlines[item.source] = item.deadline
+			if (item.outcome == CheckOutcome.CHECKED) success[item.source] = item.time
+			if (notify && (summary.total == tracks.size || summary.total % 5 == 1)) {
+				notificationManager.notify(WORKER_NOTIFICATION_ID, createWorkerNotification(tracks.size, summary.total))
 			}
-			when (it) {
-				is MangaUpdates.Failure -> {
-					Log.w(
-						LOG_TAG,
-						"[${it.manga.id}] \"${it.manga.title}\" check failed: " +
-							"${it.error?.javaClass?.simpleName} ${it.error?.message}",
-					)
-
-				}
-
-				is MangaUpdates.Success -> {
-					Log.i(
-						LOG_TAG,
-						"[${it.manga.id}] \"${it.manga.title}\" checked: isValid=${it.isValid} " +
-							"newChapters=${it.newChapters.size}",
-					)
-					processDownload(it)
-					storeChapters(it)
+			if (update != null && item.outcome == CheckOutcome.CHECKED) {
+				processDownload(update)
+				storeChapters(update)
+				if (update.isValid && update.isNotEmpty()) {
+					notificationHelper.createNotification(update.manga, update.newChapters)?.let(notifications::add)
 				}
 			}
-		}.mapNotNull {
-			when (it) {
-				is MangaUpdates.Failure -> null
-				is MangaUpdates.Success -> if (it.isValid && it.isNotEmpty()) {
-					notificationHelper.createNotification(
-						manga = it.manga,
-						newChapters = it.newChapters,
-					)
-				} else {
-					null
-				}
-			}
-		}.toList()
+		}
+		reports.finish(summary, deferred, success, deadlines)
+		return notifications
 	}
 
 	override suspend fun getForegroundInfo(): ForegroundInfo {
@@ -433,13 +458,18 @@ class TrackWorker @AssistedInject constructor(
 				.any { !it.state.isFinished }
 		}
 
-		fun startNow() {
+		fun startNow() = startRequest(null)
+
+		fun retrySource(source: String) = startRequest(source)
+
+		private fun startRequest(source: String?) {
 			val constraints = Constraints.Builder()
 				.setRequiredNetworkType(NetworkType.CONNECTED)
 				.build()
 			val request = OneTimeWorkRequestBuilder<TrackWorker>()
 				.setConstraints(constraints)
 				.addTag(TAG_ONESHOT)
+				.setInputData(workDataOf(RETRY_SOURCE to source))
 				.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
 				.build()
 			// One at a time: each is a check of every tracked title, and refreshing again means nothing while one is on
@@ -461,6 +491,8 @@ class TrackWorker @AssistedInject constructor(
 
 	private companion object {
 
+		private val runLock = Mutex()
+		const val RETRY_SOURCE = "retry_source"
 		const val LOG_TAG = "TrackWorker"
 		const val WORKER_CHANNEL_ID = "track_worker"
 		const val WORKER_NOTIFICATION_ID = 35

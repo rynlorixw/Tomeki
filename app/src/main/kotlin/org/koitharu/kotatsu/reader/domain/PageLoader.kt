@@ -406,11 +406,10 @@ class PageLoader @Inject constructor(
 	): Uri {
 		val pageUrl = getPageUrl(page)
 		check(pageUrl.isNotBlank()) { "Cannot obtain full image url for $page" }
-		if (!skipCache) {
-			preloader.awaitDownload(pageUrl)
+		val uri = pageUrl.toUri()
+		if (!skipCache && (uri.isZipUri() || uri.isFileUri())) {
 			cache.get(pageUrl)?.let { return decodeIfAvif(it.toUri()) }
 		}
-		val uri = pageUrl.toUri()
 		return when {
 			uri.isZipUri() -> if (uri.scheme == URI_SCHEME_ZIP) {
 				uri
@@ -420,20 +419,23 @@ class PageLoader @Inject constructor(
 
 			uri.isFileUri() -> uri
 			else -> {
-				if (isPrefetch) {
-					downloadSlowdownDispatcher.delay(page.source) { remaining ->
-						slots.waitWhileOffScreen(page.id, remaining)
+				val file = preloader.transfers.fetch(pageUrl) {
+					if (!skipCache) cache[pageUrl]?.let { return@fetch it }
+					if (isPrefetch) {
+						downloadSlowdownDispatcher.delay(page.source) { remaining ->
+							slots.waitWhileOffScreen(page.id, remaining)
+						}
 					}
-				}
-				val repo = getRepository(page.source)
-				val response = repo.getImageStream(pageUrl, page) ?: run {
-					val imageHeaders = repo.getImageRequestHeaders(pageUrl, page)
-					val request = createPageRequest(pageUrl, page.source, imageHeaders)
-					imageProxyInterceptor.interceptPageRequest(request, okHttp)
-				}
-				val file = response.ensureSuccess().use { r ->
-					r.requireBody().withProgress(progress).use {
-						cache.set(pageUrl, it.source(), it.contentType()?.toMimeType())
+					val repo = getRepository(page.source)
+					val response = repo.getImageStream(pageUrl, page) ?: run {
+						val imageHeaders = repo.getImageRequestHeaders(pageUrl, page)
+						val request = createPageRequest(pageUrl, page.source, imageHeaders)
+						imageProxyInterceptor.interceptPageRequest(request, okHttp)
+					}
+					response.ensureSuccess().use { r ->
+						r.requireBody().withProgress(progress).use {
+							cache.set(pageUrl, it.source(), it.contentType()?.toMimeType())
+						}
 					}
 				}
 				decodeIfAvif(file.toUri())

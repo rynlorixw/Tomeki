@@ -55,8 +55,8 @@ android {
 		applicationId 'com.tomeki.reader'
 		minSdk = 26
 		targetSdk = 37
-		versionCode = 2501
-		versionName = '2.5.1'
+		versionCode = 2600
+		versionName = '2.6.0'
 		generatedDensities = []
 		ndk {
 			abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64'
@@ -125,6 +125,17 @@ android {
 			initWith release
 			applicationIdSuffix = '.nightly'
 		}
+		// Existing installations use the original .debug ID and certificate. Use release
+		// code without its new identity, debug tooling or benchmark-only entry points.
+		compatible {
+			initWith release
+			applicationIdSuffix = '.debug'
+			signingConfig signingConfigs.debug
+			matchingFallbacks = ['release']
+			debuggable false
+			shrinkResources false
+			minifyEnabled false
+		}
 		benchmark {
 			initWith release
 			applicationIdSuffix = '.benchmark'
@@ -138,6 +149,8 @@ android {
 	}
 	sourceSets.benchmark.java.srcDir 'src/release/kotlin'
 	sourceSets.benchmark.res.srcDir 'src/release/res'
+	sourceSets.compatible.java.srcDir 'src/release/kotlin'
+	sourceSets.compatible.res.srcDir 'src/release/res'
 	buildFeatures {
 		viewBinding true
 		buildConfig true

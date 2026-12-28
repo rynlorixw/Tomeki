@@ -1,0 +1,14 @@
+<resources>
+    <string name="tmk_range">Chapter count</string>
+    <string name="tmk_range_any">Known counts</string>
+    <string name="tmk_range_from">At least</string>
+    <string name="tmk_range_to">At most</string>
+    <string name="tmk_range_hint">Uses chapters saved in your library. Leave either limit blank to keep it open.</string>
+    <string name="tmk_range_unknown">Include unknown counts</string>
+    <string name="tmk_range_invalid">Use positive counts with the smaller number first.</string>
+    <string name="tmk_include_genre">Include</string>
+    <string name="tmk_exclude_genre">Exclude</string>
+    <string name="tmk_excluded_genre">Excluded</string>
+    <string name="tmk_book_accent">Cover accents</string>
+    <string name="tmk_book_accent_hint">Use colors from the cover on the title details screen.</string>
+</resources>

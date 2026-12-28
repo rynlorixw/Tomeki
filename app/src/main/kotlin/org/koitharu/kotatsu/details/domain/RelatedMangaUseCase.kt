@@ -45,21 +45,26 @@ class RelatedMangaUseCase @Inject constructor(
 ) {
 
 	suspend operator fun invoke(seed: Manga): List<Manga>? {
-		val excludeNsfw = settings.isNsfwContentDisabled
+		val excludeNsfw = settings.isNsfwContentDisabled || settings.isSuggestionsExcludeNsfw
+		val visibility = settings.libraryVisibility
+		val offline = settings.offlineMode
 		// What the reader passed on is not offered here either, and counts against its genres
 		val dismissed = runCatchingCancellable { dismissals.get() }.getOrDefault(DismissedIndex.EMPTY)
-		val remote = remote(seed, excludeNsfw, dismissed).filterNot { dismissed.matches(it) }
+		fun eligible(book: Manga) = book.id != seed.id && !(excludeNsfw && book.isNsfw()) &&
+			!visibility.isHidden(book) && !dismissed.matches(book)
+		val remote = if (offline) emptyList() else remote(seed, excludeNsfw, dismissed)
+			.filter(::eligible).distinctBy { it.id }
 		if (remote.size >= MIN_RESULTS) {
 			return remote
 		}
 
 		val picked = LinkedHashMap<Long, Manga>()
 		fun add(list: List<Manga>) = list.forEach {
-			if (it.id != seed.id && !(excludeNsfw && it.isNsfw()) && !dismissed.matches(it)) {
+			if (eligible(it)) {
 				picked.putIfAbsent(it.id, it)
 			}
 		}
-		add(sourceRelated(seed).orEmpty())
+		if (!offline) add(sourceRelated(seed).orEmpty())
 		// A thin server answer still beats no answer, which is what a parser without a related
 		// section returns.
 		add(remote)
@@ -81,7 +86,7 @@ class RelatedMangaUseCase @Inject constructor(
 			.onFailure { it.printStackTraceDebug() }
 			.getOrDefault(emptyList())
 		add(likeByTags(tagged, stored, rarity))
-		if (picked.isEmpty()) {
+		if (!offline && picked.isEmpty()) {
 			add(sourceByTags(tagged, rarity))
 		}
 		return picked.values.take(LIMIT).ifEmpty { null }

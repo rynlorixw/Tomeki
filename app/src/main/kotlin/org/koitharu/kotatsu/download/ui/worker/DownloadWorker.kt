@@ -287,7 +287,7 @@ class DownloadWorker @AssistedInject constructor(
 								val url = repo.getPageUrl(page)
 								val cached = if (allowCache) cache[url] else null
 								allowCache = false
-								val file = cached ?: downloadFile(url, destination, repo, tempFiles, page)
+								val file = cached ?: downloadFile(url, destination, repo, tempFiles, page, checkpoint.partial(pageIndex))
 								try {
 									runInterruptible(Dispatchers.IO) {
 										checkpoint.store(pageIndex, file) { BitmapDecoderCompat.probeMimeType(it)?.type == "image" }
@@ -475,6 +475,7 @@ class DownloadWorker @AssistedInject constructor(
 		repo: MangaRepository,
 		tempFiles: MutableCollection<File>,
 		page: MangaPage? = null,
+		partial: PartialPage? = null,
 	): File {
 		if (url.startsWith("content:", ignoreCase = true) || url.startsWith("file:", ignoreCase = true)) {
 			val uri = url.toUri()
@@ -496,7 +497,7 @@ class DownloadWorker @AssistedInject constructor(
 			}
 			return file
 		}
-		return fetchRemoteFile(url, destination, repo, tempFiles, page)
+		return fetchRemoteFile(url, destination, repo, tempFiles, page, partial)
 	}
 
 	private suspend fun fetchRemoteFile(
@@ -505,28 +506,39 @@ class DownloadWorker @AssistedInject constructor(
 		repo: MangaRepository,
 		tempFiles: MutableCollection<File>,
 		page: MangaPage?,
+		partial: PartialPage?,
 	): File {
 		val source = repo.source
 		slowdownDispatcher.delay(source)
+		var range: PartialPage? = null
 		val response = (if (page != null) repo.getImageStream(url, page) else repo.getCoverStream(url))
 			?: run {
 				val imageHeaders = page?.let { repo.getImageRequestHeaders(url, it) }
 				val request = PageLoader.createPageRequest(url, source, imageHeaders)
-				imageProxyInterceptor.interceptPageRequest(request, okHttp)
+				// Do not override a source's own range/encoding, proxy or native image transport.
+				val candidate = partial?.takeIf {
+					settings.imagesProxy == -1 && request.header("Range") == null &&
+						request.header("If-Range") == null && request.header("Accept-Encoding") == null
+				}
+				range = candidate
+				val prepared = if (candidate != null) withContext(Dispatchers.IO) { candidate.prepare(request) } else request
+				imageProxyInterceptor.interceptPageRequest(prepared, okHttp)
 			}
 		if (response.code == 429) {
 			response.use { throw HostCooldown.nativeLimit(it.request.url.toString(), it.header("Retry-After")) }
 		}
+		if (response.code == 416) range?.discard()
 		return response
 			.ensureSuccess()
 			.use { response ->
 				var file: File? = null
+				val append = range?.begin(response) == true
 				try {
 					response.requireBody().use { body ->
-						file = destination.createTempFile(
+						file = range?.file ?: destination.createTempFile(
 							ext = MimeTypes.getExtension(body.contentType()?.toMimeType())
 						).also { tempFiles += it }
-						file.sink(append = false).buffer().use {
+						file.sink(append = append).buffer().use {
 							val written = it.writeAllCancellable(object : ForwardingSource(body.source()) {
 								override fun read(sink: Buffer, byteCount: Long): Long {
 									val n = super.read(sink, byteCount)
@@ -540,7 +552,9 @@ class DownloadWorker @AssistedInject constructor(
 						}
 					}
 				} catch (e: Exception) {
-					file?.delete()
+					val candidate = range
+					if (candidate == null) file?.delete()
+					else withContext(NonCancellable + Dispatchers.IO) { candidate.interrupted() }
 					throw e
 				}
 				checkNotNull(file)

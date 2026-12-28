@@ -1236,6 +1236,7 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		const val KEY_THEME = "theme"
 		const val KEY_COLOR_THEME = "color_theme"
 		const val KEY_THEME_AMOLED = "amoled_theme"
+		const val KEY_COVER_ACCENTS = "details_cover_accents"
 		private const val KEY_SOURCE_SETUP_DEFERRED = "source_setup_deferred"
 		const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
 		const val KEY_APP_ICON = "app_icon"

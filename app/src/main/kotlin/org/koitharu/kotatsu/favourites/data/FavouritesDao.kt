@@ -658,7 +658,19 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 				"WHEN $adult AND ($manhwaSources) THEN $adultManhwa ELSE ($bySource) END"
 		}
 		val condition = if (conditions.isEmpty()) "0" else conditions.joinToString(" OR ")
-		return if (option.showHidden) "($condition)" else "NOT ($condition)"
+		if (option.showHidden) return "($condition)"
+		return buildString {
+			append("NOT ($condition)")
+			for (genre in option.shelfRules.excluded) {
+				append(" AND NOT ").append(tagTitleCondition("manga.manga_id", genre))
+			}
+			option.shelfRules.range?.let { range ->
+				// Match TOTAL_CHAPTERS sorting, before LIMIT and status aggregation.
+				val count = "MAX((SELECT COUNT(*) FROM chapters WHERE chapters.manga_id = manga.manga_id), " +
+					"IFNULL((SELECT chapters FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0))"
+				append(" AND ").append(range.condition(count))
+			}
+		}
 	}
 
 	private fun contentTypeCondition(option: ListFilterOption.ContentType): String {

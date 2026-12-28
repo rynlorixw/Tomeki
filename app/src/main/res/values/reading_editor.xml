@@ -1,0 +1,22 @@
+<resources>
+    <string name="tmk_edit_log">Reading log</string>
+    <string name="tmk_log_hint">Edit status, chapter and dates</string>
+    <string name="tmk_log_rate">Rate</string>
+    <string name="tmk_log_unrated">Unrated</string>
+    <string name="tmk_log_not_set">Not set</string>
+    <string name="tmk_log_start">Start date</string>
+    <string name="tmk_log_finish">Finish date</string>
+    <string name="tmk_log_started">Started %s</string>
+    <string name="tmk_log_finished">Finished %s</string>
+    <string name="tmk_log_date_error">Finish date must be on or after the start date.</string>
+    <string name="tmk_log_error">Couldn’t apply this change. Reopen the reading log to review the latest values.</string>
+    <string name="tmk_log_clear">Clear %s</string>
+    <string name="tmk_log_correct">Resume chapter</string>
+    <string name="tmk_log_page_one">Reading will resume at the first page of this chapter.</string>
+    <string name="tmk_log_local">Changes apply to your local library.</string>
+    <string name="tmk_log_saved">Reading log updated</string>
+    <string name="tmk_log_no_chapter">Saved chapter unavailable</string>
+    <string name="tmk_log_chapter_search">Chapter number or title</string>
+    <string name="tmk_log_unknown">Chapter at position %d</string>
+    <string name="tmk_log_progress">Chapter %1$s of %2$s</string>
+</resources>

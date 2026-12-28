@@ -18,12 +18,19 @@ internal class PageCheckpoint(
 
     private fun prefix(index: Int) = "${index}_${pageIds[index]}_"
 
+    fun partial(index: Int) = PartialPage(dir, prefix(index))
+
     fun restore(): List<Int> {
         saved.fill(null)
         if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) throw IOException("Cannot save partial download")
         for (file in dir.listFiles().orEmpty()) {
             val index = file.name.substringBefore('_').toIntOrNull()
             val crc = file.name.substringAfterLast('_').toLongOrNull()
+            // Never count a partial page. Check its receipt before a range request.
+            if (index != null && index in pageIds.indices && file.name.startsWith(prefix(index)) &&
+                file.name.removePrefix(prefix(index)) in PARTIAL_SUFFIXES &&
+                System.currentTimeMillis() - file.lastModified() in 0L..PARTIAL_LIFETIME_MS
+            ) continue
             if (index != null && index in pageIds.indices && file.name.startsWith(prefix(index)) &&
                 crc != null && file.length() > 0L && checksum(file) == crc
             ) {
@@ -74,5 +81,10 @@ internal class PageCheckpoint(
             }
         }
         return crc.value
+    }
+
+    private companion object {
+        val PARTIAL_SUFFIXES = setOf("part", "range")
+        const val PARTIAL_LIFETIME_MS = 48L * 60 * 60 * 1000
     }
 }

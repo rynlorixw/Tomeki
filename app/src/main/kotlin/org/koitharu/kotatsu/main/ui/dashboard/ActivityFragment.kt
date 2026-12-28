@@ -47,6 +47,9 @@ import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.nav.router
 import org.koitharu.kotatsu.settings.compose.KurohaTheme
 import org.koitharu.kotatsu.stats.domain.WeeklyActivity
+import org.koitharu.kotatsu.tracker.ui.feed.ActivityUpdates
+import org.koitharu.kotatsu.tracker.ui.feed.ActivityUpdatesViewModel
+import org.koitharu.kotatsu.tracker.ui.debug.TrackerDebugActivity
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
@@ -55,6 +58,7 @@ class ActivityFragment : Fragment() {
 
 	@Inject lateinit var coil: ImageLoader
 	private val viewModel: DashboardViewModel by viewModels()
+	private val checks: ActivityUpdatesViewModel by viewModels()
 
 	override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?) =
 		ComposeView(requireContext()).apply {
@@ -71,6 +75,13 @@ class ActivityFragment : Fragment() {
 							DashboardHeading(R.string.stats_activity) {
 								FilledDashboardAction(R.drawable.ic_history, R.string.history) { router.openHistory() }
 							}
+						}
+						item("chapter-checks") {
+							ActivityUpdates(checks, coil,
+								onReport = { startActivity(android.content.Intent(requireContext(), TrackerDebugActivity::class.java)) },
+								onAll = { router.openMangaUpdates() },
+								onTitle = { router.openDetails(it) },
+							)
 						}
 						val summary = activity
 						if (summary != null) {

@@ -111,6 +111,63 @@ class BrowserAdFilterTest {
         }
     }
 
+    @Test fun toonGodBannersCollapseWithoutHidingUpdatesOrChapterArt() = runBlocking<Unit> {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val filter = BrowserAdFilter()
+        val web = withContext(Dispatchers.Main) { WebView(context).apply { settings.javaScriptEnabled = true } }
+        val slot = """<iframe width="300" height="250" src="https://ropsumemu.com/rotation"></iframe>"""
+        val body = """
+            <!doctype html><body style="margin:0">
+            <div class="ad c-ads custom-code body-top-ads">$slot$slot</div>
+            <div id="updates">Latest Webtoon Updates</div>
+            <div class="page-item-detail manga"><img width="300" height="250"></div>
+            <div class="reading-content"><img width="300" height="250"></div>
+            <button id="next">Next chapter</button><div id="comments">Comments</div>
+            <div id="below">$slot$slot</div></body>
+        """
+        try {
+            for (enabled in listOf(true, false)) {
+                val ready = CompletableDeferred<Unit>()
+                val result = CompletableDeferred<String>()
+                val page = "https://www.toongod.org/home/?test=" + System.nanoTime()
+                val frames = java.util.concurrent.atomic.AtomicInteger()
+                withContext(Dispatchers.Main) {
+                    filter.configure(web, enabled)
+                    web.webViewClient = object : FilteredBrowserClient(callbacks, filter) {
+                        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+                            super.shouldInterceptRequest(view, request)?.let { return it }
+                            if (request.url.host == "ropsumemu.com") frames.incrementAndGet()
+                            val html = if (request.isForMainFrame) body else "<body>Promo</body>"
+                            return WebResourceResponse("text/html", "utf-8", html.byteInputStream())
+                        }
+                        override fun onPageFinished(webView: WebView, url: String) {
+                            super.onPageFinished(webView, url)
+                            if (url == page) ready.complete(Unit)
+                        }
+                    }
+                    web.loadUrl(page)
+                }
+                withTimeout(15000) { ready.await() }
+                withContext(Dispatchers.Main) {
+                    web.evaluateJavascript("""
+                        (() => {
+                            document.querySelector('#below').className='ad c-ads custom-code body-bottom-ads';
+                            const collapsed = q => document.querySelector(q).offsetHeight === 0;
+                            return [collapsed('.body-top-ads'), collapsed('.body-bottom-ads'),
+                                document.querySelector('#updates').offsetTop === 0,
+                                ...['.manga img','.reading-content img','#next','#comments'].map(collapsed)];
+                        })()
+                    """) { result.complete(it) }
+                }
+                assertEquals(if (enabled) "[true,true,true,false,false,false,false]"
+                    else "[false,false,false,false,false,false,false]", withTimeout(5000) { result.await() })
+                assertEquals(!enabled, frames.get() > 0)
+            }
+        } finally {
+            withContext(Dispatchers.Main) { web.destroy() }
+        }
+    }
+
     @Test fun strictStylePolicyStillHidesLateAdsWithoutHidingReaderControls() = runBlocking<Unit> {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val filter = BrowserAdFilter()

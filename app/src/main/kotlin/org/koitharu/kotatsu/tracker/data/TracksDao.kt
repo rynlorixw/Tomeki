@@ -59,7 +59,7 @@ abstract class TracksDao : MangaQueryBuilder.ConditionCallback {
 		skipUnstarted: Boolean = false,
 		skipUnread: Boolean = false,
 		skipIndividualGalleries: Boolean = false,
-	): List<TrackWithManga>
+	): List<MangaWithTrack>
 
 	@Transaction
 	@Query("SELECT * FROM tracks WHERE last_chapter_date > 0 ORDER BY last_chapter_date DESC")
@@ -67,10 +67,13 @@ abstract class TracksDao : MangaQueryBuilder.ConditionCallback {
 
 	@Transaction
 	@Query("SELECT * FROM tracks ORDER BY last_check_time DESC")
-	abstract fun observeAll(): Flow<List<TrackWithManga>>
+	abstract fun observeAll(): Flow<List<MangaWithTrack>>
 
 	@Query("SELECT manga_id FROM tracks")
 	abstract suspend fun findAllIds(): LongArray
+
+	@Query("SELECT manga_id FROM tracks WHERE last_result = :failed")
+	abstract suspend fun findFailedIds(failed: Int): LongArray
 
 	@Transaction
 	@Query("SELECT * FROM tracks WHERE last_chapter_date BETWEEN :minChapterDate AND :maxChapterDate")

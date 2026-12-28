@@ -115,6 +115,11 @@ class DetailsExpressiveActivity :
 		viewModel.remoteManga.observe(this) { menuProvider.refreshIfChanged() }
 		viewModel.favouriteCategories.observe(this) { menuProvider.refreshIfChanged() }
 		viewModel.history.observe(this) { menuProvider.refreshIfChanged() }
+		readingLog.correctedChapter.observe(this) { id ->
+			viewModel.mangaDetails.value?.allChapters?.firstOrNull { it.id == id }?.let { chapter ->
+				viewModel.setSelectedBranch(chapter.branch)
+			}
+		}
 		viewModel.dismissedIndex.observe(this) { menuProvider.refreshIfChanged() }
 		viewModel.mangaDetails.observe(this) { details ->
 			val name = details?.toManga()?.title

@@ -115,7 +115,18 @@ fun DetailsExpressiveScreen(
 	val manga = details?.toManga()
 
 	val scheme = MaterialTheme.colorScheme
-	val accentColor = scheme.primary
+	val useCover by org.koitharu.kotatsu.settings.compose.rememberBooleanPref(
+		org.koitharu.kotatsu.core.prefs.AppSettings.KEY_COVER_ACCENTS, false,
+	)
+	val tint = remember(manga?.id, coverUrl, coverRefreshes, useCover, scheme) {
+		androidx.compose.runtime.mutableStateOf(scheme.primary)
+	}
+	val accentColor by androidx.compose.animation.animateColorAsState(
+		tint.value, org.koitharu.kotatsu.core.ui.motion.TomekiMotion.select(), label = "Cover accent",
+	)
+	val sample: ((android.graphics.Bitmap) -> Unit)? = if (!useCover) null else remember(tint) {
+		{ bitmap: android.graphics.Bitmap -> tint.value = coverAccent(bitmap, scheme.surface, scheme.primary) }
+	}
 	val centered = style != DetailsUiMode.COMPACT
 	val view = LocalView.current
 	val pull = rememberPullToRefreshState()
@@ -172,6 +183,7 @@ fun DetailsExpressiveScreen(
 				val favLabel = favouriteLabel ?: stringResource(R.string.add_to_category)
 				Column(horizontalAlignment = Alignment.CenterHorizontally) {
 					HeroSection(
+						onCoverLoaded = sample,
 						centered = centered,
 						manga = manga,
 						details = details,
@@ -203,6 +215,7 @@ fun DetailsExpressiveScreen(
 			if (!sourceFailed || details.allChapters.isNotEmpty()) item(key = "progress", contentType = "progress") {
 				ProgressCard(
 					historyInfo = historyInfo,
+					chapters = details.allChapters,
 					isLoading = isLoading,
 					accent = accentColor,
 					modifier = if (centered) Modifier else Modifier.onGloballyPositioned {
@@ -259,6 +272,14 @@ fun DetailsExpressiveScreen(
 				.padding(end = SCREEN_PADDING, bottom = bottomContentPadding + 16.dp)
 				.dockGlow(scheme.surface),
 		)
+		if (details != null) {
+			ReadingEditorHost(
+				model = readingLog,
+				details = details,
+				modifier = Modifier.align(Alignment.BottomCenter)
+					.padding(bottom = bottomContentPadding + DETAIL_DOCK_RESERVE),
+			)
+		}
 	}
 }
 
