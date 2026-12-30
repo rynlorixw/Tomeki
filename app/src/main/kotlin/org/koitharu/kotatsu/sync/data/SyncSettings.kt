@@ -9,8 +9,11 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
+internal fun periodicSyncEnabled(drive: Boolean, syncYomi: Boolean, minutes: Int): Boolean =
+	minutes > 0 && (drive || syncYomi)
+
 /**
- * Persistent settings for Google Drive sync, in their own prefs file so they never travel with the
+ * Persistent settings for Google Drive and SyncYomi, in their own prefs file so they never travel with the
  * synced or backed-up app settings. No OAuth tokens are stored here — Play Services manages those.
  */
 @Singleton
@@ -126,6 +129,9 @@ class SyncSettings @Inject constructor(@ApplicationContext context: Context) {
 		remove(KEY_REPLICA_SINCE) // the next sync joins that cloud again
 	}
 
+	val isPeriodicEnabled: Boolean
+		get() = periodicSyncEnabled(isSignedIn, isSyncYomiConfigured, intervalMinutes)
+
 	var syncYomiServerUrl: String
 		get() = prefs.getString(KEY_SYNCYOMI_URL, "").orEmpty()
 		set(value) = prefs.edit { putString(KEY_SYNCYOMI_URL, value.trim().trimEnd('/')) }
@@ -138,9 +144,7 @@ class SyncSettings @Inject constructor(@ApplicationContext context: Context) {
 		get() = prefs.getLong(KEY_SYNCYOMI_CURSOR, 0L)
 		set(value) = prefs.edit { putLong(KEY_SYNCYOMI_CURSOR, value) }
 
-	var syncYomiLastSync: Long
-		get() = prefs.getLong(KEY_SYNCYOMI_LAST_SYNC, 0L)
-		set(value) = prefs.edit { putLong(KEY_SYNCYOMI_LAST_SYNC, value) }
+	val syncYomiLastSync: Long get() = prefs.getLong(KEY_SYNCYOMI_LAST_SYNC, 0L)
 
 	var syncYomiLastError: String?
 		get() = prefs.getString(KEY_SYNCYOMI_LAST_ERROR, null)
@@ -149,11 +153,23 @@ class SyncSettings @Inject constructor(@ApplicationContext context: Context) {
 	val isSyncYomiConfigured: Boolean
 		get() = syncYomiServerUrl.isNotBlank() && syncYomiApiKey.isNotBlank()
 
+	val syncYomiExportedCount: Int get() = prefs.getInt(KEY_SYNCYOMI_EXPORTED, 0)
+	val syncYomiSkippedCount: Int get() = prefs.getInt(KEY_SYNCYOMI_SKIPPED, 0)
+
+	fun recordSyncYomiSuccess(exported: Int, skipped: Int) = prefs.edit {
+		putLong(KEY_SYNCYOMI_LAST_SYNC, System.currentTimeMillis())
+		putInt(KEY_SYNCYOMI_EXPORTED, exported)
+		putInt(KEY_SYNCYOMI_SKIPPED, skipped)
+		remove(KEY_SYNCYOMI_LAST_ERROR)
+	}
+
 	fun clearSyncYomi() = prefs.edit {
 		remove(KEY_SYNCYOMI_URL)
 		remove(KEY_SYNCYOMI_API_KEY)
 		remove(KEY_SYNCYOMI_CURSOR)
 		remove(KEY_SYNCYOMI_LAST_SYNC)
+		remove(KEY_SYNCYOMI_EXPORTED)
+		remove(KEY_SYNCYOMI_SKIPPED)
 		remove(KEY_SYNCYOMI_LAST_ERROR)
 	}
 
@@ -178,6 +194,8 @@ class SyncSettings @Inject constructor(@ApplicationContext context: Context) {
 		private const val KEY_SYNCYOMI_URL = "syncyomi_url"
 		private const val KEY_SYNCYOMI_API_KEY = "syncyomi_api_key"
 		private const val KEY_SYNCYOMI_CURSOR = "syncyomi_cursor"
+		private const val KEY_SYNCYOMI_EXPORTED = "syncyomi_exported"
+		private const val KEY_SYNCYOMI_SKIPPED = "syncyomi_skipped"
 		private const val KEY_SYNCYOMI_LAST_SYNC = "syncyomi_last_sync"
 		private const val KEY_SYNCYOMI_LAST_ERROR = "syncyomi_last_error"
 

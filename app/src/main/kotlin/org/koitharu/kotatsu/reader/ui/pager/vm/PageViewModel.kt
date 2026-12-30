@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.withContext
 import okio.IOException
+import org.koitharu.kotatsu.core.exceptions.CloudFlareProtectedException
 import org.koitharu.kotatsu.core.exceptions.resolve.ExceptionResolver
 import org.koitharu.kotatsu.core.image.BitmapDecoderCompat
 import org.koitharu.kotatsu.core.os.NetworkState
@@ -29,6 +30,7 @@ import org.koitharu.kotatsu.core.util.ext.isFileUri
 import org.koitharu.kotatsu.core.util.ext.printStackTraceDebug
 import org.koitharu.kotatsu.core.util.ext.throttle
 import org.koitharu.kotatsu.parsers.model.MangaPage
+import org.koitharu.kotatsu.reader.domain.PageLoadMode
 import org.koitharu.kotatsu.reader.domain.PageLoader
 import org.koitharu.kotatsu.reader.domain.erase.PageMask
 import org.koitharu.kotatsu.reader.domain.erase.PageVisibility
@@ -82,7 +84,7 @@ class PageViewModel(
 		val prevJob = job
 		job = scope.launch(Dispatchers.Default) {
 			prevJob?.cancelAndJoin()
-			doLoad(page, force = false)
+			doLoad(page, PageLoadMode.DISPLAY)
 		}
 	}
 
@@ -91,13 +93,14 @@ class PageViewModel(
 		job = scope.launch {
 			prevJob?.cancelAndJoin()
 			val e = (state.value as? PageState.Error)?.error
-			if (e is org.koitharu.kotatsu.core.exceptions.CloudFlareProtectedException) {
+			val verified = e is CloudFlareProtectedException
+			if (verified) {
 				if (!isFromUser || !exceptionResolver.resolve(e, tryAutoResolve = false)) return@launch
 			} else if (e != null && isFromUser && ExceptionResolver.canResolve(e)) {
 				exceptionResolver.resolve(e, tryAutoResolve = false)
 			}
 			withContext(Dispatchers.Default) {
-				doLoad(page, force = true)
+				doLoad(page, if (verified) PageLoadMode.VERIFIED else PageLoadMode.REFRESH)
 			}
 		}
 	}
@@ -208,7 +211,7 @@ class PageViewModel(
 	}
 
 	@WorkerThread
-	private suspend fun doLoad(data: MangaPage, force: Boolean) = coroutineScope {
+	private suspend fun doLoad(data: MangaPage, mode: PageLoadMode) = coroutineScope {
 		boundPage = data
 		state.value = PageState.Loading(null, -1)
 		val previewJob = launch {
@@ -219,14 +222,14 @@ class PageViewModel(
 			}
 		}
 		try {
-			val task = loader.loadPageAsync(data, force)
+			val task = loader.loadPageAsync(data, mode)
 			val progressObserver = observeProgress(this, task.progressAsFlow())
 			val uri = try {
 				task.await()
 			} catch (e: CancellationException) {
 				// Given up on by a view that went away just as this one came for it, which is no reason to sit here spinning
 				ensureActive()
-				loader.loadPage(data, force = false)
+				loader.loadPage(data, mode.onTransferCancelled)
 			}
 			progressObserver.cancelAndJoin()
 			previewJob.cancel()

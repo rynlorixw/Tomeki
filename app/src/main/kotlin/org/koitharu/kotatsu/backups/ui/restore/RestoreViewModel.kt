@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.koitharu.kotatsu.backups.data.inspectBackup
 import org.koitharu.kotatsu.backups.data.withBackupCopy
 import org.koitharu.kotatsu.backups.domain.BackupSection
+import org.koitharu.kotatsu.core.db.MangaDatabase
 import org.koitharu.kotatsu.core.nav.AppRouter
 import org.koitharu.kotatsu.core.ui.BaseViewModel
 import org.koitharu.kotatsu.core.util.ext.toUriOrNull
@@ -21,6 +22,7 @@ import javax.inject.Inject
 @HiltViewModel
 class RestoreViewModel @Inject constructor(
 	savedStateHandle: SavedStateHandle,
+	private val database: MangaDatabase,
 	@ApplicationContext context: Context,
 ) : BaseViewModel() {
 
@@ -29,6 +31,8 @@ class RestoreViewModel @Inject constructor(
 	private val cache = context.cacheDir
 	var digest: ByteArray? = null
 		private set
+	val protectHistory = MutableStateFlow(true)
+	val protectedPositions = MutableStateFlow(0)
 	val skipped = MutableStateFlow(0)
 
 	val availableEntries = MutableStateFlow<List<BackupSectionModel>>(emptyList())
@@ -43,10 +47,12 @@ class RestoreViewModel @Inject constructor(
 	private suspend fun loadBackupInfo() {
 		val source = uri ?: throw FileNotFoundException()
 		val preview = withBackupCopy(cache, { contentResolver.openInputStream(source) ?: throw FileNotFoundException() }) { file, hash ->
-			inspectBackup(file).also { digest = hash }
+			val local = database.getHistoryDao().findAllForSync().associateBy { it.mangaId }
+			inspectBackup(file, local).also { digest = hash }
 		}
 		backupDate.value = preview.createdAt?.let { Date(it) }
 		skipped.value = preview.unreadable.size
+		protectedPositions.value = preview.protectedPositions
 		availableEntries.value = BackupSection.entries.mapNotNull { entry ->
 			val count = preview.counts[entry] ?: return@mapNotNull null
 			BackupSectionModel(section = entry, isChecked = true, isEnabled = true, records = count)

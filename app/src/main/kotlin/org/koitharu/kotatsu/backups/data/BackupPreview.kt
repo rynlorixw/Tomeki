@@ -13,6 +13,7 @@ import org.koitharu.kotatsu.backups.data.model.*
 import org.koitharu.kotatsu.backups.domain.BackupSection
 import org.koitharu.kotatsu.core.exceptions.BadBackupFormatException
 import org.koitharu.kotatsu.filter.data.PersistableFilter
+import org.koitharu.kotatsu.history.data.HistoryEntity
 import java.io.EOFException
 import java.io.File
 import java.io.InputStream
@@ -35,6 +36,7 @@ internal data class BackupPreview(
 	val counts: Map<BackupSection, Int>,
 	val unreadable: Set<BackupSection>,
 	val createdAt: Long?,
+	val protectedPositions: Int = 0,
 ) {
 	fun requireSelection(selected: Set<BackupSection>) {
 		if (selected.isEmpty() || !counts.keys.containsAll(selected) ||
@@ -73,7 +75,11 @@ internal suspend fun <T> withBackupCopy(
 	}
 }
 
-internal fun inspectBackup(file: File): BackupPreview {
+internal fun HistoryEntity?.keepPosition(incoming: HistoryBackup): Boolean =
+	this != null && maxOf(updatedAt, deletedAt) >= incoming.updatedAt
+
+internal fun inspectBackup(file: File, local: Map<Long, HistoryEntity> = emptyMap()): BackupPreview {
+	var protectedPositions = 0
 	val counts = mutableMapOf<BackupSection, Int>()
 	val unreadable = mutableSetOf<BackupSection>()
 	val seen = mutableSetOf<BackupSection>()
@@ -101,7 +107,9 @@ internal fun inspectBackup(file: File): BackupPreview {
 									date = input.records<BackupIndex>().singleOrNull()?.createdAt
 									0
 								}
-								BackupSection.HISTORY -> input.records<HistoryBackup>().count()
+								BackupSection.HISTORY -> input.records<HistoryBackup>().onEach {
+									if (local[it.mangaId].keepPosition(it)) protectedPositions++
+								}.count()
 								BackupSection.CATEGORIES -> input.records<CategoryBackup>().count()
 								BackupSection.FAVOURITES -> input.records<FavouriteBackup>().count()
 								BackupSection.BOOKMARKS -> input.records<BookmarkBackup>().count()
@@ -144,7 +152,7 @@ internal fun inspectBackup(file: File): BackupPreview {
 		if (parent !in counts && counts.remove(section) != null) unreadable.add(section)
 	}
 	if (counts.isEmpty()) throw BadBackupFormatException(null)
-	return BackupPreview(counts, unreadable, date)
+	return BackupPreview(counts, unreadable, date, protectedPositions)
 }
 
 private inline fun <reified T> InputStream.records(): Sequence<T> =

@@ -37,6 +37,8 @@ import org.koitharu.kotatsu.core.network.webview.CF_STATE_JS
 import org.koitharu.kotatsu.core.parser.ParserMangaRepository
 import org.koitharu.kotatsu.core.util.ext.getDisplayMessage
 import org.koitharu.kotatsu.core.util.ext.printStackTraceDebug
+import org.koitharu.kotatsu.local.data.LocalStorageCache
+import org.koitharu.kotatsu.local.data.PageCache
 import org.koitharu.kotatsu.parsers.config.ConfigKey
 import org.koitharu.kotatsu.parsers.network.CloudFlareHelper
 import org.koitharu.kotatsu.parsers.util.ifNullOrEmpty
@@ -71,6 +73,10 @@ open class CloudFlareActivity : BaseBrowserActivity(), CloudFlareCallback {
 
 	@Inject
 	lateinit var captchaAutoResolveCoordinator: CaptchaAutoResolveCoordinator
+
+	@Inject
+	@PageCache
+	lateinit var pageCache: LocalStorageCache
 
 	private lateinit var cfClient: CloudFlareClient
 
@@ -284,6 +290,8 @@ open class CloudFlareActivity : BaseBrowserActivity(), CloudFlareCallback {
 			if (challengeState == CF_STATE_OK) {
 				consecutivePasses++
 				if (consecutivePasses >= requiredStablePasses) {
+					intent.dataString?.let { ReaderImage.save(viewBinding.webView, it, pageCache) }
+					if (isFinishing || isDestroyed) return
 					finishSuccess()
 					return
 				}

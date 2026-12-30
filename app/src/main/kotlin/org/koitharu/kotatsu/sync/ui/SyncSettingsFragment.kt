@@ -279,9 +279,10 @@ private fun SyncScreen(
 					icon = R.drawable.ic_info_outline,
 				)
 			}
-
+		}
+		if (state.isSignedIn || state.isSyncYomiConfigured) {
 			item { Spacer(Modifier.height(8.dp).fillMaxWidth()) }
-			// Things that already happen by themselves — only for people who want control.
+			// Both providers use the same periodic work and network constraints.
 			item {
 				SettingsGroup(title = stringResource(R.string.advanced)) {
 					item { pos ->
@@ -304,15 +305,17 @@ private fun SyncScreen(
 							shape = pos.shape,
 						)
 					}
-					item { pos ->
-						ActionSettingsItem(
-							title = stringResource(R.string.sync_delete_data),
-							subtitle = stringResource(R.string.sync_delete_data_summary),
-							icon = R.drawable.ic_delete,
-							shape = pos.shape,
-							enabled = !isLoading,
-							onClick = { showDeleteConfirm = true },
-						)
+					if (state.isSignedIn) {
+						item { pos ->
+							ActionSettingsItem(
+								title = stringResource(R.string.sync_delete_data),
+								subtitle = stringResource(R.string.sync_delete_data_summary),
+								icon = R.drawable.ic_delete,
+								shape = pos.shape,
+								enabled = !isLoading,
+								onClick = { showDeleteConfirm = true },
+							)
+						}
 					}
 				}
 			}

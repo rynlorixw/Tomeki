@@ -97,7 +97,8 @@ class RestoreService : BaseBackupRestoreService() {
 					report.expected = preview.counts.filterKeys { it in sections }
 					report.skipped = preview.unreadable.size
 					recoverySnapshots.beforeRestore {
-						repository.restoreVerified(file, sections, progress) { section, outcome ->
+						val protect = intent.getBooleanExtra(EXTRA_PROTECT_HISTORY, true)
+						repository.restoreVerified(file, sections, progress, protect, { report.keptPositions++ }) { section, outcome ->
 							report.applied[section] = outcome.size - outcome.failures.size
 						}
 					}
@@ -141,14 +142,16 @@ class RestoreService : BaseBackupRestoreService() {
 
 	companion object {
 
+		private const val EXTRA_PROTECT_HISTORY = "protect_history"
 		private const val EXTRA_DIGEST = "verified_backup_digest"
 		private const val TAG = "RESTORE"
 		private const val FOREGROUND_NOTIFICATION_ID = 39
 
 		@CheckResult
-		fun start(context: Context, uri: Uri, sections: Set<BackupSection>, digest: ByteArray): Boolean = try {
+		fun start(context: Context, uri: Uri, sections: Set<BackupSection>, digest: ByteArray, protectHistory: Boolean = true): Boolean = try {
 			val intent = Intent(context, RestoreService::class.java)
 			intent.putExtra(EXTRA_DIGEST, digest)
+			intent.putExtra(EXTRA_PROTECT_HISTORY, protectHistory)
 			intent.putExtra(AppRouter.KEY_DATA, uri.toString())
 			intent.putExtra(AppRouter.KEY_ENTRIES, sections.toTypedArray())
 			ContextCompat.startForegroundService(context, intent)

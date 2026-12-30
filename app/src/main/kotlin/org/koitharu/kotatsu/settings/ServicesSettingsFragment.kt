@@ -434,6 +434,7 @@ private fun ServicesScreen(
 						},
 						icon = R.drawable.ic_sync,
 						shape = pos.shape,
+						enabled = !isSyncing,
 						onClick = { showSyncYomiDialog = true },
 					)
 				}
@@ -448,9 +449,15 @@ private fun ServicesScreen(
 							)
 							else -> stringResource(R.string.sync_never)
 						}
+						val summary = if (!isSyncing && syncState.syncYomiLastError.isNullOrBlank() &&
+							syncState.syncYomiSkippedCount > 0
+						) {
+							stringResource(R.string.syncyomi_partial_summary, yomiSubtitle,
+								syncState.syncYomiExportedCount, syncState.syncYomiSkippedCount)
+						} else yomiSubtitle
 						ActionSettingsItem(
 							title = stringResource(R.string.sync_now),
-							subtitle = yomiSubtitle,
+							subtitle = summary,
 							icon = R.drawable.ic_sync_alt,
 							shape = pos.shape,
 							enabled = !isSyncing,

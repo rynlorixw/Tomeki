@@ -8,6 +8,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentHashMap
 
 /** Share the file, never an open stream. Each speculative caller owns a dedicated child job. */
@@ -48,7 +49,10 @@ internal class PageTransfers(private val clockMillis: () -> Long = { System.nano
 			mine.result.complete(file)
 			return file
 		} catch (e: Throwable) {
-			if (e !is CancellationException) mine.result.completeExceptionally(e)
+			// Allow one normal reader attempt after a timed-out preload. Share server errors.
+			if (e !is CancellationException && !(speculative && e is SocketTimeoutException)) {
+				mine.result.completeExceptionally(e)
+			}
 			throw e
 		} finally {
 			active.remove(url, mine)

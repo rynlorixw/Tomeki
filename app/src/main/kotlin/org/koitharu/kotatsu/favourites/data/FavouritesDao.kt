@@ -17,6 +17,7 @@ import kotlinx.coroutines.isActive
 import org.intellij.lang.annotations.Language
 import org.koitharu.kotatsu.core.db.MangaQueryBuilder
 import org.koitharu.kotatsu.core.db.sourceCondition
+import org.koitharu.kotatsu.core.db.storedNames
 import org.koitharu.kotatsu.core.db.TABLE_FAVOURITES
 import org.koitharu.kotatsu.core.db.entity.ChapterEntity
 import org.koitharu.kotatsu.core.db.entity.MangaEntity
@@ -412,7 +413,7 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 	}
 
 	private fun getTrackingCondition(option: ListFilterOption): String? = when (option) {
-		ListFilterOption.Macro.COMPLETED -> "EXISTS(SELECT * FROM history WHERE history.manga_id = manga.manga_id AND history.percent >= $PROGRESS_COMPLETED)"
+		ListFilterOption.Macro.COMPLETED -> "EXISTS(SELECT * FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0 AND history.percent >= $PROGRESS_COMPLETED)"
 		ListFilterOption.Macro.ONGOING -> "manga.state = 'ONGOING'"
 		ListFilterOption.Macro.UNREAD -> "NOT EXISTS(SELECT * FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0 AND history.percent >= $PROGRESS_COMPLETED)"
 		ListFilterOption.Macro.NEW_CHAPTERS -> "(SELECT chapters_new FROM tracks WHERE tracks.manga_id = manga.manga_id) > 0"
@@ -421,14 +422,14 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 		is ListFilterOption.Tag -> "EXISTS(SELECT * FROM manga_tags WHERE manga.manga_id = manga_tags.manga_id AND tag_id = ${option.tagId})"
 		is ListFilterOption.TagTitle -> tagTitleCondition("manga.manga_id", option.titleText)
 		ListFilterOption.Downloaded -> "EXISTS(SELECT * FROM local_index WHERE local_index.manga_id = manga.manga_id)"
-		is ListFilterOption.Source -> "manga.source = ${sqlEscapeString(option.mangaSource.name)}"
+		is ListFilterOption.Source -> sourceFilter(option.mangaSource.storedNames())
 		is ListFilterOption.ContentType -> contentTypeCondition(option)
 		is ListFilterOption.Visibility -> visibilityCondition(option)
 		is ListFilterOption.TrackingStatus -> {
 			val values = when (option.status) {
 				ScrobblingStatus.PLANNED -> "'plan_to_read', 'planned', 'planning'"
 				ScrobblingStatus.READING -> "'reading', 'current', 'watching'"
-				ScrobblingStatus.RE_READING -> "'rereading', 'repeating', 'rewatching'"
+				ScrobblingStatus.RE_READING -> "'rereading', 're_reading', 'repeating', 'rewatching'"
 				ScrobblingStatus.COMPLETED -> "'completed'"
 				ScrobblingStatus.ON_HOLD -> "'on_hold', 'paused'"
 				ScrobblingStatus.DROPPED -> "'dropped'"
@@ -490,7 +491,7 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 		ListSortOrder.TOTAL_CHAPTERS_ASC -> "MAX((SELECT COUNT(*) FROM chapters WHERE chapters.manga_id = manga.manga_id), IFNULL((SELECT chapters FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0)) ASC, manga.title ASC"
 		ListSortOrder.REMAINING_CHAPTERS -> "(MAX((SELECT COUNT(*) FROM chapters WHERE chapters.manga_id = manga.manga_id), IFNULL((SELECT chapters FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0)) * (1.0 - IFNULL((SELECT percent FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0.0))) DESC"
 		ListSortOrder.REMAINING_CHAPTERS_ASC -> "(MAX((SELECT COUNT(*) FROM chapters WHERE chapters.manga_id = manga.manga_id), IFNULL((SELECT chapters FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0)) * (1.0 - IFNULL((SELECT percent FROM history WHERE history.manga_id = manga.manga_id AND history.deleted_at = 0), 0.0))) ASC, manga.title ASC"
-		ListSortOrder.TRACKING_STATUS -> "CASE LOWER(IFNULL((SELECT status FROM scrobblings WHERE scrobblings.manga_id = manga.manga_id LIMIT 1), '')) WHEN 'reading' THEN 1 WHEN 'current' THEN 1 WHEN 'watching' THEN 1 WHEN 'rereading' THEN 2 WHEN 'repeating' THEN 2 WHEN 'rewatching' THEN 2 WHEN 'plan_to_read' THEN 3 WHEN 'planned' THEN 3 WHEN 'planning' THEN 3 WHEN 'on_hold' THEN 4 WHEN 'paused' THEN 4 WHEN 'completed' THEN 5 WHEN 'dropped' THEN 6 ELSE 7 END ASC, manga.title ASC"
+		ListSortOrder.TRACKING_STATUS -> "CASE LOWER(IFNULL((SELECT status FROM scrobblings WHERE scrobblings.manga_id = manga.manga_id LIMIT 1), '')) WHEN 'reading' THEN 1 WHEN 'current' THEN 1 WHEN 'watching' THEN 1 WHEN 'rereading' THEN 2 WHEN 're_reading' THEN 2 WHEN 'repeating' THEN 2 WHEN 'rewatching' THEN 2 WHEN 'plan_to_read' THEN 3 WHEN 'planned' THEN 3 WHEN 'planning' THEN 3 WHEN 'on_hold' THEN 4 WHEN 'paused' THEN 4 WHEN 'completed' THEN 5 WHEN 'dropped' THEN 6 ELSE 7 END ASC, manga.title ASC"
 
 		else -> throw IllegalArgumentException("Sort order $sortOrder is not supported")
 	}
@@ -512,7 +513,7 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 	}
 
 	override fun getCondition(option: ListFilterOption): String? = when (option) {
-		ListFilterOption.Macro.COMPLETED -> "EXISTS(SELECT * FROM history WHERE history.manga_id = favourites.manga_id AND history.percent >= $PROGRESS_COMPLETED)"
+		ListFilterOption.Macro.COMPLETED -> "EXISTS(SELECT * FROM history WHERE history.manga_id = favourites.manga_id AND history.deleted_at = 0 AND history.percent >= $PROGRESS_COMPLETED)"
 		ListFilterOption.Macro.ONGOING -> "manga.state = 'ONGOING'"
 		ListFilterOption.Macro.UNREAD -> "NOT EXISTS(SELECT * FROM history WHERE history.manga_id = favourites.manga_id AND history.deleted_at = 0 AND history.percent >= $PROGRESS_COMPLETED)"
 		ListFilterOption.Macro.NEW_CHAPTERS -> "(SELECT chapters_new FROM tracks WHERE tracks.manga_id = favourites.manga_id) > 0"
@@ -521,7 +522,7 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 		is ListFilterOption.Tag -> "EXISTS(SELECT * FROM manga_tags WHERE favourites.manga_id = manga_tags.manga_id AND tag_id = ${option.tagId})"
 		is ListFilterOption.TagTitle -> tagTitleCondition("favourites.manga_id", option.titleText)
 		ListFilterOption.Downloaded -> "EXISTS(SELECT * FROM local_index WHERE local_index.manga_id = favourites.manga_id)"
-		is ListFilterOption.Source -> "manga.source = ${sqlEscapeString(option.mangaSource.name)}"
+		is ListFilterOption.Source -> sourceFilter(option.mangaSource.storedNames())
 		is ListFilterOption.ContentType -> contentTypeCondition(option)
 		is ListFilterOption.Visibility -> visibilityCondition(option)
 		is ListFilterOption.TrackingStatus -> trackingStatusCondition(option.status)
@@ -545,7 +546,7 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 		val values = when (status) {
 			ScrobblingStatus.PLANNED -> "'plan_to_read', 'planned', 'planning'"
 			ScrobblingStatus.READING -> "'reading', 'current', 'watching'"
-			ScrobblingStatus.RE_READING -> "'rereading', 'repeating', 'rewatching'"
+			ScrobblingStatus.RE_READING -> "'rereading', 're_reading', 'repeating', 'rewatching'"
 			ScrobblingStatus.COMPLETED -> "'completed'"
 			ScrobblingStatus.ON_HOLD -> "'on_hold', 'paused'"
 			ScrobblingStatus.DROPPED -> "'dropped'"
@@ -613,7 +614,7 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 			if (hideMature) {
 				append(" AND manga.nsfw = 0 AND COALESCE(manga.content_rating, '') <> 'ADULT'")
 				val blocked = ActiveParsers.sources.asSequence().filter { it.contentType == ContentType.HENTAI }
-					.flatMap { sequenceOf(it.name) + it.variants.asSequence().map { variant -> variant.id } }
+					.flatMap { it.storedNames() }
 					.distinct().joinToString { sqlEscapeString(it) }
 				if (blocked.isNotEmpty()) append(" AND manga.source NOT IN ($blocked)")
 			}
@@ -630,20 +631,21 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 		if (hidden.hiddenTypes.isNotEmpty()) {
 			val hideUnknown = LibraryType.OTHER in hidden.hiddenTypes
 			val sources = ActiveParsers.sources
-			fun matchingSources(predicate: (ParserMangaSource) -> Boolean): String {
-				val names = sources.asSequence().filter(predicate)
-					.flatMap { sequenceOf(it.name) + it.variants.asSequence().map { variant -> variant.id } }
-					.distinct().joinToString { sqlEscapeString(it) }
-				return if (names.isEmpty()) "0" else "manga.source IN ($names)"
+			fun matchingSources(includeManhwa: Boolean = false, predicate: (ParserMangaSource) -> Boolean): String {
+				val matches = sources.asSequence().filter(predicate)
+					.flatMap { it.storedNames() }
+				return sourceFilter(if (includeManhwa) matches + LibraryType.manhwaSourceIds else matches)
 			}
 			fun tagged(name: String) = "EXISTS(SELECT 1 FROM manga_tags mt JOIN tags t ON t.tag_id = mt.tag_id " +
 				"WHERE mt.manga_id = manga.manga_id AND t.title = '$name' COLLATE NOCASE)"
-			val exceptions = matchingSources { (LibraryType.forSource(it) in hidden.hiddenTypes) != hideUnknown }
+			val exceptions = matchingSources(includeManhwa = (LibraryType.MANHWA in hidden.hiddenTypes) != hideUnknown) {
+				(LibraryType.forSource(it) in hidden.hiddenTypes) != hideUnknown
+			}
 			val bySource = if (hideUnknown) "NOT ($exceptions)" else exceptions
 			val adultSources = matchingSources {
 				it.contentType == ContentType.HENTAI || LibraryType.forSource(it) == LibraryType.ADULT_MANHWA
 			}
-			val manhwaSources = matchingSources { LibraryType.forSource(it) == LibraryType.MANHWA }
+			val manhwaSources = matchingSources(includeManhwa = true) { LibraryType.forSource(it) == LibraryType.MANHWA }
 			val adult = "(COALESCE(manga.content_rating, CASE WHEN manga.nsfw = 1 THEN 'ADULT' ELSE '' END) = 'ADULT' OR $adultSources)"
 			fun hide(type: LibraryType) = if (type in hidden.hiddenTypes) 1 else 0
 			val adultManhwa = hide(LibraryType.ADULT_MANHWA)
@@ -673,15 +675,12 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 		}
 	}
 
-	private fun contentTypeCondition(option: ListFilterOption.ContentType): String {
-		val sources = ActiveParsers.sources
-			.asSequence()
-			.filter { it.contentType == option.contentType }
-			.joinToString(
-				prefix = "manga.source IN (",
-				postfix = ")",
-				transform = { sqlEscapeString(it.name) },
-			)
-		return sources.takeUnless { it == "manga.source IN ()" } ?: "0"
+	private fun sourceFilter(names: Sequence<String>): String {
+		val ids = names.distinct().joinToString { sqlEscapeString(it) }
+		return if (ids.isEmpty()) "0" else "manga.source IN ($ids)"
 	}
+
+	private fun contentTypeCondition(option: ListFilterOption.ContentType): String = sourceFilter(
+		ActiveParsers.sources.asSequence().filter { it.contentType == option.contentType }.flatMap { it.storedNames() },
+	)
 }

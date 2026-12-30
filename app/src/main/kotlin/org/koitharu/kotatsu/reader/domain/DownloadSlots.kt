@@ -45,13 +45,13 @@ class DownloadSlots(
 	}
 
 	/** Keep the source's background pause only until the reader reaches this page. */
-	suspend fun waitWhileOffScreen(pageId: Long, millis: Long) {
+	suspend fun waitWhileOffScreen(pageId: Long, millis: Long): Boolean {
 		val ready = synchronized(this) {
-			if (pageId in onScreen) return
+			if (pageId in onScreen) return true
 			CompletableDeferred<Unit>().also { delayed[pageId] = it }
 		}
 		try {
-			withTimeoutOrNull(millis) { ready.await() }
+			return withTimeoutOrNull(millis) { ready.await(); true } ?: false
 		} finally {
 			synchronized(this) { delayed.remove(pageId, ready) }
 		}

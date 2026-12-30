@@ -1,7 +1,9 @@
 global using System.IO;
+#if WINDOWS
 global using System.Windows;
 global using System.Windows.Media;
 global using System.Windows.Media.Imaging;
+#endif
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Security.Cryptography;
@@ -13,6 +15,7 @@ using Microsoft.Data.Sqlite;
 namespace Tomeki;
 
 public sealed record Chapter(string Label, string Url);
+public sealed record AndroidResume(long ChapterId, long CreatedAt, double Scroll, int Chapters);
 
 public sealed class Book : System.ComponentModel.INotifyPropertyChanged
 {
@@ -24,8 +27,8 @@ public sealed class Book : System.ComponentModel.INotifyPropertyChanged
     [JsonExtensionData] public Dictionary<string,JsonElement>? Extra {get;set;}
     [JsonIgnore] public string Star => Favorite ? "★" : "☆";
     [JsonIgnore] public string StarAction => Favorite ? $"Remove {Title} from favorites" : $"Add {Title} to favorites";
-    [JsonIgnore] public string OpenAction => string.IsNullOrWhiteSpace(Link) ? $"Add a link for {Title}" : $"Open {Title} in browser";
-    [JsonIgnore] public string OpenHint => $"{Title}\n{(string.IsNullOrWhiteSpace(Link)?"Add a link":Link)}\nF2 · Edit details";
+    [JsonIgnore] public string OpenAction => Offline && Site=="PC" ? $"Read {Title}" : string.IsNullOrWhiteSpace(Link) ? $"Add a link for {Title}" : $"Open {Title} in browser";
+    [JsonIgnore] public string OpenHint => Offline && Site=="PC" ? $"Read {Title} · {Pages} pages" : $"{Title}\n{(string.IsNullOrWhiteSpace(Link)?"Add a link":Link)}\nF2 · Edit details";
     [JsonIgnore] public string ShortSource => Source switch
     {
         "comic.naver.com" or "m.comic.naver.com" => "NAVER",
@@ -53,7 +56,38 @@ public sealed class Book : System.ComponentModel.INotifyPropertyChanged
     public bool DerivedLink {get;set;}
     public int? MoeFolder {get;set;}
     public string? Note {get;set;}
-    [JsonIgnore] public string TypeName => Kind ?? Preferences.Android.GetValueOrDefault(Id,"Other comics");
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public string? AndroidContentRating {get;set;}
+    [JsonIgnore] public string TypeName => ResolveType(Preferences.Android.GetValueOrDefault(Id));
+    internal string ResolveType(string? cached)
+    {
+        if (!string.IsNullOrWhiteSpace(Kind)) return Kind;
+        if (!string.IsNullOrWhiteSpace(cached) && cached!="Other comics") return cached;
+        return SuggestedType(Site,Link,Tags,AndroidContentRating) ?? "Other comics";
+    }
+
+    // Imported titles can lack format tags. Only use exact source IDs or the actual URL host.
+    internal static string? SuggestedType(string site,string link,string tags,string? rating=null)
+    {
+        string host="";
+        if (Uri.TryCreate(link,UriKind.Absolute,out var uri) && uri.Scheme is "https" or "http" && uri.UserInfo=="")
+            host=uri.Host.ToLowerInvariant();
+        if (host.StartsWith("www.",StringComparison.Ordinal)) host=host[4..];
+        bool adultSource=site is "ny_toontop_io_en" or "ky_revivalscans_com_en" or "mh_toongod_org_en"
+            || host is "toontop.io" or "revivalscans.com" or "toongod.org";
+        bool manhwa=adultSource || site=="mh_toonily_com_en" || host=="toonily.com";
+        bool adult=rating=="ADULT" || (rating==null && adultSource);
+        var labels=tags.Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries);
+        bool Has(string name)=>labels.Contains(name,StringComparer.OrdinalIgnoreCase);
+        if (Has("Doujinshi")) return "Doujinshi";
+        if (Has("Adult manhwa")) return "Adult manhwa";
+        if (Has("Manhua")) return "Manhua";
+        if (Has("Manhwa")) return adult ? "Adult manhwa" : "Manhwa";
+        if (Has("Manga")) return "Manga";
+        if (Has("Webtoon")) return adult ? "Adult manhwa" : "Manhwa";
+        if (Has("Other")) return "Other comics";
+        return manhwa ? (adult ? "Adult manhwa" : "Manhwa") : null;
+    }
     [JsonIgnore] public string SiteTint => new[]{"#704550","#40597C","#365F5B","#584988","#8C4D3D"}[Source.Sum(c=>(int)c)%5];
     public long Id { get; set; }
     public string Title { get; set; } = "";
@@ -68,6 +102,8 @@ public sealed class Book : System.ComponentModel.INotifyPropertyChanged
     public int Rating { get; set; }
     public long Added { get; set; }
     public long Read { get; set; }
+    public AndroidResume? AndroidPosition { get; set; }
+    public string? AndroidUrl { get; set; }
     public int Page { get; set; }
     public double Progress { get; set; }
     public int Pages { get; set; }
@@ -162,11 +198,6 @@ internal static class Store
         finally { File.Delete(tmp); }
     }
     public static readonly string[] Statuses = ["Unsorted","Reading","Plan to read","Completed","On hold","Re-reading","Dropped"];
-    static string Status(string s) => s switch
-    {
-        "reading" => "Reading", "completed" => "Completed", "plan_to_read" => "Plan to read",
-        "on_hold" => "On hold", "dropped" => "Dropped", _ => "Unsorted"
-    };
     public static string Import(string folder)
     {
         if (File.Exists(Catalog)) throw new IOException("A library already exists. Import into a new data folder to avoid overwriting progress.");
@@ -202,7 +233,8 @@ internal static class Store
                 )
                 SELECT m.manga_id,coalesce(nullif(p.title_override,''),m.title),m.author,m.source,m.public_url,
                   coalesce(nullif(p.cover_override,''),nullif(m.cover_url,''),m.large_cover_url),
-                  s.added,s.categories,h.updated_at,h.page,h.percent,r.status,r.rating,t.chapters_new,r.chapter,hc.number
+                  s.added,s.categories,h.updated_at,h.page,h.percent,r.status,r.rating,t.chapters_new,r.chapter,hc.number,
+                  h.chapter_id,h.created_at,h.scroll,h.chapters,m.url
                 FROM manga m LEFT JOIN shelf s USING(manga_id)
                 LEFT JOIN history h ON h.manga_id=m.manga_id AND h.deleted_at=0
                 LEFT JOIN chapters hc ON hc.manga_id=h.manga_id AND hc.chapter_id=h.chapter_id
@@ -222,7 +254,8 @@ internal static class Store
                     long id = L(0);
                     var b = new Book { Id=id, Title=S(1), Artist=S(2), Site=S(3), Link=S(4), Cover=S(5),
                         Added=L(6), InLibrary=!r.IsDBNull(6), Category=S(7), Read=L(8), Page=Math.Max(0,(int)L(9)),
-                        Progress=D(10), Status=Status(S(11)), Rating=(int)Math.Round(10*D(12)), Updates=(int)L(13),
+                        Progress=D(10), Status=Tomeki.Catalog.ReadState(S(11)), Rating=(int)Math.Round(10*D(12)), Updates=(int)L(13),
+                        AndroidPosition=L(16)==0?null:new AndroidResume(L(16),L(17),D(18),checked((int)L(19))), AndroidUrl=S(20),
                         LastChapter=D(14), HistoryChapter=D(15), Started=dates.GetValueOrDefault("tomeki_started_"+id,""),
                         Finished=dates.GetValueOrDefault("tomeki_finished_"+id,"") };
                     if (b.Cover.StartsWith("data:image/") && b.Cover.Contains(";base64,"))

@@ -1,0 +1,4 @@
+<resources>
+    <string name="tmk_keep_positions">Keep newer or tied reading positions and deletions on this device (%1$d)</string>
+    <string name="tmk_positions_kept">Reading positions or deletions kept on this device · %1$d</string>
+</resources>

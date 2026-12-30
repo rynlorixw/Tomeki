@@ -227,6 +227,8 @@ class BackupRepository @Inject constructor(
         file: File,
         sections: Set<BackupSection>,
         progress: FlowCollector<Progress>,
+        protectHistory: Boolean = true,
+        onKept: () -> Unit = {},
         onSection: (BackupSection, CompositeResult) -> Unit,
     ): CompositeResult {
         val (room, separate) = sections.partition { it.inMainDatabase }
@@ -244,7 +246,7 @@ class BackupRepository @Inject constructor(
                 val entries = archive.entries().asSequence().mapNotNull { entry ->
                     BackupSection.of(entry)?.let { it to entry }
                 }.toMap()
-                result += restoreSections(pass.toSet(), update, onSection, categoryIds) { consume ->
+                result += restoreSections(pass.toSet(), update, onSection, categoryIds, protectHistory, onKept) { consume ->
                     for (section in pass.sortedBy { it.prerequisite != null }) {
                         currentCoroutineContext().ensureActive()
                         archive.getInputStream(entries.getValue(section)).buffered().use { consume(section, it) }
@@ -277,6 +279,8 @@ class BackupRepository @Inject constructor(
         progress: FlowCollector<Progress>?,
         onSection: (BackupSection, CompositeResult) -> Unit,
         categoryIds: MutableMap<Long, Long>,
+        protectHistory: Boolean = false,
+        onKept: () -> Unit = {},
         read: suspend (suspend (BackupSection, InputStream) -> Unit) -> Unit,
     ): CompositeResult {
         progress?.emit(Progress.INDETERMINATE)
@@ -290,9 +294,16 @@ class BackupRepository @Inject constructor(
                 val sectionResult = when (section) {
                     BackupSection.INDEX -> CompositeResult.EMPTY // useless in our case
                     BackupSection.HISTORY -> input.readJsonArray<HistoryBackup>(serializer()).restoreToDb {
-                        upsertManga(it.manga)
-                        getHistoryDao().upsert(it.toEntity())
-                        restoredHistoryIds.add(it.mangaId)
+                        // Recheck under the Room write lock. Reading may have continued since preview.
+                        val local = if (protectHistory) getHistoryDao().findIncludingDeleted(it.mangaId) else null
+                        if (local.keepPosition(it)) {
+                            onKept()
+                            if (local?.deletedAt == 0L) restoredHistoryIds.add(it.mangaId)
+                        } else {
+                            upsertManga(it.manga)
+                            getHistoryDao().upsert(it.toEntity())
+                            restoredHistoryIds.add(it.mangaId)
+                        }
                     }
 
                     BackupSection.CATEGORIES -> input.readJsonArray<CategoryBackup>(serializer())

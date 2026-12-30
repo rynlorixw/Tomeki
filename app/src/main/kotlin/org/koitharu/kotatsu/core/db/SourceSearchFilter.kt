@@ -2,6 +2,13 @@ package org.koitharu.kotatsu.core.db
 
 import org.koitharu.kotatsu.core.parser.bundle.ActiveParsers
 import android.database.DatabaseUtils.sqlEscapeString
+import org.koitharu.kotatsu.parsers.model.MangaSource
+import org.koitharu.kotatsu.parsers.model.ParserMangaSource
+
+/** Older entries store a language or domain variant instead of the grouped source name. */
+internal fun MangaSource.storedNames(): Sequence<String> =
+	if (this is ParserMangaSource) sequenceOf(name) + variants.asSequence().map { it.id } else sequenceOf(name)
+
 
 /**
  * Resolves search text to the source names stored in `manga.source`.
@@ -23,12 +30,12 @@ internal fun sourceNamesFor(query: String): List<String> {
 	}
 	val exact = ActiveParsers.sources.filter { it.title.equals(q, ignoreCase = true) }
 	if (exact.isNotEmpty()) {
-		return exact.map { it.name }
+		return exact.asSequence().flatMap { it.storedNames() }.distinct().toList()
 	}
 	return ActiveParsers.sources
 		.filter { it.title.contains(q, ignoreCase = true) }
-		.take(MAX_SOURCES)
-		.map { it.name }
+		.take(MAX_SOURCES).asSequence()
+		.flatMap { it.storedNames() }.distinct().toList()
 }
 
 /** `OR manga.source IN (...)`, or an empty string when the text names no source. */

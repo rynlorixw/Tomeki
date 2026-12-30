@@ -45,7 +45,7 @@ class ScrobblingBackup(
 		id = id,
 		mangaId = mangaId,
 		targetId = targetId,
-		status = status,
+		status = if (scrobbler == 0 && id == 0 && status.equals("re_reading", true)) "rereading" else status,
 		chapter = chapter,
 		comment = comment,
 		rating = rating,

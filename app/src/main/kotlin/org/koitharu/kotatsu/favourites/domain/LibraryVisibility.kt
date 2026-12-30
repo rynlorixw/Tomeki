@@ -20,12 +20,17 @@ enum class LibraryType(@StringRes val label: Int) {
 	OTHER(R.string.tomeki_type_other);
 
 	companion object {
+		// These catalogs often supply a rating and genres but omit the format.
+		// Keep the stored IDs usable even before the parser catalog has loaded.
+		internal val manhwaSourceIds = setOf("ny_toontop_io_en", "ky_revivalscans_com_en")
+
 		fun forSource(source: ParserMangaSource?): LibraryType {
 			if (source == null) return OTHER
 			return when {
 				source.contentType == ContentType.DOUJINSHI || source.title.contains("doujin", true) ||
 					source.title.equals("NHentai.net", true) -> DOUJINSHI
 				source.title.equals("ToonGod", true) -> ADULT_MANHWA
+				source.name in manhwaSourceIds || source.variants.any { it.id in manhwaSourceIds } -> MANHWA
 				source.title.equals("Toonily", true) || source.title.equals("Asura Scans", true) -> MANHWA
 				source.contentType == ContentType.HENTAI && source.title.contains("manhwa", true) -> ADULT_MANHWA
 				source.contentType == ContentType.MANHWA -> MANHWA
@@ -44,8 +49,13 @@ data class LibraryVisibility(
 	fun isHidden(manga: Manga): Boolean = manga.id in hiddenTitles || typeOf(manga) in hiddenTypes
 
 	internal fun typeOf(manga: Manga, fallback: LibraryType = LibraryType.OTHER): LibraryType {
-		val source = manga.source.unwrap() as? ParserMangaSource
-		val sourceType = if (source == null) fallback else LibraryType.forSource(source)
+		val original = manga.source.unwrap()
+		val source = original as? ParserMangaSource
+		val sourceType = when {
+			source != null -> LibraryType.forSource(source)
+			original.name in LibraryType.manhwaSourceIds -> LibraryType.MANHWA
+			else -> fallback
+		}
 		val adult = manga.contentRating == ContentRating.ADULT || source?.contentType == ContentType.HENTAI
 		fun tagged(name: String) = manga.tags.any { it.title.equals(name, ignoreCase = true) }
 		return when {

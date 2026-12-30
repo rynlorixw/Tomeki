@@ -83,8 +83,29 @@ internal class PageCheckpoint(
         return crc.value
     }
 
-    private companion object {
-        val PARTIAL_SUFFIXES = setOf("part", "range")
-        const val PARTIAL_LIFETIME_MS = 48L * 60 * 60 * 1000
+    companion object {
+        // Called only while new downloads are excluded and no worker is using checkpoints.
+        // Age applies to a whole orphan chapter, including pages already verified by CRC.
+        fun pruneOrphans(root: File, retained: Set<Long>, now: Long = System.currentTimeMillis()) {
+            val pages = File(root.canonicalFile, "download-pages")
+            if (pages.canonicalFile != pages) return
+            for (title in pages.listFiles().orEmpty()) {
+                val id = title.name.toLongOrNull() ?: continue
+                if (id in retained || !title.isDirectory || title.canonicalFile != title.absoluteFile) continue
+                for (chapter in title.listFiles().orEmpty()) {
+                    if (chapter.name.toLongOrNull() == null || !chapter.isDirectory ||
+                        chapter.canonicalFile != chapter.absoluteFile) continue
+                    val files = chapter.listFiles() ?: continue
+                    if (now - chapter.lastModified() <= PARTIAL_LIFETIME_MS ||
+                        files.any { !it.isFile || now - it.lastModified() <= PARTIAL_LIFETIME_MS }) continue
+                    files.forEach { it.delete() }
+                    chapter.delete()
+                }
+                title.delete() // Only succeeds if no chapters remain.
+            }
+        }
+
+        private val PARTIAL_SUFFIXES = setOf("part", "range")
+        private const val PARTIAL_LIFETIME_MS = 48L * 60 * 60 * 1000
     }
 }

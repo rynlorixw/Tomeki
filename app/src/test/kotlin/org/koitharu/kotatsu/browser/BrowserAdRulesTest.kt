@@ -26,6 +26,17 @@ class BrowserAdRulesTest {
         assertFalse(BrowserRules.blockRequest("challenges.cloudflare.com", "/turnstile/v0/api.js", false))
     }
 
+    @Test fun versionedAdScriptsAreLimitedToExactResourceNames() {
+        for (path in listOf("/cdn/ad-loader.min.js", "/assets/ad-inserter.v2.3.js", "/ads-12.mjs", "/ads.min.23.js")) {
+            assertTrue(path, BrowserRules.blockRequest("reader.org", path, false))
+            assertFalse(path, BrowserRules.blockRequest("reader.org", path, true))
+        }
+        for (path in listOf("/reader/chapter-loader.v2.3.js", "/downloads.min.js", "/covers/ads-12.webp",
+            "/captcha/loader.js", "/auth/ad-loader.js.map", "/manga/ad-inserter.v2/7")) {
+            assertFalse(path, BrowserRules.blockRequest("reader.org", path, false))
+        }
+    }
+
     @Test fun unsolicitedJumpRequiresUnrelatedSite() {
         val from = "https://www.reader.org/series"
         assertTrue(BrowserRules.unsolicitedNavigation(from, "https://unrelated.org/"))

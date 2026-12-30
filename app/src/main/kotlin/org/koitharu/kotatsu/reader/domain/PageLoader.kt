@@ -40,7 +40,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okio.use
 import org.jetbrains.annotations.Blocking
+import org.koitharu.kotatsu.browser.cloudflare.ReaderImageClient
 import org.koitharu.kotatsu.core.LocalizedAppContext
+import org.koitharu.kotatsu.core.exceptions.CloudFlareProtectedException
 import org.koitharu.kotatsu.core.exceptions.resolve.CaptchaAutoResolveCoordinator
 import org.koitharu.kotatsu.core.image.BitmapDecoderCompat
 import org.koitharu.kotatsu.core.network.CommonHeaders
@@ -97,6 +99,7 @@ class PageLoader @Inject constructor(
 	private val imageProxyInterceptor: ImageProxyInterceptor,
 	private val downloadSlowdownDispatcher: DownloadSlowdownDispatcher,
 	private val captchaAutoResolveCoordinator: CaptchaAutoResolveCoordinator,
+	private val readerImageClient: ReaderImageClient,
 	val imageHider: ImageHider,
 	private val preloader: PagePreloader,
 	val animatedPages: AnimatedPages,
@@ -190,7 +193,7 @@ class PageLoader @Inject constructor(
 			for (page in ahead) {
 				val task = tasks[page.id]
 				if (task == null || task.isCancelled || !task.isValid()) {
-					tasks[page.id] = loadPageAsyncImpl(page.toMangaPage(), skipCache = false, isPrefetch = true)
+					tasks[page.id] = loadPageAsyncImpl(page.toMangaPage(), PageLoadMode.PREFETCH)
 				}
 			}
 		}
@@ -233,27 +236,30 @@ class PageLoader @Inject constructor(
 		return null
 	}
 
-	fun loadPageAsync(page: MangaPage, force: Boolean): ProgressDeferred<Uri, Float> = synchronized(tasks) {
+	internal fun loadPageAsync(page: MangaPage, mode: PageLoadMode): ProgressDeferred<Uri, Float> = synchronized(tasks) {
 		val task = tasks[page.id]?.takeIf { it.isValid() }
-		if (force) {
+		if (mode == PageLoadMode.REFRESH) {
 			task?.cancel()
 		} else if (task?.isCancelled == false) {
 			return@synchronized task
 		}
-		loadPageAsyncImpl(page, skipCache = force, isPrefetch = false).also {
+		loadPageAsyncImpl(page, mode).also {
 			tasks[page.id] = it
 		}
 	}
 
-	suspend fun loadPage(page: MangaPage, force: Boolean): Uri {
-		var isForced = force
+	suspend fun loadPage(page: MangaPage, force: Boolean): Uri =
+		loadPage(page, if (force) PageLoadMode.REFRESH else PageLoadMode.DISPLAY)
+
+	internal suspend fun loadPage(page: MangaPage, initialMode: PageLoadMode): Uri {
+		var mode = initialMode
 		while (true) {
 			try {
-				return loadPageAsync(page, isForced).await()
+				return loadPageAsync(page, mode).await()
 			} catch (e: CancellationException) {
 				// It was the download that was given up on, by a view of it going away, and not this
 				currentCoroutineContext().ensureActive()
-				isForced = false
+				mode = mode.onTransferCancelled
 			}
 		}
 	}
@@ -333,14 +339,13 @@ class PageLoader @Inject constructor(
 
 	private fun loadPageAsyncImpl(
 		page: MangaPage,
-		skipCache: Boolean,
-		isPrefetch: Boolean,
+		mode: PageLoadMode,
 	): ProgressDeferred<Uri, Float> {
 		val progress = MutableStateFlow(PROGRESS_UNDEFINED)
 		val deferred = loaderScope.async(
-			start = if (isPrefetch) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT,
+			start = if (mode == PageLoadMode.PREFETCH) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT,
 		) {
-			loadPageImpl(page, progress, isPrefetch, skipCache)
+			loadPageImpl(page, progress, mode)
 		}
 		return ProgressDeferred(deferred, progress)
 	}
@@ -358,37 +363,37 @@ class PageLoader @Inject constructor(
 	private suspend fun loadPageImpl(
 		page: MangaPage,
 		progress: MutableStateFlow<Float>,
-		isPrefetch: Boolean,
-		skipCache: Boolean,
+		mode: PageLoadMode,
 	): Uri {
-		if (isPrefetch) {
+		if (mode == PageLoadMode.PREFETCH) {
 			val uri = if (page.source.isOniSaga()) {
-				oniSagaPrefetchSemaphore.withPermit { loadPageWithPermit(page, progress, isPrefetch = true, skipCache) }
+				oniSagaPrefetchSemaphore.withPermit { loadPageWithPermit(page, progress, mode) }
 			} else {
-				loadPageWithPermit(page, progress, isPrefetch = true, skipCache)
+				loadPageWithPermit(page, progress, mode)
 			}
 			// Not part of this task: the reader waits on this task when it reaches the page, and looking pages over
 			// ahead of time goes one at a time. A page already downloaded would sit blank behind all of the others.
 			loaderScope.launch { imageHider.checkAhead(page, uri) }
 			return uri
 		}
-		return loadPageWithPermit(page, progress, isPrefetch = false, skipCache)
+		return loadPageWithPermit(page, progress, mode)
 	}
 
 	private suspend fun loadPageWithPermit(
 		page: MangaPage,
 		progress: MutableStateFlow<Float>,
-		isPrefetch: Boolean,
-		skipCache: Boolean,
+		mode: PageLoadMode,
 	): Uri {
 		val load: suspend () -> Uri = {
 			// Reserve slots in page order, then leave the task registry lock before doing I/O.
+			val isPrefetch = mode == PageLoadMode.PREFETCH
 			if (isPrefetch) yield()
+			var attempt = 0
 			captchaAutoResolveCoordinator.runWithVerification(
 				source = page.source,
-				mayStartVerification = !isPrefetch,
+				mayStartVerification = mode.mayStartVerification,
 			) {
-				loadPageAttempt(page, progress, isPrefetch, skipCache)
+				loadPageAttempt(page, progress, isPrefetch, mode.skipCache(attempt++))
 			}
 		}
 		return if (page.source.isOniSaga()) {
@@ -427,7 +432,14 @@ class PageLoader @Inject constructor(
 						}
 					}
 					val repo = getRepository(page.source)
-					val response = repo.getImageStream(pageUrl, page) ?: run {
+					val response = try {
+						repo.getImageStream(pageUrl, page)
+					} catch (e: CloudFlareProtectedException) {
+						// An ordinary WebView can already display some direct image documents.
+						// Keep the original error and normal verification UI for everything else.
+						if (e.url != pageUrl) throw e
+						return@fetch readerImageClient.load(pageUrl) ?: throw e
+					} ?: run {
 						val imageHeaders = repo.getImageRequestHeaders(pageUrl, page)
 						val request = createPageRequest(pageUrl, page.source, imageHeaders)
 						imageProxyInterceptor.interceptPageRequest(request, okHttp)

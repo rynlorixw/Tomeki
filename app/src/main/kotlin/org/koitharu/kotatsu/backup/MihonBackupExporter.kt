@@ -11,6 +11,7 @@ import kotlinx.serialization.protobuf.ProtoBuf
 import okio.buffer
 import okio.gzip
 import okio.sink
+import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.backup.model.MihonBackup
 import org.koitharu.kotatsu.backup.model.MihonBackupCategory
 import org.koitharu.kotatsu.backup.model.MihonBackupChapter
@@ -49,22 +50,26 @@ class MihonBackupExporter @Inject constructor(
 		val skippedCount: Int,
 	)
 
-	suspend fun exportProtoBytes(): ByteArray = withContext(Dispatchers.IO) {
-		val (backup, _) = buildBackup()
-		ProtoBuf.encodeToByteArray(MihonBackup.serializer(), backup)
+	data class ProtoExport(val bytes: ByteArray, val report: Report)
+
+	suspend fun exportProto(previous: MihonBackup? = null): ProtoExport = withContext(Dispatchers.IO) {
+		val (current, skipped) = buildBackup()
+		val backup = if (previous == null) current else checkNotNull(preserveRemoteRecords(previous, current)) {
+			context.getString(R.string.syncyomi_missing_records)
+		}
+		ProtoExport(
+			ProtoBuf.encodeToByteArray(MihonBackup.serializer(), backup),
+			Report(exportedCount = backup.backupManga.size, skippedCount = skipped),
+		)
 	}
 
 	suspend fun export(uri: Uri): Report = withContext(Dispatchers.IO) {
-		val (backup, skipped) = buildBackup()
-		val payload = ProtoBuf.encodeToByteArray(MihonBackup.serializer(), backup)
+		val export = exportProto()
 		val output = context.contentResolver.openOutputStream(uri) ?: throw IOException("Cannot open $uri")
 		output.use { stream ->
-			stream.sink().gzip().buffer().use { it.write(payload) }
+			stream.sink().gzip().buffer().use { it.write(export.bytes) }
 		}
-		Report(
-			exportedCount = backup.backupManga.size,
-			skippedCount = skipped,
-		)
+		export.report
 	}
 
 	private suspend fun buildBackup(): Pair<MihonBackup, Int> {
@@ -192,4 +197,46 @@ class MihonBackupExporter @Inject constructor(
 			SimpleDateFormat("yyyyMMdd-HHmm", Locale.ROOT).format(Date()) +
 			".tachibk"
 	}
+}
+
+/**
+ * v1 replaces a whole backup. Keep remote-only settings, tracker links, notes, bookmarks and
+ * older history, and refuse to overwrite if even one remote title is absent from the export.
+ */
+internal fun preserveRemoteRecords(previous: MihonBackup, current: MihonBackup): MihonBackup? {
+	val remote = previous.backupManga.associateBy { it.source to it.url }
+	if (remote.size != previous.backupManga.size) return null
+	val exported = current.backupManga.mapTo(HashSet()) { it.source to it.url }
+	if (!exported.containsAll(remote.keys)) return null
+	val titles = current.backupManga.map { local ->
+		val original = remote[local.source to local.url] ?: return@map local
+		val chapters = original.chapters.associateByTo(LinkedHashMap()) { it.url }
+		for (chapter in local.chapters) {
+			val old = chapters[chapter.url]
+			chapters[chapter.url] = old?.copy(
+				read = old.read || chapter.read,
+				lastPageRead = if (chapter.lastModifiedAt > old.lastModifiedAt) chapter.lastPageRead else old.lastPageRead,
+				lastModifiedAt = maxOf(old.lastModifiedAt, chapter.lastModifiedAt),
+			) ?: chapter
+		}
+		val history = original.history.associateByTo(LinkedHashMap()) { it.url }
+		for (entry in local.history) {
+			val old = history[entry.url]
+			if (old == null || entry.lastRead > old.lastRead) {
+				history[entry.url] = old?.copy(lastRead = entry.lastRead) ?: entry
+			}
+		}
+		original.copy(
+			categories = local.categories,
+			favorite = local.favorite,
+			chapters = chapters.values.toList(),
+			history = history.values.toList(),
+			lastModifiedAt = maxOf(local.lastModifiedAt, original.lastModifiedAt),
+		)
+	}
+	return previous.copy(
+		backupManga = titles,
+		backupCategories = current.backupCategories,
+		backupSources = current.backupSources,
+	)
 }

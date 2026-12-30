@@ -1,6 +1,7 @@
 package org.koitharu.kotatsu.reader.domain
 
 import java.io.File
+import java.net.SocketTimeoutException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
@@ -17,6 +18,22 @@ import org.junit.Test
 
 class PageTransfersTest {
 	private val image = File("synthetic.jpg")
+
+	@Test fun timedOutPreloadReleasesReadersToOneSharedAttempt() = runTest {
+		val transfers = PageTransfers { testScheduler.currentTime }
+		launch(start = CoroutineStart.UNDISPATCHED) {
+			val error = runCatching {
+				transfers.fetch("a", speculative = true) { delay(100); throw SocketTimeoutException() }
+			}.exceptionOrNull()
+			assertTrue(error is SocketTimeoutException)
+		}
+		var attempts = 0
+		val readers = List(3) {
+			async { transfers.fetch("a") { attempts++; delay(10); image } }
+		}
+		readers.forEach { assertEquals(image, it.await()) }
+		assertEquals(1, attempts)
+	}
 
 	@Test fun activeSlowTransferSurvivesAndIsShared() = runTest {
 		val transfers = PageTransfers { testScheduler.currentTime }

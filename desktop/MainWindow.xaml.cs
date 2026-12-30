@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     List<Book> visible=[], results=[];
     readonly Dictionary<Book,string> index=new();
     HashSet<Book> duplicates=[];
+    bool unreadOnly,downloadedOnly;
     string view="Library",group="",status="All",source="",tag="",kind="";
     static readonly string[] Sorts=["Recent activity","Recently added","Title A–Z","Last read","Rating"];
     readonly DispatcherTimer debounce=new(){Interval=TimeSpan.FromMilliseconds(85)};
@@ -72,7 +73,7 @@ public partial class MainWindow : Window
     {
         index.Clear();
         visible=books.Where(b=>b.InLibrary&&!prefs.Hidden.Contains(b.TypeName)).ToList();
-        foreach(var b in visible)index[b]=string.Join(' ',b.Title,b.Artist,b.Tags,b.Category,b.Source,b.Link,b.Id,b.Note);
+        foreach(var b in visible)index[b]=ShelfQuery.Text(b);
         duplicates=visible.SelectMany(b=>Catalog.Keys(b).Select(k=>(k,b))).GroupBy(x=>x.k).Where(g=>g.Count()>1).SelectMany(g=>g.Select(x=>x.b)).ToHashSet();
         Navigate();Refresh();
     }
@@ -107,7 +108,7 @@ public partial class MainWindow : Window
     }
     void Go(string next,string category="")
     {
-        view=next;group=category;status="All";source=kind=tag=Search.Text="";
+        view=next;group=category;status="All";source=kind=tag=Search.Text="";unreadOnly=downloadedOnly=false;
         Navigate();Refresh();
     }
     void Refresh()
@@ -118,29 +119,20 @@ public partial class MainWindow : Window
             "Favorites"=>visible.Where(x=>x.Favorite),
             "Collection"=>visible.Where(x=>x.Collections.Contains(group,StringComparer.OrdinalIgnoreCase)),
             "Duplicates"=>duplicates,
-            "Missing links"=>visible.Where(x=>!IsWeb(x.Link)),
+            "Missing links"=>visible.Where(x=>!x.Offline&&!IsWeb(x.Link)),
             _=>visible
         };
-        if(status!="All")items=items.Where(x=>x.Status==status);
-        if(kind!="")items=items.Where(x=>x.TypeName==kind);
-        if(source!="")items=items.Where(x=>x.Source==source);
-        if(tag!="")items=items.Where(x=>Split(x.Tags).Contains(tag,StringComparer.OrdinalIgnoreCase));
-        if(terms.Length>0)items=items.Where(x=>terms.All(s=>index[x].Contains(s,StringComparison.OrdinalIgnoreCase)));
+        var candidates=ShelfQuery.Filter(items,status,kind,source,tag,unreadOnly,downloadedOnly);
         var previous=results;
-        results=(prefs.Sort switch {
-            "Title A–Z"=>items.OrderBy(x=>x.Title,StringComparer.CurrentCultureIgnoreCase),
-            "Recently added"=>items.OrderByDescending(x=>x.Added),
-            "Last read"=>items.OrderByDescending(x=>x.Read),
-            "Rating"=>items.OrderByDescending(x=>x.Rating),
-            _=>items.OrderByDescending(x=>x.Recent)
-        }).ToList();
+        results=ShelfQuery.Search(candidates,index,terms,prefs.Sort);
         Heading.Text=group==""?view:group;
         Count.Text=results.Count.ToString("N0")+" titles";
         Order.Content=prefs.Sort+"  ⌄";
-        int count=new[]{tag,source,kind}.Count(x=>x!="");
+        int count=new[]{tag,source,kind}.Count(x=>x!="")+(unreadOnly?1:0)+(downloadedOnly?1:0);
         FilterText.Text=count>0?$"Filter · {count}":"Filter";
         Filter.Foreground=count>0?Accent:Muted;
         Empty.Visibility=Show(results.Count==0);
+        Suggestions.Children.Clear();
         if(results.Count==0){
             bool first=visible.Count==0&&!books.Any(b=>b.InLibrary);
             EmptyImport.Visibility=Show(first);
@@ -151,6 +143,15 @@ public partial class MainWindow : Window
                 "Missing links"=>"All titles have links",
                 _=>"No titles here"
             };
+            if(terms.Length>0){
+                foreach(var title in SearchSuggestions.Suggest(Search.Text,candidates.Select(b=>b.Title))){
+                    var button=new Button{Margin=new Thickness(0,6,0,0),ToolTip=title,
+                        Content=new TextBlock{Text="Try “"+title+"”",TextTrimming=TextTrimming.CharacterEllipsis}};
+                    AutomationProperties.SetName(button,"Search for "+title);
+                    button.Click+=(_,_)=>{Search.Text=title;Search.Focus();Search.SelectAll();Refresh();};
+                    Suggestions.Children.Add(button);
+                }
+            }
         }
         if(drawnStatus!=status)BuildTabs();
         if(previous.SequenceEqual(results)&&Shelf.ItemsSource!=null)return;
@@ -229,7 +230,7 @@ public partial class MainWindow : Window
         LayoutBooks(true,anchor);
     }
     void ToggleRail(object s,RoutedEventArgs e){prefs.SidebarHidden=!prefs.SidebarHidden;Navigate();}
-    bool Filtering=>status!="All"||source!=""||kind!=""||tag!=""||!string.IsNullOrWhiteSpace(Search.Text);
+    bool Filtering=>status!="All"||source!=""||kind!=""||tag!=""||unreadOnly||downloadedOnly||!string.IsNullOrWhiteSpace(Search.Text);
     void Reset(object s,RoutedEventArgs e)
     {
         if(visible.Count==0){if(books.Any(b=>b.InLibrary))Settings();else Editor(null);}
@@ -296,7 +297,7 @@ public partial class MainWindow : Window
     void Options(object s,RoutedEventArgs e)
     {
         var b=Target(s);
-        Menu((FrameworkElement)s,[("Open in browser",()=>Open(b)),("Edit details    F2",()=>Editor(b)),(b.Favorite?"Remove favorite":"Add to favorites",()=>_ = Favorite(b)),
+        Menu((FrameworkElement)s,[(b.Offline && File.Exists(b.Archive)?"Read comic":"Open in browser",()=>Open(b)),("Edit details    F2",()=>Editor(b)),(b.Favorite?"Remove favorite":"Add to favorites",()=>_ = Favorite(b)),
             ("Change status",()=>StatusPick(s,e)),("Copy link",()=>Clipboard.SetText(b.Link)),("Remove from library",()=>Remove(b))]);
     }
     void StatusPick(object s,RoutedEventArgs e)
@@ -361,6 +362,18 @@ public partial class MainWindow : Window
     void Launch(object s,RoutedEventArgs e)=>Try(()=>Open(Target(s)));
     void Open(Book b)
     {
+        if(b.Offline && File.Exists(b.Archive)){
+            if(busy)return;
+            var reader=new ComicReader(this,b);
+            reader.ShowDialog();
+            if(reader.LastViewed is int page && (b.Read==0 || page!=b.Page))
+                Modify(b,x=>{
+                    x.Page=page;
+                    x.Progress=(double)(page+1)/x.Pages;
+                    x.Read=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                });
+            return;
+        }
         if(!IsWeb(b.Link)){Editor(b);Error.Text="Add a web address first.";return;}
         Process.Start(BrowserLaunch(prefs.Browser,b.Link));
     }
@@ -403,12 +416,19 @@ public partial class MainWindow : Window
     void Label(string text)=>Put(new TextBlock{Text=text,TextWrapping=TextWrapping.Wrap,Foreground=Muted,Margin=new Thickness(0,10,0,5),FontSize=13});
     TextBox Input(string label,string text){Label(label);var input=Put(new TextBox{Text=text,Height=40});AutomationProperties.SetName(input,label);return input;}
     CheckBox Toggle(string title,bool value)=>Put(new CheckBox{Content=title,IsChecked=value});
-    Button Choice(string label,string active,IEnumerable<string> choices)
+    static void SetChoice(Button button,string label,string value)
+    {
+        button.Tag=value;
+        AutomationProperties.SetName(button,label+", "+value);
+        button.Content=new TextBlock{Text="⌄    "+value,TextTrimming=TextTrimming.CharacterEllipsis};
+    }
+    Button Choice(string label,string active,IEnumerable<string> choices,Action? picked=null)
     {
         Label(label);
         var button=Put(new Button{HorizontalContentAlignment=HorizontalAlignment.Left});
-        void Set(string x){button.Tag=x;AutomationProperties.SetName(button,label+", "+x);button.Content=new TextBlock{Text="⌄    "+x,TextTrimming=TextTrimming.CharacterEllipsis};}
-        Set(active);button.Click+=(_,_)=>Pick(button,choices,(string)button.Tag,Set);return button;
+        SetChoice(button,label,active);
+        button.Click+=(_,_)=>Pick(button,choices,(string)button.Tag,x=>{SetChoice(button,label,x);picked?.Invoke();});
+        return button;
     }
     void Filters(object s,RoutedEventArgs e)
     {
@@ -417,10 +437,13 @@ public partial class MainWindow : Window
         var site=OptionsFor("Source",source,visible.Select(b=>b.Source));
         var type=OptionsFor("Type",kind,visible.Select(b=>b.TypeName));
         var tags=OptionsFor("Tag",tag,visible.SelectMany(b=>Split(b.Tags)));
+        var unread=Toggle("Unread only",unreadOnly);
+        var downloaded=Toggle("Downloaded only",downloadedOnly);
         Label(" ");var clear=Put(new Button{Content="Clear filters"});
-        clear.Click+=(_,_)=>{kind=source=tag="";Dismiss(s,e);Refresh();};
+        clear.Click+=(_,_)=>{kind=source=tag="";unreadOnly=downloadedOnly=false;Dismiss(s,e);Refresh();};
         static string Value(Button b)=>(string)b.Tag=="Any"?"":(string)b.Tag;
-        apply=()=>{source=Value(site);kind=Value(type);tag=Value(tags);Refresh();};
+        apply=()=>{source=Value(site);kind=Value(type);tag=Value(tags);
+            unreadOnly=unread.IsChecked==true;downloadedOnly=downloaded.IsChecked==true;Refresh();};
     }
     void Settings()
     {
@@ -472,17 +495,33 @@ public partial class MainWindow : Window
     void Add(object s,RoutedEventArgs e)=>Editor(null);
     void Editor(Book? existing,string url="")
     {
-        var b=existing==null?new Book{Id=Catalog.NewId(),InLibrary=true,Added=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),Status="Plan to read",Link=url,Category=group,Kind=Preferences.Types.FirstOrDefault(t=>!prefs.Hidden.Contains(t))??"Manga"}:Catalog.Copy(existing);
+        var initial=existing??new Book{Id=Catalog.NewId(),InLibrary=true,Added=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),Status="Plan to read",Category=group,Kind=Preferences.Types.FirstOrDefault(t=>!prefs.Hidden.Contains(t))??"Manga"};
         PanelFor(existing==null?"Add title":"Edit details",existing==null?"Add to library":"Save changes");
-        var title=Input("Title",b.Title);
-        var link=Input("Website URL",b.Link);
-        var artist=Input("Artist or author",b.Artist);
-        var state=Choice("Reading status",b.Status,Store.Statuses);
-        var favorite=Toggle("Favorite",b.Favorite);
-        var series=Choice("Type",b.TypeName,Preferences.Types);
-        var category=Input("Collections · comma separated",string.Join(", ",b.Collections));
-        var tags=Input("Tags · comma separated",b.Tags);
-        var cover=Input("Cover URL",b.Cover);
+        var title=Input("Title",initial.Title);
+        var link=Input("Website URL",existing==null?url:initial.Link);
+        var artist=Input("Artist or author",initial.Artist);
+        var state=Choice("Reading status",initial.Status,Store.Statuses);
+        var initialChapter=initial.LastChapter>0?initial.LastChapter.ToString(CultureInfo.InvariantCulture):"";
+        var tracker=Input("Tracked chapter · whole number",initialChapter);
+        var initialPage=((long)initial.Page+1).ToString(CultureInfo.InvariantCulture);
+        var page=initial.AndroidPosition is {ChapterId:not 0} && !initial.Offline?Input("Resume page in the imported chapter",initialPage):null;
+        if(page!=null)Label("Changing the tracked number does not change the chapter you resume on Android.");
+        var favorite=Toggle("Favorite",initial.Favorite);
+        bool pickedType=false;
+        var series=Choice("Type",initial.TypeName,Preferences.Types,()=>pickedType=true);
+        var category=Input("Collections · comma separated",string.Join(", ",initial.Collections));
+        var tags=Input("Tags · comma separated",initial.Tags);
+        if(existing==null){
+            void SuggestType(){
+                if(pickedType)return;
+                var suggested=Book.SuggestedType("",link.Text.Trim(),tags.Text) ?? initial.TypeName;
+                if(suggested!=(string)series.Tag)SetChoice(series,"Type",suggested);
+            }
+            link.TextChanged+=(_,_)=>SuggestType();
+            tags.TextChanged+=(_,_)=>SuggestType();
+            SuggestType();
+        }
+        var cover=Input("Cover URL",initial.Cover);
         byte[]? image=null;
         Label("Use an HTTPS image from a supported source, or choose a cover from your PC.");
         var preview=Put(new Image{Height=108,Visibility=Visibility.Collapsed,Margin=new Thickness(0,4,0,4)});
@@ -493,22 +532,31 @@ public partial class MainWindow : Window
             if(new FileInfo(open.FileName).Length>10*1024*1024)throw new InvalidDataException("Choose an image smaller than 10 MiB.");
             var bytes=File.ReadAllBytes(open.FileName);
             preview.Source=Images.Decode(bytes,288);preview.Visibility=Visibility.Visible;
-            cover.Text=b.Cover;cover.IsReadOnly=true;
+            cover.Text=initial.Cover;cover.IsReadOnly=true;
             image=bytes;browse.Content=Path.GetFileName(open.FileName);
         });
-        var rating=Choice("Rating",b.Rating.ToString(),Enumerable.Range(0,11).Select(i=>i.ToString()));
-        var started=Input("Started · YYYY-MM-DD",b.Started);
-        var finished=Input("Finished · YYYY-MM-DD",b.Finished);
-        var notes=Input("Notes",b.Note??"");
+        var rating=Choice("Rating",initial.Rating.ToString(),Enumerable.Range(0,11).Select(i=>i.ToString()));
+        var started=Input("Started · YYYY-MM-DD",initial.Started);
+        var finished=Input("Finished · YYYY-MM-DD",initial.Finished);
+        var notes=Input("Notes",initial.Note??"");
         title.Focus();
         apply=()=>{
             var address=link.Text.Trim();
-            if(title.Text.Trim()=="" || (address!=""&&address!=b.Link&&!IsWeb(address)))throw new InvalidDataException("Enter a title and use HTTP or HTTPS for the link.");
+            if(title.Text.Trim()=="" || (address!=""&&address!=initial.Link&&!IsWeb(address)))throw new InvalidDataException("Enter a title and use HTTP or HTTPS for the link.");
             foreach(var date in new[]{started.Text,finished.Text})if(date!=""&&!DateOnly.TryParseExact(date,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))throw new InvalidDataException("Use YYYY-MM-DD or leave dates blank.");
             if(started.Text!=""&&finished.Text!=""&&string.CompareOrdinal(started.Text,finished.Text)>0)
                 throw new InvalidDataException("The finish date cannot be earlier than the start date.");
-            if(address!=b.Link){b.Site=address==""?"PC":new Uri(address).Host;b.DerivedLink=false;}
-            b.Title=title.Text.Trim();b.Link=address;b.Artist=artist.Text.Trim();b.Status=(string)state.Tag;b.Favorite=favorite.IsChecked==true;b.Kind=(string)series.Tag;
+            static int? EditedNumber(string? value,string original){
+                if(value==null||value.Trim()==original)return null;
+                if(!int.TryParse(value,NumberStyles.Integer,CultureInfo.InvariantCulture,out var number)||number<=0)
+                    throw new InvalidDataException("Enter a positive whole number for the chapter or page.");
+                return number;
+            }
+            int? newChapter=EditedNumber(tracker.Text,initialChapter),newPage=EditedNumber(page?.Text,initialPage);
+            if(newPage!=null && address!=existing?.Link)
+                throw new InvalidDataException("Keep the original website link when editing the Android resume page.");
+            var b=Catalog.EditLink(initial,address);
+            b.Title=title.Text.Trim();b.Artist=artist.Text.Trim();b.Status=(string)state.Tag;b.Favorite=favorite.IsChecked==true;b.Kind=(string)series.Tag;
             if(category.Text!=string.Join(", ",b.Collections)){b.Groups=Split(category.Text).ToList();b.Category=string.Join(", ",b.Groups);}
             b.Tags=tags.Text.Trim();b.Note=notes.Text;b.Started=started.Text;b.Finished=finished.Text;b.Rating=int.Parse((string)rating.Tag);
             var old=existing!=null&&existing.Link==address?null:books.FirstOrDefault(x=>x!=existing&&x.ParentId==null&&Catalog.Same(x,b));
@@ -524,6 +572,7 @@ public partial class MainWindow : Window
                 throw new InvalidDataException("Unsupported cover address. Use an HTTPS image from ToonGod, Toonily or NHentai, or choose a cover from your PC.");
             }
             b.Cover=newCover;
+            Catalog.EditProgress(b,newChapter,newPage);
             var backup=b.CoverFile+"."+Guid.NewGuid().ToString("N")+".previous";
             if(changed||image!=null){
                 Images.Reset();
@@ -541,7 +590,8 @@ public partial class MainWindow : Window
         };
     }
     void FileMenu(object s,RoutedEventArgs e)=>Menu((FrameworkElement)s,[
-        ("Find duplicates",()=>Go("Duplicates")),("Missing links",()=>Go("Missing links")),("Import library…",()=>Import(null,false)),("Export library…",()=>Export(false)),
+        ("Find duplicates",()=>Go("Duplicates")),("Missing links",()=>Go("Missing links")),("Import CBZ…",()=>ImportComic(null)),
+        ("Import library…",()=>Import(null,false)),("Export library…",()=>Export(false)),
         ("Back up library…",()=>Export(true)),("Restore backup…",()=>Import(null,true)),("Settings",Settings)]);
     async Task Run(Func<Task> task,bool quick=false)
     {
@@ -556,11 +606,38 @@ public partial class MainWindow : Window
     {
         var save=new SaveFileDialog{FileName=desktop?"Tomeki Desktop":"Tomeki Library",Filter=desktop?"Desktop backup|*.tomeki":"Tomeki Mobile|*.bak|Library JSON|*.json"};
         if(save.ShowDialog(this)!=true)return;
-        if(prefs.Hidden.Count>0&&!Confirm("This file will include hidden library types. Keep it private. Continue?"))return;
-        if(!desktop&&Catalog.HasOriginal&&save.FilterIndex==1&&!Confirm("Include preserved Android backup sections? These may contain private settings and community identity. Choose No to export only library records.")){
-            await Run(()=>Task.Run(()=>Catalog.Export(save.FileName,books,false,false)));return;
+        if(!Catalog.MatchesFormat(save.FileName,desktop,save.FilterIndex)){
+            MessageBox.Show(this,"The file extension must match the selected format. Choose .bak for Android, .json for JSON, or .tomeki for a desktop backup.","Tomeki");
+            return;
         }
-        await Run(()=>Task.Run(()=>Catalog.Export(save.FileName,books,desktop,true)));
+        if(prefs.Hidden.Count>0&&!Confirm("This file will include hidden library types. Keep it private. Continue?"))return;
+        if(desktop && Catalog.HasOriginal && !Confirm("A full desktop backup also includes original Android backups, which may contain private settings and community identity. Include them and continue?"))return;
+        bool preserve=desktop;
+        if(!desktop&&Catalog.HasOriginal&&save.FilterIndex==1){
+            var consent=MessageBox.Show(this,"Include preserved Android backup sections? These may contain private settings and community identity. Choose No to export only library records.",
+                "Tomeki",MessageBoxButton.YesNoCancel,MessageBoxImage.Question,MessageBoxResult.No);
+            if(consent==MessageBoxResult.Cancel)return;
+            preserve=consent==MessageBoxResult.Yes;
+        }
+        await Run(()=>Task.Run(()=>Catalog.Export(save.FileName,books,desktop,preserve)));
+    }
+    async void ImportComic(string? path)
+    {
+        if(path==null){
+            var open=new OpenFileDialog{Filter="Comic book archive|*.cbz"};
+            if(open.ShowDialog(this)!=true)return;
+            path=open.FileName;
+        }
+        await Run(async()=>{
+            var added=await Task.Run(()=>ComicMetadata.Import(path,books));
+            try{
+                if(!Confirm($"Add “{added.Title}” with {added.Pages} pages to your library?"))return;
+                Commit([..books,added]);
+                Go("Library");
+            }finally{
+                if(!books.Contains(added))ComicMetadata.Rollback(added);
+            }
+        });
     }
     async void Import(string? path,bool replace)
     {
@@ -570,21 +647,73 @@ public partial class MainWindow : Window
             path=open.FileName;
         }
         Catalog.Batch? batch=null;
-        await Run(async()=>batch=await Task.Run(()=>Catalog.Read(path,books,replace)));
+        await Run(async()=>batch=await Task.Run(()=>Catalog.Read(path,books,replace,prefs.Hidden)));
         if(batch==null)return;
         var data=batch;
+        if(data.Conflicts.Count>0){ReviewProgress(data);return;}
         if(data.NoChanges){MessageBox.Show(this,data.Message,"Tomeki");return;}
         if(!Confirm(data.Message))return;
+        SaveImport(data);
+    }
+    async void SaveImport(Catalog.Batch data)
+    {
         await Run(async()=>{
             Images.Reset();
             await Task.Run(()=>data.Save(books));
             Images.Reset();books=Store.Load();Reindex();Go("Library");
         });
     }
+    void ReviewProgress(Catalog.Batch data)
+    {
+        PanelFor("Review progress","Apply import");
+        Label(data.Message);
+        Label("Select the Android updates you want. Unchecked titles keep their PC progress. A recovery copy is saved before changes.");
+        var chosen=new HashSet<long>();
+        var count=Put(new TextBlock{Foreground=Accent,Margin=new Thickness(0,8,0,8)});
+        void UpdateCount()=>count.Text=$"{chosen.Count} of {data.Conflicts.Count} updates selected";
+        const int pageSize=20;
+        int offset=0;
+        var rows=Put(new StackPanel());
+        var nav=Put(new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,12,0,0)});
+        var previous=new Button{Content="Previous"};
+        var next=new Button{Content="Next",Margin=new Thickness(8,0,0,0)};
+        nav.Children.Add(previous);nav.Children.Add(next);
+        void ShowPage()
+        {
+            rows.Children.Clear();
+            foreach(var change in data.Conflicts.Skip(offset).Take(pageSize)){
+                var id=change.Local.Id;
+                var update=new CheckBox{IsChecked=chosen.Contains(id),ToolTip=change.Local.Title,
+                    Content=new TextBlock{Text=change.Local.Title,TextTrimming=TextTrimming.CharacterEllipsis}};
+                AutomationProperties.SetName(update,"Use Android progress for "+change.Local.Title);
+                AutomationProperties.SetHelpText(update,change.Summary);
+                update.Checked+=(_,_)=>{chosen.Add(id);UpdateCount();};
+                update.Unchecked+=(_,_)=>{chosen.Remove(id);UpdateCount();};
+                rows.Children.Add(update);
+                rows.Children.Add(new TextBlock{Text=change.Summary,TextWrapping=TextWrapping.Wrap,Foreground=Muted,
+                    FontSize=13,Margin=new Thickness(2,0,0,10)});
+            }
+            previous.IsEnabled=offset>0;
+            next.IsEnabled=offset+pageSize<data.Conflicts.Count;
+            nav.Visibility=Show(data.Conflicts.Count>pageSize);
+            PanelScroll.ScrollToTop();
+            UpdateCount();
+        }
+        previous.Click+=(_,_)=>{offset-=pageSize;ShowPage();};
+        next.Click+=(_,_)=>{offset+=pageSize;ShowPage();};
+        ShowPage();
+        apply=()=>{
+            var resolved=data.ResolveProgress(chosen);
+            if(!resolved.NoChanges)SaveImport(resolved);
+        };
+    }
     void DropFile(object s,DragEventArgs e)
     {
         if(apply!=null||busy)return;
-        if(e.Data.GetData(DataFormats.FileDrop) is string[] {Length:1} files)Import(files[0],false);
+        if(e.Data.GetData(DataFormats.FileDrop) is string[] {Length:1} files){
+            if(Path.GetExtension(files[0]).Equals(".cbz",StringComparison.OrdinalIgnoreCase))ImportComic(files[0]);
+            else Import(files[0],false);
+        }
         else if(e.Data.GetData(DataFormats.Text) is string link&&IsWeb(link))Editor(null,link);
     }
     void Keys(object s,KeyEventArgs e)

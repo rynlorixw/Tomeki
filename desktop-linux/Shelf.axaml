@@ -1,0 +1,105 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ x:Class="Tomeki.Shelf" Title="Tomeki" Width="1120" Height="744" MinWidth="850" MinHeight="580"
+ FontFamily="avares://Avalonia.Fonts.Inter/Assets#Inter" FontSize="14"
+ Background="#151419" Foreground="#F8F3F2" WindowStartupLocation="CenterScreen">
+ <Window.Styles>
+  <Style Selector="Button">
+   <Setter Property="Padding" Value="16,10"/><Setter Property="CornerRadius" Value="9"/>
+   <Setter Property="Background" Value="#2D2934"/><Setter Property="Cursor" Value="Hand"/>
+  </Style>
+  <Style Selector="Button.primary">
+   <Setter Property="Background" Value="#F59BB2"/><Setter Property="Foreground" Value="#341320"/>
+   <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="#B6B3C3"/></Style>
+  <Style Selector="ListBoxItem">
+   <Setter Property="Margin" Value="0,2,6,2"/><Setter Property="CornerRadius" Value="10"/>
+   <Setter Property="Padding" Value="12,10"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+  </Style>
+  <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+   <Setter Property="Background" Value="#402632"/>
+  </Style>
+  <Style Selector="ComboBox"><Setter Property="CornerRadius" Value="8"/><Setter Property="Height" Value="38"/></Style>
+ </Window.Styles>
+ <Grid RowDefinitions="74,*,Auto">
+  <Border BorderBrush="#34303A" BorderThickness="0,0,0,1" Padding="28,0">
+   <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto">
+    <PathIcon Data="M 0,2 L 10,5 L 10,22 L 0,19 Z M 12,5 L 22,2 L 22,19 L 12,22 Z" Width="25" Height="25" Foreground="#F59BB2"/>
+    <TextBlock Grid.Column="1" Margin="11,0,18,0" Text="Tomeki" FontWeight="Bold" FontSize="23" VerticalAlignment="Center"/>
+    <TextBlock Grid.Column="2" Name="FileLabel" Classes="muted" Text="Read-only" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+    <Button Grid.Column="3" Name="CompareButton" Margin="10,0" IsVisible="False" Content="Compare Android" Click="CompareClick"/>
+    <Button Grid.Column="4" Name="OpenButton" Classes="primary" Content="Open file" Click="OpenClick"/>
+   </Grid>
+  </Border>
+  <StackPanel Grid.Row="1" Name="Welcome" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="16">
+   <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="5" Height="90">
+    <Border Width="22" Height="82" VerticalAlignment="Bottom" Background="#F59BB2" CornerRadius="4"><Border Margin="4,11" Height="3" Background="#762E46" VerticalAlignment="Top"/></Border>
+    <Border Width="27" Height="68" VerticalAlignment="Bottom" Background="#B6B3E0" CornerRadius="4"><Border Margin="4,10" Height="12" Background="#665F95" VerticalAlignment="Bottom"/></Border>
+    <Border Width="20" Height="76" VerticalAlignment="Bottom" Background="#EAB085" CornerRadius="4" Margin="11,0" RenderTransform="rotate(-16deg)"><Border Margin="4,10" Height="4" Background="#88543D" VerticalAlignment="Top"/></Border>
+   </StackPanel>
+   <TextBlock Text="Open your library" FontWeight="SemiBold" FontSize="29" HorizontalAlignment="Center"/>
+   <TextBlock Classes="muted" Text="Choose a desktop library, an Android backup or a CBZ comic.&#10;Your original files stay unchanged." TextAlignment="Center" LineHeight="23"/>
+   <Button Margin="0,8" Content="Browse files…" Click="OpenClick" HorizontalAlignment="Center"/>
+  </StackPanel>
+  <Grid Grid.Row="1" Name="Workspace" ColumnDefinitions="*,316" IsVisible="False">
+   <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="28,24,18,18">
+    <Grid ColumnDefinitions="*,Auto">
+     <StackPanel Orientation="Horizontal" Spacing="12">
+      <TextBlock Text="Library" FontSize="27" FontWeight="SemiBold"/>
+      <TextBlock Name="CountLabel" Classes="muted" VerticalAlignment="Center"/>
+     </StackPanel>
+     <ComboBox Grid.Column="1" Name="Sort" Width="177" AutomationProperties.Name="Sort titles"/>
+    </Grid>
+    <TextBox Grid.Row="1" Name="Search" Watermark="Search titles, authors, tags or sources" Padding="13,10" CornerRadius="10" Margin="0,18,0,12" MaxLength="256" AutomationProperties.Name="Search library"/>
+    <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,*" Margin="0,0,0,12">
+     <ComboBox Name="StatusFilter" Width="146" AutomationProperties.Name="Reading status"/>
+     <ComboBox Grid.Column="1" Name="ViewFilter" Width="145" Margin="10,0" AutomationProperties.Name="Shelf"/>
+     <Button Grid.Column="2" Content="Reset" HorizontalAlignment="Right" Click="ResetClick" Background="Transparent" Foreground="#F59BB2"/>
+    </Grid>
+    <ListBox Grid.Row="3" Name="Titles" Background="Transparent" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Titles">
+     <ListBox.ItemTemplate>
+      <DataTemplate>
+       <Grid ColumnDefinitions="46,*,Auto">
+        <Border Background="{Binding Tint}" Height="58" CornerRadius="6">
+         <TextBlock Text="{Binding Initial}" FontSize="25" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+        <StackPanel Grid.Column="1" Spacing="5" Margin="14,0,12,0" VerticalAlignment="Center">
+         <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" FontSize="16" FontWeight="SemiBold"/>
+         <TextBlock Text="{Binding Subtitle}" TextTrimming="CharacterEllipsis" Classes="muted" FontSize="13"/>
+        </StackPanel>
+        <TextBlock Grid.Column="2" MaxWidth="118" Text="{Binding Caption}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="#E6C6D1" FontSize="13"/>
+       </Grid>
+      </DataTemplate>
+     </ListBox.ItemTemplate>
+    </ListBox>
+    <StackPanel Name="Empty" Grid.Row="3" IsVisible="False" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12">
+     <TextBlock Name="EmptyLabel" Text="No matching titles" FontSize="19" HorizontalAlignment="Center"/>
+     <StackPanel Name="Suggestions" Spacing="5" HorizontalAlignment="Center"/>
+    </StackPanel>
+   </Grid>
+   <Border Grid.Column="1" Background="#1F1D25" BorderBrush="#34303A" BorderThickness="1,0,0,0">
+    <ScrollViewer>
+     <StackPanel Name="Details" Margin="24,26" Spacing="13">
+      <Border Name="Cover" Height="220" Width="158" CornerRadius="10" HorizontalAlignment="Center" ClipToBounds="True" Margin="0,0,0,8">
+       <Grid>
+        <TextBlock Name="Initial" VerticalAlignment="Center" HorizontalAlignment="Center" FontSize="72" FontWeight="Bold"/>
+        <Image Name="Artwork" Stretch="UniformToFill"/>
+       </Grid>
+      </Border>
+      <TextBlock Name="BookTitle" FontSize="21" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="4" TextTrimming="CharacterEllipsis"/>
+      <TextBlock Name="Byline" Classes="muted" TextWrapping="Wrap"/>
+      <Border Height="1" Background="#393440" Margin="0,4"/>
+      <TextBlock Name="Reading" Foreground="#F59BB2" FontWeight="SemiBold" TextWrapping="Wrap"/>
+      <TextBlock Name="LastRead" Classes="muted" TextWrapping="Wrap"/>
+      <TextBlock Name="Tags" TextWrapping="Wrap" Classes="muted"/>
+      <TextBlock Name="Difference" TextWrapping="Wrap" Foreground="#EBC6CF"/>
+      <Button Name="Launch" Content="Open source" Click="LaunchClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+     </StackPanel>
+    </ScrollViewer>
+   </Border>
+  </Grid>
+  <Border Grid.Row="2" Name="Notice" IsVisible="False" Background="#382730" Padding="28,12">
+   <TextBlock Name="Message" TextWrapping="Wrap" Foreground="#FFCCDA"/>
+  </Border>
+ </Grid>
+</Window>

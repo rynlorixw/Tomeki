@@ -25,7 +25,7 @@ internal fun readingLabel(raw: String?): String? = when (raw?.lowercase(Locale.R
     "plan_to_read", "planned", "planning" -> "Plan to read"
     "completed" -> "Completed"
     "on_hold", "paused" -> "On hold"
-    "rereading", "repeating", "rewatching" -> "Re-reading"
+    "rereading", "re_reading", "repeating", "rewatching" -> "Re-reading"
     "dropped" -> "Dropped"
     else -> null
 }

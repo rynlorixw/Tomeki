@@ -330,6 +330,7 @@
     <ListBox Grid.Row="3" x:Name="Shelf" SizeChanged="ResizeShelf"/>
     <StackPanel Grid.Row="3" x:Name="Empty" HorizontalAlignment="Center" VerticalAlignment="Center">
      <TextBlock x:Name="EmptyText" Text="No matches" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+     <StackPanel x:Name="Suggestions" HorizontalAlignment="Center" MaxWidth="380"/>
      <StackPanel HorizontalAlignment="Center" Orientation="Horizontal">
       <Button x:Name="EmptyAction" Style="{StaticResource Action}" Click="Reset" Margin="5,14"/>
       <Button x:Name="EmptyImport" Content="Import library…" Click="ImportFirst" Margin="5,14"/>

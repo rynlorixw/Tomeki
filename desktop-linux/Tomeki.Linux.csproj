@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AvaloniaVersion>11.3.24</AvaloniaVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.23" />
+    <Compile Include="../desktop/Library.cs;../desktop/Catalog.cs;../desktop/CatalogPreferences.cs;../desktop/SearchSuggestions.cs;../desktop/ShelfQuery.cs;../desktop/ComicMetadata.cs" />
+  </ItemGroup>
+</Project>

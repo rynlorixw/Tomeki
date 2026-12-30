@@ -36,13 +36,13 @@ Install the [.NET 9 Desktop Runtime](https://dotnet.microsoft.com/en-us/download
 
 <p align="center"><img src="docs/readme/divider.svg" width="184" alt=""></p>
 
-## New in Android 2.6.0
+## Changes in the source tree
 
-- **Find a series by length.** Set a chapter range, exclude genres and save the combination for later. You can include books whose chapter counts are still unknown.
-- **Correct your place.** Open a title’s reading log to edit the chapter, status, dates and rating. Changing the chapter starts it on page one. Other edits keep your place.
-- **See why updates stopped.** Open **Activity → Chapter checks** to see which titles need attention and retry a source when it’s ready.
-- **Keep downloads moving.** Interrupted images can resume partway through when the server supports it. A countdown shows when a rate-limited download will retry.
-- **Match the cover.** Turn on **Settings → Appearance → Cover accents** to use a color from the cover on title details.
+- **Android downloads** space out requests from concurrent workers when Download slowdown is on. Opening a page can recover from a timed-out preload.
+- **Library filters** include older source variants. Clearing reading history removes the title from Completed in the reading progress filters.
+- **Shelves** recognize adult manhwa from ToonTop and Revival Scans while preserving manual desktop choices.
+- **Windows** respects server wait times for covers, keeps imported reading positions after a failed edit, and clears old completion percentages when you correct the resume page.
+- **Backup transfers** let you review progress changes before applying them. Windows also supports local CBZ files.
 
 ## Screenshots
 
@@ -95,7 +95,7 @@ Install the [.NET 9 Desktop Runtime](https://dotnet.microsoft.com/en-us/download
 <td width="50%" valign="top">
 <img src="docs/readme/desktop.svg" width="38" alt="">
 <p><strong>Organize on Windows</strong></p>
-<p>Use <kbd>Ctrl</kbd> + <kbd>F</kbd> to find an artist, tag or title. Click a cover to open its website. Click the title underneath to edit the entry.</p>
+<p>Use <kbd>Ctrl</kbd> + <kbd>F</kbd> to find an artist, tag or title. Click a cover to open its website. Select a title and press <kbd>F2</kbd> to edit it.</p>
 </td>
 <td width="50%" valign="top">
 <img src="docs/readme/backup.svg" width="38" alt="">
@@ -131,7 +131,7 @@ Open **Library → ⋮ → Hidden titles**. If a whole group is missing, check *
 <details>
 <summary><strong>What comes with a fresh installation?</strong></summary>
 
-The library starts empty. The downloads contain no personal backups, saved chapters or favorite sites. On Android, open **Settings → About** for the website, privacy notice, credits and licenses.
+Add a title from Browse or import a compatible library. On Android, open **Settings → About** for the website, privacy notice, credits and licenses.
 
 </details>
 
@@ -143,6 +143,7 @@ The library starts empty. The downloads contain no personal backups, saved chapt
 | --- | --- |
 | [Android](app/src/main/kotlin/org/koitharu/kotatsu) | Kotlin and Jetpack Compose screens, library, browser and reader |
 | [Desktop](desktop) | Windows library manager and desktop build instructions |
+| [Linux](desktop-linux) | Read-only shelf, CBZ viewer and build instructions |
 | [Native sources](rust) | Rust workspace and Android JNI integration |
 | [Benchmarks](benchmark) | Android performance tests |
 

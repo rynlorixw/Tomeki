@@ -26,6 +26,28 @@ class SmartDownloadsTest {
         assertEquals(listOf(0, 1, 2, 3), partial().restore())
     }
 
+    @Test fun sweepRetainsRetryableAndRecentlyTouchedChapters() {
+        val orphan = partial()
+        orphan.restore()
+        orphan.store(0, tmp.newFile().apply { writeText("image") }) { true }
+        orphan.partial(1).file.writeText("interrupted")
+        fun pending(title: Long) = PageCheckpoint(tmp.root, title, 2, longArrayOf(10)).let {
+            it.restore()
+            it.partial(0).file.apply { writeText("in progress") }
+        }
+        val retry = pending(-2)
+        val recent = pending(3)
+        val unrelated = tmp.newFolder("download-pages", "unrelated")
+        val future = System.currentTimeMillis() + 49L * 60 * 60 * 1000
+        assertTrue(recent.setLastModified(future))
+        PageCheckpoint.pruneOrphans(tmp.root, setOf(-2L), future)
+        assertFalse(orphan.page(0).exists())
+        assertFalse(orphan.partial(1).file.exists())
+        assertTrue(retry.exists())
+        assertTrue(recent.exists())
+        assertTrue(unrelated.exists())
+    }
+
     @Test fun invalidImageDoesNotCountAsSaved() {
         val pages = partial()
         pages.restore()

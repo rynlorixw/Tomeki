@@ -30,6 +30,7 @@ internal class RestoreReport {
 	var expected = emptyMap<BackupSection, Int>()
 	val applied = mutableMapOf<BackupSection, Int>()
 	var skipped = 0
+	var keptPositions = 0
 	var cancelled = false
 	var error: Throwable? = null
 
@@ -49,8 +50,10 @@ internal class RestoreReport {
 				BackupSection.DISMISSED, BackupSection.HIDDEN_IMAGES -> R.string.tmk_restore_merged
 				else -> R.string.tmk_backup_outcome
 			}
-			add(resources.getString(format, title, applied[section] ?: 0, total))
+			val written = (applied[section] ?: 0) - if (section == BackupSection.HISTORY && section in applied) keptPositions else 0
+			add(resources.getString(format, title, written, total))
 		}
+		if (keptPositions > 0 && BackupSection.HISTORY in applied) add(resources.getString(R.string.tmk_positions_kept, keptPositions))
 		if (skipped > 0) add(resources.getString(R.string.tmk_backup_skipped, skipped))
 		error?.let { add(it.getDisplayMessage(resources)) }
 	}.joinToString("\n")

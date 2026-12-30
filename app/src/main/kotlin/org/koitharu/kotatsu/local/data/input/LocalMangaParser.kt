@@ -35,6 +35,7 @@ import org.koitharu.kotatsu.local.domain.model.LocalManga
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.parsers.model.MangaPage
+import org.koitharu.kotatsu.parsers.model.MangaTag
 import org.koitharu.kotatsu.parsers.util.longHashCode
 import org.koitharu.kotatsu.parsers.util.runCatchingCancellable
 import org.koitharu.kotatsu.parsers.util.toTitleCase
@@ -90,7 +91,8 @@ class LocalMangaParser(private val uri: Uri) {
 					},
 				)
 			} else {
-				val title = rootFile.name.fileNameToTitle()
+				val comic = ComicInfo.read(fileSystem, rootPath)
+				val title = comic?.displayTitle ?: rootFile.name.fileNameToTitle()
 				Manga(
 					id = rootFile.absolutePath.longHashCode(),
 					title = title,
@@ -109,6 +111,7 @@ class LocalMangaParser(private val uri: Uri) {
 								}
 							}.sortedWith(compareBy(AlphanumComparator()) { x -> x.toString() })
 						chapters.mapIndexed { i, p ->
+							val issue = comic?.takeIf { chapters.size == 1 }
 							val s = if (p.root == rootPath.root) {
 								p.relativeTo(rootPath).toString()
 							} else {
@@ -116,9 +119,9 @@ class LocalMangaParser(private val uri: Uri) {
 							}.toString().removePrefix(Path.DIRECTORY_SEPARATOR)
 							MangaChapter(
 								id = "$i$s".longHashCode(),
-								title = p.userFriendlyName(),
-								number = 0f,
-								volume = 0,
+								title = issue?.title ?: p.userFriendlyName(),
+								number = issue?.number?.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0f } ?: 0f,
+								volume = issue?.volume ?: 0,
 								source = LocalMangaSource,
 								uploadDate = 0L,
 								url = uri.child(p.relativeTo(rootPath), resolve = false).toString(),
@@ -132,11 +135,13 @@ class LocalMangaParser(private val uri: Uri) {
 					altTitles = emptySet(),
 					rating = -1f,
 					contentRating = null,
-					tags = emptySet(),
+					tags = comic?.genres.orEmpty().mapTo(linkedSetOf()) {
+						MangaTag(title = it, key = it.lowercase(), source = LocalMangaSource)
+					},
 					state = null,
-					authors = emptySet(),
+					authors = comic?.writers.orEmpty(),
 					largeCoverUrl = null,
-					description = null,
+					description = comic?.summary,
 				)
 			}.let { LocalManga(it, rootFile) }
 		}

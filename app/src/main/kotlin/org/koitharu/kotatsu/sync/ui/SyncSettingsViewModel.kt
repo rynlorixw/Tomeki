@@ -40,6 +40,8 @@ data class SyncUiState(
 	val syncYomiServerUrl: String = "",
 	val syncYomiApiKey: String = "",
 	val syncYomiLastSync: Long = 0L,
+	val syncYomiExportedCount: Int = 0,
+	val syncYomiSkippedCount: Int = 0,
 	val syncYomiLastError: String? = null,
 )
 
@@ -128,7 +130,7 @@ class SyncSettingsViewModel @Inject constructor(
 		launchLoadingJob(Dispatchers.Default) {
 			withContext(NonCancellable) {
 				repository.signOut()
-				scheduler.unschedule()
+				scheduler.schedule() // Signing out of Drive must not cancel a configured SyncYomi schedule.
 			}
 			refresh()
 		}
@@ -173,10 +175,9 @@ class SyncSettingsViewModel @Inject constructor(
 	}
 
 	fun configureSyncYomi(serverUrl: String, apiKey: String) {
+		syncSettings.clearSyncYomi()
 		syncSettings.syncYomiServerUrl = serverUrl
 		syncSettings.syncYomiApiKey = apiKey
-		syncSettings.syncYomiCursor = 0L
-		syncSettings.syncYomiLastError = null
 		refresh()
 		if (syncSettings.isSyncYomiConfigured) {
 			launchJob(Dispatchers.Default) {
@@ -199,7 +200,10 @@ class SyncSettingsViewModel @Inject constructor(
 
 	private suspend fun runSyncYomi(forceFull: Boolean) {
 		when (val result = syncYomiRepository.sync(forceFull = forceFull)) {
-			is SyncResult.Success -> events.call(SyncEvent.Message(R.string.sync_completed))
+			is SyncResult.Success -> {
+				val message = if (syncSettings.syncYomiSkippedCount > 0) R.string.syncyomi_partial else R.string.sync_completed
+				events.call(SyncEvent.Message(message))
+			}
 			is SyncResult.SignInRequired -> Unit
 			is SyncResult.Error -> events.call(SyncEvent.Error(result.message))
 		}
@@ -226,6 +230,8 @@ class SyncSettingsViewModel @Inject constructor(
 		syncYomiServerUrl = syncSettings.syncYomiServerUrl,
 		syncYomiApiKey = syncSettings.syncYomiApiKey,
 		syncYomiLastSync = syncSettings.syncYomiLastSync,
+		syncYomiExportedCount = syncSettings.syncYomiExportedCount,
+		syncYomiSkippedCount = syncSettings.syncYomiSkippedCount,
 		syncYomiLastError = syncSettings.syncYomiLastError,
 	)
 

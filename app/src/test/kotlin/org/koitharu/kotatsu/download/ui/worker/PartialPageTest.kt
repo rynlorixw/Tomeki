@@ -1,6 +1,14 @@
 package org.koitharu.kotatsu.download.ui.worker
 
+import java.io.FileOutputStream
 import java.io.IOException
+import java.net.InetAddress
+import java.net.Proxy
+import java.net.ServerSocket
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import okhttp3.OkHttpClient
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Protocol
 import okhttp3.Request
@@ -40,6 +48,60 @@ class PartialPageTest {
 		original.file.writeBytes(ByteArray(offset) { 1 })
 		original.interrupted()
 		return checkpoint().partial(0)
+	}
+
+	@Test fun interruptedHttpTransferResumesFromVerifiedOffsetAfterRestart() {
+		val payload = ByteArray(total) { (it % 251).toByte() }
+		val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
+			.retryOnConnectionFailure(false).callTimeout(6, TimeUnit.SECONDS).build()
+		ServerSocket(0, 2, InetAddress.getByName("127.0.0.1")).use { server ->
+			val request = Request.Builder().url("http://127.0.0.1:${server.localPort}/image.jpg").build()
+			val serve = FutureTask<Unit> {
+				repeat(2) { attempt ->
+					server.accept().use { socket ->
+						socket.soTimeout = 5000
+						val headers = socket.getInputStream().bufferedReader().lineSequence()
+							.takeWhile { it.isNotBlank() }.toList()
+						val resume = attempt == 1
+						assertEquals(resume, headers.any { it.equals("Range: bytes=$offset-", true) })
+						assertEquals(resume, headers.any { it.equals("If-Range: $validator", true) })
+						val start = if (resume) offset else 0
+						val response = buildString {
+							append(if (resume) "HTTP/1.1 206 Partial Content\r\n" else "HTTP/1.1 200 OK\r\n")
+							append("Content-Type: image/jpeg\r\nAccept-Ranges: bytes\r\nETag: $validator\r\n")
+							append("Content-Length: ${total - start}\r\nConnection: close\r\n")
+							if (resume) append("Content-Range: $range\r\n")
+							append("\r\n")
+						}
+						socket.getOutputStream().apply {
+							write(response.toByteArray())
+							write(payload, start, if (resume) total - offset else offset)
+							flush()
+						}
+					}
+				}
+			}
+			thread(isDaemon = true) { serve.run() }
+			fun fetch(page: PartialPage) {
+				client.newCall(page.prepare(request)).execute().use { response ->
+					val append = page.begin(response)
+					try {
+						FileOutputStream(page.file, append).use { requireNotNull(response.body).byteStream().copyTo(it) }
+					} catch (error: IOException) {
+						page.interrupted()
+						throw error
+					}
+				}
+			}
+			val first = checkpoint().partial(0)
+			val failure = assertThrows(IOException::class.java) { fetch(first) }
+			assertTrue(failure.toString(), PageRecovery.isTransient(failure))
+			assertEquals(offset.toLong(), first.file.length())
+			val next = checkpoint().partial(0)
+			fetch(next)
+			serve.get(5, TimeUnit.SECONDS)
+			assertArrayEquals(payload, next.file.readBytes())
+		}
 	}
 
 	@Test fun onlyValidContinuationCanBecomeVerifiedPage() {

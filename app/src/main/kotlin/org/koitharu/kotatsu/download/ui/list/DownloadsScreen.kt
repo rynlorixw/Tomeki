@@ -247,7 +247,7 @@ fun DownloadsScreen(
 }
 
 @Composable
-private fun ExpressiveSummaryCard(
+internal fun ExpressiveSummaryCard(
 	summary: DownloadsSummary,
 	onPauseAll: () -> Unit,
 	onResumeAll: () -> Unit,
@@ -415,7 +415,7 @@ private fun ExpressiveSummaryCard(
 }
 
 @Composable
-private fun FilterChipRow(
+internal fun FilterChipRow(
 	selectedFilter: DownloadFilter,
 	counts: Map<DownloadFilter, Int>,
 	onSelectFilter: (DownloadFilter) -> Unit,

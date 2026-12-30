@@ -58,6 +58,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import org.koitharu.kotatsu.R
 
+internal fun HistoryEntity?.keepSyncYomiPosition(remoteReadAt: Long?): Boolean =
+    this != null && (remoteReadAt == null || maxOf(updatedAt, deletedAt) >= remoteReadAt)
+
 @Singleton
 class MihonBackupManager @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -76,6 +79,7 @@ class MihonBackupManager @Inject constructor(
     val extensionRepoSettings: Boolean = true,
     val tracking: Boolean = true,
     val keepSavedTitles: Boolean = false,
+    val protectLocalProgress: Boolean = false,
   )
 
   data class RestoreReport(
@@ -113,6 +117,7 @@ class MihonBackupManager @Inject constructor(
     val bookmarks: List<BookmarkEntity>,
     val scrobblings: List<ScrobblingEntity>,
     val track: TrackEntity?,
+    val keepLocalProgress: Boolean,
   )
 
   /**
@@ -196,7 +201,13 @@ class MihonBackupManager @Inject constructor(
         }
     }
 
-    suspend fun restoreProtoBytes(bytes: ByteArray, options: Options = Options()): RestoreReport {
+    suspend fun restoreProtoBytes(bytes: ByteArray, options: Options = Options()): RestoreReport =
+        restoreProtoSnapshot(bytes, options).second
+
+    internal suspend fun restoreProtoSnapshot(
+        bytes: ByteArray,
+        options: Options = Options(),
+    ): Pair<MihonBackup, RestoreReport> {
         return withContext(Dispatchers.IO) {
             val rawBytes = if (bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) {
                 java.util.zip.GZIPInputStream(bytes.inputStream()).use { it.readBytes() }
@@ -204,7 +215,7 @@ class MihonBackupManager @Inject constructor(
                 bytes
             }
             val backup = proto.decodeFromByteArray(MihonBackup.serializer(), rawBytes)
-            restoreDecodedBackup(backup, options)
+            backup to restoreDecodedBackup(backup, options.copy(protectLocalProgress = true))
         }
     }
 
@@ -405,6 +416,10 @@ class MihonBackupManager @Inject constructor(
             val currentHistory = currentChapter?.url?.let { url ->
                 item.history.filter { it.url == url && it.lastRead > 0 }.maxByOrNull { it.lastRead }
             }
+            // Compare the real read timestamps under the Room write lock. A fallback backup date
+            // or an absent remote chapter must never reset a newer local position during sync.
+            val keepLocalProgress = options.protectLocalProgress &&
+                db.getHistoryDao().findIncludingDeleted(mangaId).keepSyncYomiPosition(currentHistory?.lastRead)
             val history = if (currentChapter != null) {
                 val backupChapter = backupChapterByUrl[currentChapter.url]
                 val restoredPage = backupChapter?.lastPageRead?.toInt()?.coerceAtLeast(0) ?: 0
@@ -512,6 +527,7 @@ class MihonBackupManager @Inject constructor(
                 bookmarks = bookmarks,
                 scrobblings = scrobblings,
                 track = track,
+                keepLocalProgress = keepLocalProgress,
             )
         }
 
@@ -519,11 +535,12 @@ class MihonBackupManager @Inject constructor(
             .takeIf { it.isNotEmpty() }
             ?.let { db.getTagsDao().upsert(it.toList()) }
         pending.forEach { item -> db.getMangaDao().upsert(item.manga, item.tags) }
-        pending.forEach { item -> item.track?.let { db.getTracksDao().upsert(it) } }
+        val progress = pending.filterNot { it.keepLocalProgress }
+        progress.forEach { item -> item.track?.let { db.getTracksDao().upsert(it) } }
         pending.forEach { item -> item.favourites.forEach { db.getFavouritesDao().upsert(it) } }
-        pending.forEach { item -> db.getChaptersDao().replaceAll(item.manga.id, item.chapters) }
-        pending.forEach { item -> item.history?.let { db.getHistoryDao().upsert(it) } }
-        pending.forEach { item -> item.stats?.let { db.getStatsDao().upsert(it) } }
+        progress.forEach { item -> db.getChaptersDao().replaceAll(item.manga.id, item.chapters) }
+        progress.forEach { item -> item.history?.let { db.getHistoryDao().upsert(it) } }
+        progress.forEach { item -> item.stats?.let { db.getStatsDao().upsert(it) } }
         pending.forEach { item ->
             if (item.bookmarks.isNotEmpty()) {
                 db.getBookmarksDao().upsert(item.bookmarks)

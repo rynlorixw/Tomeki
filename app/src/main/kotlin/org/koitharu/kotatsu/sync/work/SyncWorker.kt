@@ -75,8 +75,7 @@ class SyncWorker @AssistedInject constructor(
 
 		return when {
 			retryableFailure && runAttemptCount < MAX_ATTEMPTS -> Result.retry()
-			hardFailure && !syncSettings.isSignedIn && !syncSettings.isSyncYomiConfigured -> Result.failure()
-			hardFailure -> Result.failure()
+			hardFailure || retryableFailure -> Result.failure()
 			else -> Result.success()
 		}
 	}
@@ -134,7 +133,7 @@ class SyncWorker @AssistedInject constructor(
 
 		override suspend fun schedule() {
 			val intervalMinutes = syncSettings.intervalMinutes
-			if (intervalMinutes <= 0 || (!syncSettings.isSignedIn && !syncSettings.isSyncYomiConfigured)) {
+			if (!syncSettings.isPeriodicEnabled) {
 				return unschedule()
 			}
 			val request = PeriodicWorkRequestBuilder<SyncWorker>(intervalMinutes.toLong(), TimeUnit.MINUTES)

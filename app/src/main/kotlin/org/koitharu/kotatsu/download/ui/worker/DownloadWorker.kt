@@ -35,6 +35,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.internal.closeQuietly
@@ -139,7 +141,7 @@ class DownloadWorker @AssistedInject constructor(
 		if (settings.offlineMode) return Result.retry()
 		setForeground(getForegroundInfo())
 		val manga = mangaDataRepository.findMangaById(task.mangaId, withChapters = true) ?: return Result.failure()
-		liveTickets[id] = ticket
+		checkpointGate.withLock { liveTickets[id] = ticket }
 		return try {
 			publishState(
 				DownloadState(
@@ -629,6 +631,31 @@ class DownloadWorker @AssistedInject constructor(
 		private val settings: AppSettings,
 	) {
 
+		/** Only sweep unowned chapters. WorkManager keeps failed jobs for a manual retry. */
+		suspend fun pruneCheckpoints() = withContext(Dispatchers.IO) {
+			val root = context.noBackupFilesDir
+			if (!File(root, "download-pages").isDirectory || liveTickets.isNotEmpty()) return@withContext
+			runCatchingCancellable {
+				val retained = HashSet<Long>()
+				for (work in workManager.awaitWorkInfosByTag(TAG)) {
+					if (work.state.isFinished && work.state != WorkInfo.State.FAILED) continue
+					// A replacement job may be taking over. Defer if the snapshot became stale.
+					val task = getTask(work.id) ?: return@runCatchingCancellable
+					retained.add(task.mangaId)
+					val title = mangaDataRepository.findMangaById(task.mangaId, withChapters = false)
+					if (title?.isLocal == true) {
+						// Checkpoints for a local library item belong to the original remote title.
+						val remote = LocalMangaParser(title.url.toUri()).getMangaInfo() ?: return@runCatchingCancellable
+						retained.add(remote.id)
+					}
+				}
+				checkpointGate.withLock {
+					if (liveTickets.isEmpty()) PageCheckpoint.pruneOrphans(root, retained)
+				}
+			}.onFailure(Throwable::printStackTraceDebug)
+			Unit
+		}
+
 		fun observeWorks(): Flow<List<WorkInfo>> = workManager
 			.getWorkInfosByTagFlow(TAG)
 
@@ -754,6 +781,7 @@ class DownloadWorker @AssistedInject constructor(
 
 	private companion object {
 
+		val checkpointGate = Mutex()
 		val titleQueue = TitleQueue()
 		val liveTickets = ConcurrentHashMap<UUID, TitleQueue.Ticket>()
 		const val TAG = "download"

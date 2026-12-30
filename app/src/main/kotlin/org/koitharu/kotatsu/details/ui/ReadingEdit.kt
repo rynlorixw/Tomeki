@@ -59,7 +59,7 @@ internal fun String?.readingStatus(): ScrobblingStatus? = when (this?.lowercase(
     "plan_to_read", "planned", "planning" -> ScrobblingStatus.PLANNED
     "completed" -> ScrobblingStatus.COMPLETED
     "on_hold", "paused" -> ScrobblingStatus.ON_HOLD
-    "rereading", "repeating", "rewatching" -> ScrobblingStatus.RE_READING
+    "rereading", "re_reading", "repeating", "rewatching" -> ScrobblingStatus.RE_READING
     "dropped" -> ScrobblingStatus.DROPPED
     else -> null
 }

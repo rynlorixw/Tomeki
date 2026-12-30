@@ -44,14 +44,14 @@ class DownloadSlotsTest {
 	fun `a visible page skips the remaining background delay`() = runBlocking {
 		val slots = DownloadSlots()
 		val waiting = launch(start = CoroutineStart.UNDISPATCHED) {
-			slots.waitWhileOffScreen(7, 60_000)
+			assertTrue(slots.waitWhileOffScreen(7, 60_000))
 		}
 		slots.setOnScreen(8, true)
 		assertTrue(waiting.isActive)
 		slots.setOnScreen(7, true)
 		withTimeout(2000) {
 			waiting.join()
-			slots.waitWhileOffScreen(7, 60_000)
+			assertTrue(slots.waitWhileOffScreen(7, 60_000))
 		}
 	}
 

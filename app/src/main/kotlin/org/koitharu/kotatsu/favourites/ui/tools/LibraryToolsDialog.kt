@@ -284,7 +284,7 @@ private fun Tool(panel: Panel, icon: Int, detail: String, enabled: Boolean, clic
 }
 
 @Composable
-private fun Book(book: LibraryEntry, detail: String, edit: (() -> Unit)? = null) {
+internal fun Book(book: LibraryEntry, detail: String, edit: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(book.manga.title, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -295,7 +295,7 @@ private fun Book(book: LibraryEntry, detail: String, edit: (() -> Unit)? = null)
 }
 
 @Composable
-private fun Choice(label: String, checked: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
+internal fun Choice(label: String, checked: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Checkbox) { change(it) }.heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked, onCheckedChange = null, enabled = enabled)

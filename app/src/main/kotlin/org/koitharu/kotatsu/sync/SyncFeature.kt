@@ -27,7 +27,7 @@ class SyncFeature @Inject constructor(
 
 	val periodicScheduler: PeriodicWorkScheduler? get() = scheduler
 
-	val isPeriodicEnabled: Boolean get() = syncSettings.isSignedIn && syncSettings.intervalMinutes > 0
+	val isPeriodicEnabled: Boolean get() = syncSettings.isPeriodicEnabled
 
 	/** Syncs on foreground and every few minutes while the app is open (see [SyncTrigger]). */
 	fun startTriggers() = trigger.init()

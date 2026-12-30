@@ -28,6 +28,7 @@ import androidx.fragment.app.setFragmentResult
 import androidx.fragment.app.viewModels
 import dagger.hilt.android.AndroidEntryPoint
 import org.koitharu.kotatsu.R
+import org.koitharu.kotatsu.backups.domain.BackupSection
 import org.koitharu.kotatsu.core.nav.AppRouter
 import org.koitharu.kotatsu.core.ui.ComposeAlertDialogFragment
 import org.koitharu.kotatsu.core.ui.dialog.DialogCornerAction
@@ -108,6 +109,16 @@ class RestoreDialogFragment : ComposeAlertDialogFragment() {
 					LoadingIndicator()
 				}
 			} else {
+				if (entries.any { it.section == BackupSection.HISTORY && it.isChecked }) {
+					val protect by viewModel.protectHistory.collectAsState()
+					val count by viewModel.protectedPositions.collectAsState()
+					ExpressiveOptionGroupItem(index = 0, count = 1, enabled = true,
+						onClick = { viewModel.protectHistory.value = !protect }) {
+						Checkbox(checked = protect, onCheckedChange = null)
+						Spacer(Modifier.width(12.dp))
+						Text(stringResource(R.string.tmk_keep_positions, count), modifier = Modifier.weight(1f))
+					}
+				}
 				entries.forEachIndexed { index, item ->
 					ExpressiveOptionGroupItem(
 						index = index,
@@ -144,6 +155,7 @@ class RestoreDialogFragment : ComposeAlertDialogFragment() {
 			viewModel.uri ?: return false,
 			viewModel.getCheckedSections(),
 			viewModel.digest ?: return false,
+			viewModel.protectHistory.value,
 		)
 	}
 

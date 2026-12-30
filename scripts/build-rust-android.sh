@@ -2,6 +2,9 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if [[ -n ${TOMEKI_NATIVE_ROOT:-} && "$TOMEKI_NATIVE_ROOT" -ef "$repo_root" ]]; then
+    repo_root="$TOMEKI_NATIVE_ROOT"
+fi
 tomeki_ndk="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-${ANDROID_NDK_LATEST_HOME:-}}}"
 if [[ ! -d "$tomeki_ndk/toolchains/llvm/prebuilt" ]]; then
     printf '%s\n' 'Set ANDROID_NDK_HOME to an installed Android NDK.' >&2

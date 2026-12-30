@@ -1,0 +1,6 @@
+<resources>
+    <string name="syncyomi_partial">Sync finished with skipped titles. See SyncYomi settings for details.</string>
+    <string name="syncyomi_partial_summary">%1$s\nSent %2$d, skipped %3$d without a matching Mihon extension.</string>
+    <string name="syncyomi_incomplete_v1">Upload stopped to keep the server copy intact. Skipped titles: %1$d. Missing sources: %2$d. Unsupported trackers: %3$d.</string>
+    <string name="syncyomi_missing_records">Upload stopped because some server titles could not be included. The server copy is unchanged.</string>
+</resources>

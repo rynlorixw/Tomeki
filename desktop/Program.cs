@@ -88,6 +88,7 @@ internal static class Images
     static readonly HttpClient Http = new(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false})
         {Timeout=TimeSpan.FromSeconds(12),MaxResponseContentBufferSize=10*1024*1024};
     static readonly SemaphoreSlim Network = new(3);
+    static readonly CoverCooldown Cooldown = new();
     static readonly SemaphoreSlim Disk = new(4);
     // Keep the working set near the viewport warm when the user scrolls back.
     const int CacheLimit=96;
@@ -167,10 +168,14 @@ internal static class Images
         await Network.WaitAsync();
         try
         {
-            if (requestId!=generation||!Online) return null;
+            if (requestId!=generation||!Online||Cooldown.Blocked(uri.Host,Environment.TickCount64)) return null;
             using var request = new HttpRequestMessage(HttpMethod.Get,uri);
-            request.Headers.UserAgent.ParseAdd("TomekiDesktop/0.1");
+            request.Headers.UserAgent.ParseAdd($"TomekiDesktop/{typeof(Images).Assembly.GetName().Version} (https://github.com/rynlorixw/Tomeki)");
             using var response = await Http.SendAsync(request);
+            if(response.StatusCode==System.Net.HttpStatusCode.TooManyRequests){
+                Cooldown.Record(uri.Host,response.Headers.RetryAfter,Environment.TickCount64,DateTimeOffset.UtcNow);
+                return null;
+            }
             response.EnsureSuccessStatusCode();
             var bytes=await response.Content.ReadAsByteArrayAsync();
             if(requestId!=generation)return null;

@@ -4,12 +4,16 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.IOException
+import java.net.ProtocolException
+import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 
 internal object PageRecovery {
 	fun isTransient(error: IOException): Boolean =
-		error is SocketTimeoutException || error.message.orEmpty().let {
+		error is SocketTimeoutException || error is SocketException ||
+		(error is ProtocolException && error.message.orEmpty().startsWith("unexpected end of stream", true)) ||
+		error.message == "Incomplete image response" || error.message.orEmpty().let {
 			it.startsWith("ERR|Network/transport error") || it.contains("timed out", ignoreCase = true)
 		}
 

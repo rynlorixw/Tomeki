@@ -56,6 +56,42 @@ class RestoreRegressionTest {
 	}
 
 	@Test
+	fun desktopExportRestoresFavoriteStatusAndExactResumePoint() = runBlocking {
+		androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().context.assets
+			.open("desktop-progress.bak").use { source -> file.outputStream().use { source.copyTo(it) } }
+		val preview = inspectBackup(file)
+		assertTrue(preview.unreadable.isEmpty())
+		assertTrue(BackupSection.SETTINGS !in preview.counts)
+		repo.restoreVerified(file, preview.counts.keys, FlowCollector {}) { _, _ -> }
+		assertTrue(db.getFavouritesDao().findAllRaw(42L).single().isPinned)
+		assertEquals("rereading", db.getScrobblingDao().find(0, 42)?.status)
+		val row = requireNotNull(db.getHistoryDao().find(42L))
+		assertEquals(71L, row.chapterId)
+		assertEquals(7, row.page)
+	}
+
+	@Test
+	fun protectHistoryRechecksTiesNewerRowsAndDeletions() = runBlocking {
+		importSections(history)
+		val dao = db.getHistoryDao()
+		val original = requireNotNull(dao.find(42))
+		assertEquals(1, inspectBackup(file, mapOf(42L to original)).protectedPositions)
+		dao.update(original.copy(updatedAt = 10, page = 8))
+		var kept = 0
+		repo.restoreVerified(file, setOf(BackupSection.HISTORY), FlowCollector {}, true, { kept++ }) { _, _ -> }
+		assertEquals(1, kept)
+		assertEquals(8, dao.find(42)?.page)
+		dao.delete(42)
+		importSections(history)
+		assertEquals(null, dao.find(42))
+		repo.restoreVerified(file, setOf(BackupSection.HISTORY), FlowCollector {}, false) { _, _ -> }
+		assertEquals(1, dao.find(42)?.page)
+		dao.update(original.copy(updatedAt = 1, page = 9))
+		importSections(history)
+		assertEquals(1, dao.find(42)?.page)
+	}
+
+	@Test
 	fun legacyOrphanSessionsDoNotBlockHistoryOrOtherSessions() = runBlocking {
 		importSections(
 			"statistics" to """[{"manga_id":43,"started_at":10,"duration":30,"pages":4},

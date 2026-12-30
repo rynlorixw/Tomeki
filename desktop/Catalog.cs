@@ -68,23 +68,70 @@ internal static class Catalog
         var e=zip.Entries.SingleOrDefault(x=>Name(x)==name);
         return e==null?[]:JsonSerializer.Deserialize<List<JsonObject>>(ReadEntry(e))??throw new InvalidDataException(name);
     }
-    static string ReadState(string state)=>state.ToLowerInvariant() switch {
-        "reading"=>"Reading","completed"=>"Completed","plan_to_read"=>"Plan to read","on_hold"=>"On hold",
-        "dropped"=>"Dropped","re_reading" or "rereading"=>"Re-reading",_=>"Unsorted"};
+    internal static string ReadState(string state)=>state.ToLowerInvariant() switch {
+        "reading" or "current" or "watching"=>"Reading","completed"=>"Completed",
+        "plan_to_read" or "planned" or "planning"=>"Plan to read","on_hold" or "paused"=>"On hold",
+        "dropped"=>"Dropped","re_reading" or "rereading" or "repeating" or "rewatching"=>"Re-reading",_=>"Unsorted"};
+    static string? AndroidState(string status)=>status switch {
+        "Reading"=>"reading","Completed"=>"completed","Plan to read"=>"plan_to_read",
+        "On hold"=>"on_hold","Dropped"=>"dropped","Re-reading"=>"rereading",_=>null};
+
+    // A tracker number does not identify a chapter. A page correction stays in
+    // the chapter that Android actually exported, even when the tracker changes.
+    // Every save attempt starts with the original metadata, even after a validation error.
+    public static Book EditLink(Book initial,string address)
+    {
+        var book=Copy(initial);
+        if(address!=book.Link){
+            book.Link=address;
+            book.Site=address==""?"PC":new Uri(address).Host;
+            book.DerivedLink=false;
+            book.AndroidUrl=null;
+            book.AndroidPosition=null;
+            book.AndroidContentRating=null;
+        }
+        return book;
+    }
+
+    public static void EditProgress(Book book,int? trackedChapter,int? pageNumber)
+    {
+        if(trackedChapter is <=0 || pageNumber is <=0)
+            throw new InvalidDataException("Enter a positive whole number for the chapter or page.");
+        if(pageNumber!=null && (book.AndroidPosition is not {ChapterId:not 0} || book.Offline))
+            throw new InvalidDataException("Import a reading position from Android before editing its page.");
+        if(trackedChapter is int number && book.LastChapter!=number){
+            book.LastChapter=number;
+            book.HistoryChapter=0;
+        }
+        if(pageNumber is int page && book.Page!=page-1){
+            book.Page=page-1;
+            book.Progress=-1; // The new page count is unknown until the chapter is opened.
+            book.Read=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            book.AndroidPosition=book.AndroidPosition! with {Scroll=0};
+        }
+    }
+
     static string Date(string? value) => DateOnly.TryParseExact(value,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _) ? value : "";
     static JsonObject? Settings(JsonNode? root) => root is JsonArray {Count:>0} array ? array[0] as JsonObject : root as JsonObject;
-    static List<Book> FromMobile(ZipArchive z)
+    static List<Book> FromMobile(ZipArchive z,HashSet<long> localTracking)
     {
         var groups=Rows(z,"categories").ToDictionary(c=>Num(c,"category_id"),c=>Text(c,"title"));
         var titles=new Dictionary<long,Book>();
         Book Get(JsonObject entry)
         {
             var id=Num(entry,"manga_id");
-            if(titles.TryGetValue(id,out var found))return found;
             var m=entry["manga"]!.AsObject();
             if(Num(m,"id")!=id)throw new InvalidDataException("Inconsistent manga ID.");
+            if(titles.TryGetValue(id,out var found)){
+                if(found.Site!=Text(m,"source"))throw new InvalidDataException("Conflicting sources for a manga ID.");
+                return found;
+            }
             var book=new Book{Id=id,Title=Text(m,"title"),Artist=Text(m,"author"),Site=Text(m,"source"),Link=Text(m,"public_url"),
-                Cover=Text(m,"cover_url"),Groups=[],Status="Unsorted",Tags=string.Join(", ",(m["tags"]?.AsArray()??[]).Select(t=>t!["title"]!.ToString()))};
+                AndroidUrl=Text(m,"url"),Cover=Text(m,"cover_url"),Groups=[],Status="Unsorted",Tags=string.Join(", ",(m["tags"]?.AsArray()??[]).Select(t=>t!["title"]!.ToString()))};
+            book.AndroidContentRating=Text(m,"content_rating") switch {
+                "ADULT" or "SAFE" or "SUGGESTIVE" => Text(m,"content_rating"),
+                _ => Text(m,"nsfw") is "true" or "1" ? "ADULT" : null
+            };
             titles.Add(id,book);return book;
         }
         foreach(var entry in Rows(z,"favourites")){
@@ -94,8 +141,14 @@ internal static class Catalog
             if(!b.Groups!.Contains(group))b.Groups.Add(group);
             b.Category=string.Join(", ",b.Groups);
         }
+        var seen=new HashSet<long>();
         foreach(var h in Rows(z,"history")){
-            var b=Get(h);b.Read=Num(h,"updated_at");b.Page=checked((int)Num(h,"page"));b.Progress=h["percent"]?.GetValue<double>()??0;
+            var b=Get(h);
+            if(!seen.Add(b.Id))throw new InvalidDataException("Duplicate reading history for a manga ID.");
+            b.Read=Num(h,"updated_at");b.Page=checked((int)Num(h,"page"));b.Progress=h["percent"]?.GetValue<double>()??-1;
+            var chapter=Num(h,"chapter_id");
+            if(chapter!=0 && b.Read>0 && b.Page>=0 && (b.Progress==-1 || b.Progress is >=0 and <=1))
+                b.AndroidPosition=new AndroidResume(chapter,Num(h,"created_at"),h["scroll"]?.GetValue<double>()??0,checked((int)Num(h,"chapters")));
         }
         var settings=z.Entries.SingleOrDefault(e=>Name(e)=="settings");
         if(settings!=null&&Settings(JsonNode.Parse(ReadEntry(settings))) is {} prefs){
@@ -107,6 +160,9 @@ internal static class Catalog
         foreach(var r in Rows(z,"scrobbling")){
             if(Num(r,"scrobbler")!=0||Num(r,"id")!=0||!titles.TryGetValue(Num(r,"manga_id"),out var b))continue;
             b.Status=ReadState(Text(r,"status"));b.LastChapter=Num(r,"chapter");b.Rating=(int)Math.Round(10*(r["rating"]?.GetValue<double>()??0));
+            if(r["dates_only"]?.GetValue<bool>()!=true && b.LastChapter is >=0 and <=int.MaxValue &&
+               (b.Status!="Unsorted" || (r["status"]==null && b.LastChapter>0)))
+                localTracking.Add(b.Id);
             if(r.ContainsKey("started_at"))b.Started=Date(Text(r,"started_at"));
             if(r.ContainsKey("finished_at"))b.Finished=Date(Text(r,"finished_at"));
         }
@@ -114,8 +170,82 @@ internal static class Catalog
         return titles.Values.ToList();
     }
 
+    public sealed record ProgressChange(Book Local,Book Incoming,bool HasHistory,bool HasTracking)
+    {
+        public bool IsNewer=>HasHistory && Incoming.Read>Local.Read;
+        public string Summary {
+            get {
+                var parts=new List<string>();
+                if(HasHistory){
+                    string Position(Book b){
+                        if(b.Read<=0)return "no history";
+                        string chapter=b.AndroidPosition is {} p?$"chapter ID {p.ChapterId}, ":"";
+                        string date=b.Read<=253402300799999L?DateTimeOffset.FromUnixTimeMilliseconds(b.Read).ToLocalTime().ToString("g"):"unknown date";
+                        return $"{chapter}page {(long)b.Page+1} ({date})";
+                    }
+                    var age=IsNewer?"newer":Incoming.Read==Local.Read?"same timestamp":"older";
+                    parts.Add($"PC {Position(Local)}\nAndroid {Position(Incoming)} · {age}");
+                }
+                if(HasTracking){
+                    if(Incoming.Status!="Unsorted" && Local.Status!=Incoming.Status)
+                        parts.Add($"{Local.Status} → {Incoming.Status}");
+                    if(Incoming.LastChapter>0 && Local.LastChapter!=Incoming.LastChapter)
+                        parts.Add($"Tracked chapter {Local.LastChapter:0.###} → {Incoming.LastChapter:0.###}");
+                }
+                return string.Join("\n",parts);
+            }
+        }
+        internal Book Apply()
+        {
+            var result=Copy(Local);
+            if(HasHistory){
+                result.AndroidPosition=Incoming.AndroidPosition;
+                if(!string.IsNullOrWhiteSpace(Incoming.AndroidUrl))result.AndroidUrl=Incoming.AndroidUrl;
+                result.Read=Incoming.Read;
+                result.Page=Incoming.Page;
+                result.Progress=Incoming.Progress;
+                result.HistoryChapter=0; // The previous chapter number may describe a different ID.
+            }
+            if(HasTracking){
+                if(Incoming.Status!="Unsorted")result.Status=Incoming.Status;
+                if(Incoming.LastChapter>0 && result.LastChapter!=Incoming.LastChapter){
+                    result.LastChapter=Incoming.LastChapter;
+                    result.HistoryChapter=0;
+                }
+            }
+            return result;
+        }
+    }
+
+    static ProgressChange? CompareProgress(Book local,Book incoming,bool tracked,IReadOnlySet<string>? hiddenTypes)
+    {
+        // A matching URL alone cannot establish that chapter IDs share the same source.
+        if(!local.InLibrary || local.Offline || local.ParentId!=null || hiddenTypes?.Contains(local.TypeName)==true ||
+            local.Site=="" || local.Site!=incoming.Site || local.Site is "PC" or "LOCAL" ||
+            (local.Link!=incoming.Link && !Same(local,incoming)) ||
+            (!string.IsNullOrWhiteSpace(local.AndroidUrl) && !string.IsNullOrWhiteSpace(incoming.AndroidUrl) &&
+             local.AndroidUrl!=incoming.AndroidUrl) ||
+            (string.IsNullOrWhiteSpace(local.Link) && (string.IsNullOrWhiteSpace(local.AndroidUrl)||local.AndroidUrl!=incoming.AndroidUrl)))
+            return null;
+        bool history=incoming.AndroidPosition!=null && (local.Read!=incoming.Read || local.Page!=incoming.Page ||
+            local.Progress!=incoming.Progress || local.AndroidPosition!=incoming.AndroidPosition);
+        bool tracking=tracked && ((incoming.Status!="Unsorted" && local.Status!=incoming.Status) ||
+            (incoming.LastChapter>0 && local.LastChapter!=incoming.LastChapter));
+        return history||tracking ? new(local,incoming,history,tracking) : null;
+    }
+
     public sealed record Batch(List<Book> Next,Dictionary<string,byte[]> Assets,string Message,bool Replace,bool NoChanges=false)
     {
+        public IReadOnlyList<ProgressChange> Conflicts {get;init;}=[];
+        public Batch ResolveProgress(IEnumerable<long> takeAndroid)
+        {
+            var selected=takeAndroid.ToHashSet();
+            var updates=Conflicts.Where(x=>selected.Contains(x.Local.Id)).ToDictionary(x=>x.Local.Id);
+            if(selected.Count!=updates.Count)throw new InvalidDataException("Choose only titles in this preview.");
+            if(updates.Count==0)return this with {Conflicts=[]};
+            var next=Next.Select(book=>updates.TryGetValue(book.Id,out var change)?change.Apply():book).ToList();
+            return new(next,Assets,$"Update reading progress for {updates.Count} titles.",false);
+        }
         public void Save(List<Book> current)
         {
             if(NoChanges)return;
@@ -123,11 +253,18 @@ internal static class Catalog
                 Export(Path.Combine(Store.Root,"Before-import-"+DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")+".tomeki"),current,true,true);
             var changed=new List<(string path,string? previous)>();
             try{
-                if(Replace&&HasOriginal)
-                    foreach(var old in Directory.EnumerateFiles(Mobile,"*.bak").ToArray()){
-                        var saved=old+"."+Guid.NewGuid().ToString("N")+".previous";
-                        File.Move(old,saved);changed.Add((old,saved));
-                    }
+                void SetAside(string path){
+                    var saved=path+"."+Guid.NewGuid().ToString("N")+".previous";
+                    File.Move(path,saved);
+                    changed.Add((path,saved));
+                }
+                if(Replace){
+                    if(HasOriginal)
+                        foreach(var old in Directory.EnumerateFiles(Mobile,"*.bak").ToArray())SetAside(old);
+                    foreach(var book in Next)
+                        if(!Assets.ContainsKey($"Covers/{book.Id}.img") && File.Exists(book.CoverFile))
+                            SetAside(book.CoverFile);
+                }
                 foreach(var (key,bytes) in Assets){
                     string dest=Path.Combine(Store.Root,key);
                     Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
@@ -145,14 +282,21 @@ internal static class Catalog
             }
         }
     }
-    public static Batch Read(string file,List<Book> current,bool replace) =>
-        ReadArchive(file,current,replace,false);
-    static Batch ReadArchive(string file,List<Book> current,bool replace,bool verifyOnly)
+    public static Batch Read(string file,List<Book> current,bool replace,IReadOnlySet<string>? hiddenTypes=null) =>
+        ReadArchive(file,current,replace,false,hiddenTypes);
+    // A viewer must not coalesce editions that share a URL, or stage private Android files.
+    public static (List<Book> Books,Dictionary<string,byte[]> Covers) View(string file)
+    {
+        var data=ReadArchive(file,[],false,false,viewOnly:true);
+        return (data.Next,data.Assets);
+    }
+    static Batch ReadArchive(string file,List<Book> current,bool replace,bool verifyOnly,IReadOnlySet<string>? hiddenTypes=null,bool viewOnly=false)
     {
         if(new FileInfo(file).Length>MaxBytes)throw new InvalidDataException("Library backup exceeds 512 MiB.");
         var assets=new Dictionary<string,byte[]>();
         List<Book> incoming;
-        bool desktop=false;
+        bool desktop=false,mobile=false;
+        var localTracking=new HashSet<long>();
         if(Path.GetExtension(file).Equals(".json",StringComparison.OrdinalIgnoreCase)){
             using var json=File.OpenRead(file);
             incoming=JsonSerializer.Deserialize<List<Book>>(json)??throw new InvalidDataException();
@@ -174,12 +318,13 @@ internal static class Catalog
                     if(Regex.IsMatch(e.FullName,@"^Mobile/[A-F0-9]{64}\.bak\z")){
                         using var stream=e.Open();
                         if(Convert.ToHexString(SHA256.HashData(stream))!=Path.GetFileNameWithoutExtension(e.Name))throw new InvalidDataException("Damaged Android section.");
-                        if(!verifyOnly)assets.Add(e.FullName,ReadEntry(e));
+                        if(!verifyOnly && !viewOnly)assets.Add(e.FullName,ReadEntry(e));
                     }
                 }
             }else{
-                incoming=FromMobile(z);
-                if(!verifyOnly){
+                mobile=true;
+                incoming=FromMobile(z,localTracking);
+                if(!verifyOnly && !viewOnly){
                     var bytes=File.ReadAllBytes(file);
                     assets["Mobile/"+Hash(bytes)+".bak"]=bytes;
                 }
@@ -191,9 +336,14 @@ internal static class Catalog
         var next=replace?new List<Book>():current.ToList();
         var ids=next.Select(x=>x.Id).ToHashSet();
         var links=next.Where(b=>b.ParentId==null).SelectMany(Keys).ToHashSet();
+        var existing=mobile?current.ToDictionary(b=>b.Id):null;
+        var conflicts=new List<ProgressChange>();
         int skipped=0;
         foreach(var b in incoming){
-            if(!replace&&(ids.Contains(b.Id)||(b.ParentId==null&&Keys(b).Any(links.Contains)))){
+            if(!replace&&!viewOnly&&(ids.Contains(b.Id)||(b.ParentId==null&&Keys(b).Any(links.Contains)))){
+                if(existing!=null && existing.TryGetValue(b.Id,out var local) &&
+                   CompareProgress(local,b,localTracking.Contains(b.Id),hiddenTypes) is {} change)
+                    conflicts.Add(change);
                 skipped++;assets.Remove($"Covers/{b.Id}.img");continue;
             }
             if(!ids.Add(b.Id))throw new InvalidDataException("Duplicate ID in backup.");
@@ -201,9 +351,11 @@ internal static class Catalog
             next.Add(b);
         }
         if(!replace&&next.Count==current.Count)
-            return new(next,[],$"No new records. Skipped {skipped} duplicate or conflicting records. Your library and backup files are unchanged.",false,true);
+            return new(next,[],conflicts.Count>0?"No new titles. Keep your PC progress or choose Android updates below.":
+                $"No new records. Skipped {skipped} duplicate or conflicting records. Your library and backup files are unchanged.",false,true){Conflicts=conflicts};
         string msg=replace?$"Restore {next.Count(b=>b.InLibrary)} titles in place of the current library?":
-            $"Add {next.Count-current.Count} records? {skipped} duplicate or conflicting records will be skipped. Existing progress stays unchanged.";
+            conflicts.Count>0?$"Add {next.Count-current.Count} records. Keep existing progress unless selected below.":
+                $"Add {next.Count-current.Count} records? {skipped} duplicate or conflicting records will be skipped. Existing progress stays unchanged.";
         var archives=assets.Keys.Where(key=>key.StartsWith("Mobile/",StringComparison.Ordinal)).ToArray();
         if(archives.Length>0){
             if(skipped>0){
@@ -218,7 +370,7 @@ internal static class Catalog
             }else msg+="\nThis will also keep the original Android backup sections on this PC. They may contain private settings and community identity.";
             foreach(var pair in assets)CheckSection(pair.Value.LongLength);
         }
-        return new(next,assets,msg+"\n\nA local recovery copy will be saved before changes.",replace);
+        return new(next,assets,msg+"\n\nA local recovery copy will be saved before changes.",replace){Conflicts=conflicts};
     }
     static byte[]? AcceptedRecords(byte[] bytes,HashSet<long> accepted)
     {
@@ -235,6 +387,11 @@ internal static class Catalog
             Write(z,"scrobbling",Json(Rows(input,"scrobbling").Where(r=>accepted.Contains(Num(r,"manga_id")))));
         }
         return output.ToArray();
+    }
+    public static bool MatchesFormat(string file,bool desktop,int filterIndex)
+    {
+        var expected=desktop?".tomeki":filterIndex==1?".bak":".json";
+        return Path.GetExtension(file).Equals(expected,StringComparison.OrdinalIgnoreCase);
     }
     public static void Export(string file,List<Book> books,bool desktop,bool preserve)
     {
@@ -307,10 +464,19 @@ internal static class Catalog
         foreach(var b in books.Where(b=>b.InLibrary)){
             var old=meta.GetValueOrDefault(b.Id)??history.GetValueOrDefault(b.Id);
             var m=old?["manga"]?.DeepClone().AsObject()??new JsonObject();
+            if(m["source"]!=null && Text(m,"source")!=b.Site){
+                m.Remove("content_rating");
+                m.Remove("nsfw");
+            }
             m["id"]=b.Id;m["title"]=b.Title;m["source"]=b.Site==""?"LOCAL":b.Site;
-            if(Text(m,"public_url")!=b.Link||m["url"]==null)m["url"]=b.Link;
+            if(!string.IsNullOrEmpty(b.AndroidUrl))m["url"]=b.AndroidUrl;
+            else if(Text(m,"public_url")!=b.Link||m["url"]==null)m["url"]=b.Link;
             m["public_url"]=b.Link;m["cover_url"]=b.Cover;
             if(Text(m,"author")!=b.Artist)m["author"]=b.Artist;
+            if(b.AndroidContentRating is "ADULT" or "SAFE" or "SUGGESTIVE" && m["content_rating"]==null){
+                m["content_rating"]=b.AndroidContentRating;
+                m["nsfw"]??=b.AndroidContentRating=="ADULT";
+            }
             var oldTags=m["tags"]?.AsArray()??[];
             if(string.Join(", ",oldTags.Select(x=>x!["title"]!.ToString()))!=b.Tags){
                 var tags=new JsonArray();
@@ -321,15 +487,21 @@ internal static class Catalog
                 m["tags"]=tags;
             }
             if(history.TryGetValue(b.Id,out var h)&&h["manga"] is JsonObject past&&old?["manga"] is JsonObject prior){
+                // Replacing a source link cannot make the old chapter ID valid on the new source.
+                if(Text(past,"source")!=b.Site || (Text(past,"public_url")!=b.Link && b.AndroidPosition==null))
+                    history.Remove(b.Id);
                 foreach(var (key,value) in m)
                     if(!JsonNode.DeepEquals(value,prior[key]))past[key]=value?.DeepClone();
             }
-            foreach(var name in b.Collections.DefaultIfEmpty("Library").Distinct()){
+            var memberships=b.Collections.DefaultIfEmpty("Library").Distinct().ToList();
+            bool retainedPin=b.Favorite && memberships.Any(name=>originals.GetValueOrDefault((b.Id,name))?["pinned"]?.GetValue<bool>()==true);
+            foreach(var name in memberships){
                 var c=cats.FirstOrDefault(x=>Text(x,"title")==name);
                 if(c==null){c=new JsonObject{["title"]=name,["category_id"]=NextCategory(),["sort_key"]=cats.Count,["created_at"]=now,["track"]=false};cats.Add(c);}
                 var row=originals.GetValueOrDefault((b.Id,name))??new JsonObject{["manga_id"]=b.Id,["created_at"]=b.Added>0?b.Added:now};
                 row["category_id"]=Num(c,"category_id");row["manga"]=m.DeepClone();
                 if(b.Favorite!=pinned.Contains(b.Id)||!originals.ContainsKey((b.Id,name)))row["pinned"]=b.Favorite;
+                if(b.Favorite && !retainedPin && name==memberships[0])row["pinned"]=true;
                 favs.Add(row);
             }
             var r=local.GetValueOrDefault(b.Id);
@@ -339,18 +511,30 @@ internal static class Catalog
             if(start!=(b.Started??"")||finish!=(b.Finished??"")||(finish!=""&&string.CompareOrdinal(start,finish)>0))
                 throw new InvalidDataException($"Check the reading dates for {b.Title} before exporting to Android.");
             if(r==null&&(tracked||start!=""||finish!="")){
-                r=new JsonObject{["scrobbler"]=0,["id"]=0,["manga_id"]=b.Id,["target_id"]=b.Id,["chapter"]=(int)b.ReadingChapter,["comment"]=null,["rating"]=b.Rating/10d,["status"]=null};
+                r=new JsonObject{["scrobbler"]=0,["id"]=0,["manga_id"]=b.Id,["target_id"]=b.Id,["chapter"]=0,["comment"]=null,["rating"]=b.Rating/10d,["status"]=null};
                 if(!tracked)r["dates_only"]=true;
                 tracking.Add(r);
             }
             if(r!=null){
                 if(tracked)r.Remove("dates_only");
-                if(ReadState(Text(r,"status"))!=b.Status)r["status"]=b.Status=="Unsorted"?null:b.Status.ToLowerInvariant().Replace(' ','_').Replace('-','_');
+                // Preserve unknown statuses unless the user chose a known replacement.
+                if(AndroidState(b.Status) is {} state)r["status"]=state;
+                else if(ReadState(Text(r,"status"))!="Unsorted")r["status"]=null;
+                if(b.LastChapter is >0 and <=int.MaxValue && Math.Truncate(b.LastChapter)==b.LastChapter)
+                    r["chapter"]=(int)b.LastChapter;
                 if(Math.Round(10*(r["rating"]?.GetValue<double>()??0))!=b.Rating)r["rating"]=b.Rating/10d;
                 r["started_at"]=start!="" ? start : null;
                 r["finished_at"]=finish!="" ? finish : null;
             }
-            if(!history.ContainsKey(b.Id)&&b.Read>0)history[b.Id]=new JsonObject{["manga_id"]=b.Id,["created_at"]=b.Read,["updated_at"]=b.Read,["chapter_id"]=0,["page"]=b.Page,["scroll"]=0,["percent"]=b.Progress,["chapters"]=b.Chapters.Count,["manga"]=m.DeepClone()};
+            // Page indices and display chapter numbers cannot stand in for Android chapter IDs.
+            if(!b.Offline && b.AndroidPosition is {ChapterId:not 0} position && b.Read>0){
+                var row=history.GetValueOrDefault(b.Id)??new JsonObject();
+                row["manga_id"]=b.Id;row["created_at"]=position.CreatedAt;row["updated_at"]=b.Read;
+                row["chapter_id"]=position.ChapterId;row["page"]=b.Page;row["scroll"]=position.Scroll;
+                row["percent"]=b.Progress;row["chapters"]=position.Chapters;
+                row["manga"]??=m.DeepClone();
+                history[b.Id]=row;
+            }
         }
         originalIndex??=new JsonObject {["app_id"]="com.tomeki.reader.debug",["app_version"]=2500};
         originalIndex["created_at"]=now;
