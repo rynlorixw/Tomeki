@@ -84,7 +84,9 @@ function refresh() {
     if (!button.hidden) matches.push(book);
   }
   $('.empty').hidden = !!matches.length;
-  select(matches.length && !matches.includes(selected) ? matches[0] : selected);
+  $('.handset').hidden = !matches.length;
+  if (matches.length) select(matches.includes(selected) ? selected : matches[0]);
+  else for (const button of cards.values()) buttonState(button, false);
 }
 function setFilter(value) {
   filter = value;
