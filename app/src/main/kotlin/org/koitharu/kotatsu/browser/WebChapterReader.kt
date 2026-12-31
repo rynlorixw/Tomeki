@@ -12,7 +12,7 @@ import androidx.core.view.isVisible
 import org.koitharu.kotatsu.core.ui.util.SystemUiController
 import org.koitharu.kotatsu.databinding.ActivityBrowserBinding
 
-/** A reading strip in the existing tab, only for chapters without a native reader target. */
+/** A reading strip in the existing tab for chapters that need their original document. */
 @SuppressLint("ClickableViewAccessibility")
 internal class WebChapterReader(
     private val binding: ActivityBrowserBinding,
@@ -28,6 +28,7 @@ internal class WebChapterReader(
     private var document: String? = null
     private var generation = 0
     private var switching = false
+    private var afterTips: Runnable? = null
     private val accessibility = web.context.getSystemService(AccessibilityManager::class.java)
 
     init {
@@ -49,6 +50,12 @@ internal class WebChapterReader(
         })
         web.setOnTouchListener { _, event ->
             if (event.actionMasked == MotionEvent.ACTION_DOWN) onTouch()
+            if (event.actionMasked == MotionEvent.ACTION_UP) {
+                afterTips?.let {
+                    afterTips = null
+                    web.postDelayed(it, 400)
+                }
+            }
             if (mode == Mode.READING) detector.onTouchEvent(event)
             false
         }
@@ -71,6 +78,7 @@ internal class WebChapterReader(
 
     fun reset() {
         generation++
+        afterTips = null
         switching = false
         if (mode != Mode.OFF) showControls(true)
         mode = Mode.OFF
@@ -79,6 +87,7 @@ internal class WebChapterReader(
 
     fun tryOpen(url: String, manual: Boolean, allowed: () -> Boolean, unavailable: () -> Unit) {
         val request = ++generation
+        afterTips = null
         fun valid() = generation == request && web.isAttachedToWindow && web.url == url &&
             mode == Mode.OFF && allowed()
         fun attempt(retries: Int) {
@@ -93,12 +102,17 @@ internal class WebChapterReader(
                 if (result == "true") {
                     document = url
                     mode = Mode.READING
+                } else if (result == "\"tips\"") {
+                    // Recheck the same document after the user dismisses its tutorial.
+                    afterTips = Runnable { attempt(2) }
                 } else if (retries > 0 && web.scrollY == 0) {
                     web.postDelayed({ attempt(retries - 1) }, 600)
                 } else if (manual) unavailable()
             }
         }
-        attempt(if (manual) 1 else 2)
+        // A cold chapter tab can finish navigation before its first image is decoded.
+        val strip = BrowserRules.page(url)?.let(BrowserRules::usesChapterStrip) == true
+        attempt(if (strip) 9 else if (manual) 1 else 2)
     }
 
     fun showComments() = change(Mode.COMMENTS)

@@ -160,7 +160,19 @@ internal object BrowserRules {
         }.distinct()
     }
 
+    private val toonTopChapter = Regex("""/titles/[^/]+/(?:[a-zA-Z0-9]+-)?chapter-\d+(?:[.-]\d+)*(?:-[^/]+)?/?""")
+
+    // ToonTop puts a chapter ID before "chapter-". Its image strip loads in the
+    // original document, while standalone image requests can require a site check.
+    fun usesChapterStrip(url: HttpUrl): Boolean =
+        url.isHttps && url.port == 443 && url.host.removePrefix("www.") == "toontop.io" &&
+            toonTopChapter.matches(url.encodedPath) && !isCommentsLink(url)
+
     fun chapterParent(url: HttpUrl): HttpUrl? {
+        if (usesChapterStrip(url)) {
+            return url.newBuilder().encodedPath(url.encodedPath.trimEnd('/').substringBeforeLast('/'))
+                .query(null).fragment(null).build()
+        }
         val match = chapter.find(url.encodedPath) ?: return null
         if (match.range.first == 0) return null
         return url.newBuilder().encodedPath(url.encodedPath.take(match.range.first + 1))

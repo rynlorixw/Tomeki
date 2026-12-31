@@ -16,18 +16,18 @@
 ## Downloads
 
 <p align="center">
-  <a href="https://github.com/rynlorixw/Tomeki/releases/download/v2.6.1/Tomeki-V2.6.1.apk"><img src="https://img.shields.io/badge/Download-Android_APK-28664E?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="Download Android APK"></a>
-  <a href="https://github.com/rynlorixw/Tomeki/releases/download/v2.6.1/Tomeki-Desktop-0.5.3-win-x64.zip"><img src="https://img.shields.io/badge/Download-Windows_x64-385184?style=for-the-badge" alt="Download Windows ZIP"></a>
+  <a href="https://github.com/rynlorixw/Tomeki/releases/download/v2.6.2/Tomeki-V2.6.2.apk"><img src="https://img.shields.io/badge/Download-Android_APK-28664E?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="Download Android APK"></a>
+  <a href="https://github.com/rynlorixw/Tomeki/releases/download/v2.6.2/Tomeki-Desktop-0.5.3-win-x64.zip"><img src="https://img.shields.io/badge/Download-Windows_x64-385184?style=for-the-badge" alt="Download Windows ZIP"></a>
   <a href="https://tomekiapp.pages.dev/"><img src="https://img.shields.io/badge/Website-Tomeki-9E4051?style=for-the-badge&amp;logo=cloudflarepages&amp;logoColor=white" alt="Tomeki website"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/rynlorixw/Tomeki/releases/tag/v2.6.1">Release notes</a> · <a href="#screenshots">Screenshots</a> ·
-  <a href="https://github.com/rynlorixw/Tomeki/blob/v2.6.1/packages/SHA256SUMS.txt">SHA-256 checksums</a> ·
+  <a href="https://github.com/rynlorixw/Tomeki/releases/tag/v2.6.2">Release notes</a> · <a href="#screenshots">Screenshots</a> ·
+  <a href="https://github.com/rynlorixw/Tomeki/blob/v2.6.2/packages/SHA256SUMS.txt">SHA-256 checksums</a> ·
   <a href="https://tomekiapp.pages.dev/">Try the sample library</a>
 </p>
 
-**Android 8.0+ · V2.6.1**
+**Android 8.0+ · V2.6.2**
 
 Back up your library in **Settings → Backup and restore**, then open the APK and choose **Update**. If Android reports a signature conflict, keep your existing installation.
 
@@ -36,13 +36,15 @@ Install the [.NET 9 Desktop Runtime](https://dotnet.microsoft.com/en-us/download
 
 <p align="center"><img src="docs/readme/divider.svg" width="184" alt=""></p>
 
-## Android 2.6.1 and Windows 0.5.3
+## What’s new in Android 2.6.2
 
-- **Android downloads** space out requests from concurrent workers when Download slowdown is on. Opening a page can recover from a timed-out preload.
-- **Library filters** include older source variants. Clearing reading history removes the title from Completed in the reading progress filters.
-- **Shelves** recognize adult manhwa from ToonTop and Revival Scans while preserving manual desktop choices.
-- **Windows** respects server wait times for covers, keeps imported reading positions after a failed edit, and clears old completion percentages when you correct the resume page.
-- **Backup transfers** let you review progress changes before applying them. Windows also supports local CBZ files.
+ToonTop chapters now open in the same Smart Browser tab. Choose **Open in reader** to read a chapter without a second request for each image. If the site shows its reader tips, tap **Got it**.
+
+- Read single-page chapters and chapters with decimal numbers such as 14.1.
+- Tap **Hide** to see comments and **Reader** to return to your spot.
+- Your position in the tab stays separate from the native reader’s saved progress.
+
+The Windows companion remains at version 0.5.3.
 
 ## Screenshots
 

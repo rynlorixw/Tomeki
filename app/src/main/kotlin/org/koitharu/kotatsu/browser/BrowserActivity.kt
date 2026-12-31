@@ -510,10 +510,9 @@ class BrowserActivity : BaseBrowserActivity() {
 				resolvingUrl = null
 				onLoadingStateChanged(false)
 				val target = result?.getOrNull()
-				if (target == null) {
+				if (target == null || BrowserRules.usesChapterStrip(page)) {
 					if (allowedPage(url)) {
-						// lastAttempt prevents repeating the native lookup. Still inspect the loaded
-						// chapter images once on a miss, without retrying a blocked source.
+						// Inspect the loaded chapter once, without retrying a blocked source.
 						webFallback = url.takeIf { permitsWebReader(result?.exceptionOrNull()) }
 						viewBinding.webView.loadUrl(url)
 					}
@@ -576,7 +575,10 @@ class BrowserActivity : BaseBrowserActivity() {
 					if (atHome || viewBinding.webView.url != url || mainFrame.failed) return@withTimeoutOrNull false
 					if (automatic || readNow) {
 						if (tabsVisible) snapshotFlow { tabsVisible }.first { !it }
-						if (!addressVisible.value && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) openTarget(target, url.takeUnless { details })
+						if (!addressVisible.value && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+							if (BrowserRules.usesChapterStrip(page)) tryWebReader(url, manual = readNow)
+							else openTarget(target, url.takeUnless { details })
+						}
 					} else {
 						val manga = target.manga
 						val cover = if (ToonGodCover.matches(url, manga.publicUrl)) {

@@ -7,6 +7,21 @@ import org.junit.Test
 class BrowserRulesTest {
     private fun url(input: String) = requireNotNull(BrowserRules.address(input))
 
+    @Test fun toonTopKeepsOnlyChapterDocumentsInTheWebReader() {
+        val series = "https://toontop.io/titles/Ab12-story"
+        val chapter = "$series/Z9def12-chapter-14.1"
+        for (link in listOf(chapter, "$chapter/?from=list", "$series/chapter-77")) {
+            assertTrue(BrowserRules.usesChapterStrip(url(link)))
+            assertTrue(BrowserRules.canOpenDirectly(url(link)))
+            assertEquals(series, BrowserRules.chapterParent(url(link)).toString())
+        }
+        for (link in listOf(
+            series, "$chapter#comments", "$chapter/image.webp", "$series/other", "$series/abc-chapter-x",
+            chapter.replace("https:", "http:"), chapter.replace(".io", ".io:9999"),
+            chapter.replace(".io", ".io.example.org"), chapter.replace("toontop.io", "another.example"),
+        )) assertFalse(link, BrowserRules.usesChapterStrip(url(link)))
+    }
+
     @Test fun headerUsesTheActualHostAndNonDefaultPort() {
         assertEquals("example.org", BrowserRules.siteLabel("https://example.org:443/book?token=abc#title"))
         assertEquals("127.0.0.1:8090", BrowserRules.siteLabel("http://127.0.0.1:8090/"))
