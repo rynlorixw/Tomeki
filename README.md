@@ -16,27 +16,27 @@
 ## Downloads
 
 <p align="center">
-  <a href="https://github.com/rynlorixw/Tomeki/releases/download/v2.6.0/Tomeki-V2.6.0.apk"><img src="https://img.shields.io/badge/Download-Android_APK-28664E?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="Download Android APK"></a>
-  <a href="https://github.com/rynlorixw/Tomeki/releases/download/v2.5.1/Tomeki-Desktop-0.5.1-win-x64.zip"><img src="https://img.shields.io/badge/Download-Windows_x64-385184?style=for-the-badge" alt="Download Windows ZIP"></a>
+  <a href="https://github.com/rynlorixw/Tomeki/releases/download/v2.6.1/Tomeki-V2.6.1.apk"><img src="https://img.shields.io/badge/Download-Android_APK-28664E?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="Download Android APK"></a>
+  <a href="https://github.com/rynlorixw/Tomeki/releases/download/v2.6.1/Tomeki-Desktop-0.5.3-win-x64.zip"><img src="https://img.shields.io/badge/Download-Windows_x64-385184?style=for-the-badge" alt="Download Windows ZIP"></a>
   <a href="https://tomekiapp.pages.dev/"><img src="https://img.shields.io/badge/Website-Tomeki-9E4051?style=for-the-badge&amp;logo=cloudflarepages&amp;logoColor=white" alt="Tomeki website"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/rynlorixw/Tomeki/releases/tag/v2.6.0">Release notes</a> · <a href="#screenshots">Screenshots</a> ·
-  <a href="https://github.com/rynlorixw/Tomeki/blob/v2.6.0/packages/SHA256SUMS.txt">SHA-256 checksums</a> ·
+  <a href="https://github.com/rynlorixw/Tomeki/releases/tag/v2.6.1">Release notes</a> · <a href="#screenshots">Screenshots</a> ·
+  <a href="https://github.com/rynlorixw/Tomeki/blob/v2.6.1/packages/SHA256SUMS.txt">SHA-256 checksums</a> ·
   <a href="https://tomekiapp.pages.dev/">Try the sample library</a>
 </p>
 
-**Android 8.0+ · V2.6.0**
+**Android 8.0+ · V2.6.1**
 
 Back up your library in **Settings → Backup and restore**, then open the APK and choose **Update**. If Android reports a signature conflict, keep your existing installation.
 
-**Windows x64 · Desktop 0.5.1**
-Install the [.NET 9 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/9.0), extract the ZIP and open `Tomeki.exe`. Keep both DLLs beside it. [Desktop guide](desktop/README.md)
+**Windows x64 · Desktop 0.5.3**
+Install the [.NET 9 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/9.0), extract the ZIP and open `Tomeki.exe`. Keep both DLLs beside it. For updates, close Tomeki and keep the existing Data folder. [Desktop guide](desktop/README.md)
 
 <p align="center"><img src="docs/readme/divider.svg" width="184" alt=""></p>
 
-## Changes in the source tree
+## Android 2.6.1 and Windows 0.5.3
 
 - **Android downloads** space out requests from concurrent workers when Download slowdown is on. Opening a page can recover from a timed-out preload.
 - **Library filters** include older source variants. Clearing reading history removes the title from Completed in the reading progress filters.
